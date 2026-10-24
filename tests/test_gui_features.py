@@ -96,7 +96,7 @@ def test_finished_files_can_be_opened(window, media_dir, monkeypatch):
     window.on_event("file_start", {"media": media, "name": "a.mp3", "index": 0, "total": 1})
     window.on_event("file_done", {"media": media, "path": out, "paths": [out]})
     window.open_transcript(window.model.items[0])
-    assert opened == [str(out)]
+    assert [Path(p) for p in opened] == [out]
 
 
 def test_models_dialog_lists_models_and_switches(window, tmp_path, monkeypatch):
@@ -169,3 +169,13 @@ def test_self_test_reports_failures(tmp_path, monkeypatch, fake_engine):
 def test_files_passed_on_the_command_line_are_queued(media_dir):
     found = core.find_media_in([media_dir, media_dir / "a.mp3", Path("missing.mp3")])
     assert sorted(p.name for p in found) == ["a.mp3", "a.mp3", "b.wav", "c.mp4"]
+
+
+def test_language_list_matches_whisper():
+    """Every language offered must be one Whisper accepts (an unknown code fails every file)."""
+    from faster_whisper.tokenizer import _LANGUAGE_CODES
+
+    from transcriptor.gui.settings_panel import LANGUAGES, TOP_LANGUAGES
+    codes = [c for _, c in LANGUAGES if c]
+    assert set(codes) == set(_LANGUAGE_CODES) and len(codes) == len(set(codes))
+    assert LANGUAGES[0] == ("Auto-detect", None) and LANGUAGES[TOP_LANGUAGES - 1][1] == "tr"

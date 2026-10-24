@@ -15,8 +15,12 @@ pip install -e ".[dev]"
 
 ```bash
 ruff check src tests     # lint (use --fix for the easy ones)
-pytest                   # the suite uses a fake engine: fast, no model download
+pytest                   # fake engine and a local fake model server: fast, offline
 ```
+
+To try a change in the real Windows app, build it with `scripts\build.ps1` (see the README). CI builds every
+push the same way and runs a real transcription with the finished `.exe`; the installer and portable zip are
+attached to each CI run as artifacts.
 
 Please add or update tests for behaviour changes. `src/transcriptor/core.py` has no GUI dependency, so engine
 changes are easy to test headlessly.
@@ -29,7 +33,13 @@ changes are easy to test headlessly.
   regenerates the README images.
 - One focused change per pull request, with a short description of *why*.
 
+## Releasing
+
+1. Update the version in `src/transcriptor/__init__.py` and add a section to `CHANGELOG.md`.
+2. Commit, then tag and push: `git tag v1.2.0 && git push origin v1.2.0`.
+3. CI builds and tests everything and publishes the release, with notes taken from the changelog.
+
 ## Reporting bugs
 
-Please include your Windows version, the model and format you used, and the contents of
-`%APPDATA%\Transcriptor\error.log` if the app showed an error.
+Please use the bug report form. It asks for your Windows version, the model and settings you used, and the
+contents of `error.log` / `transcriptor.log` (*Settings → Open the settings and log folder*).

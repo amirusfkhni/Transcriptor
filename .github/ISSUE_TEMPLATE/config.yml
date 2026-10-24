@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Download the latest version
+    url: https://github.com/amirusfkhni/Transcriptor/releases/latest
+    about: Many problems are already fixed in the newest release.

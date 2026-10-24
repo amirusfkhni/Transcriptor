@@ -20,17 +20,31 @@ from .widgets import (
     label,
 )
 
+# Common languages first, then every other language Whisper knows, alphabetically.
 LANGUAGES = [
     ("Auto-detect", None), ("English", "en"), ("Persian (Farsi)", "fa"), ("Arabic", "ar"),
-    ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Italian", "it"),
-    ("Portuguese", "pt"), ("Russian", "ru"), ("Turkish", "tr"), ("Chinese", "zh"),
-    ("Japanese", "ja"), ("Korean", "ko"), ("Hindi", "hi"), ("Urdu", "ur"), ("Dutch", "nl"),
-    ("Polish", "pl"), ("Ukrainian", "uk"), ("Swedish", "sv"), ("Indonesian", "id"),
-    ("Vietnamese", "vi"), ("Greek", "el"), ("Hebrew", "he"), ("Czech", "cs"),
-    ("Romanian", "ro"), ("Danish", "da"), ("Finnish", "fi"), ("Hungarian", "hu"),
-    ("Norwegian", "no"), ("Thai", "th"), ("Malay", "ms"), ("Bengali", "bn"),
-    ("Tamil", "ta"), ("Kurdish", "ku"), ("Pashto", "ps"), ("Azerbaijani", "az"),
+    ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Chinese", "zh"), ("Hindi", "hi"),
+    ("Portuguese", "pt"), ("Russian", "ru"), ("Turkish", "tr"), ("Afrikaans", "af"), ("Albanian", "sq"),
+    ("Amharic", "am"), ("Armenian", "hy"), ("Assamese", "as"), ("Azerbaijani", "az"), ("Bashkir", "ba"),
+    ("Basque", "eu"), ("Belarusian", "be"), ("Bengali", "bn"), ("Bosnian", "bs"), ("Breton", "br"),
+    ("Bulgarian", "bg"), ("Burmese", "my"), ("Cantonese", "yue"), ("Catalan", "ca"), ("Croatian", "hr"),
+    ("Czech", "cs"), ("Danish", "da"), ("Dutch", "nl"), ("Estonian", "et"), ("Faroese", "fo"),
+    ("Finnish", "fi"), ("Galician", "gl"), ("Georgian", "ka"), ("Greek", "el"), ("Gujarati", "gu"),
+    ("Haitian Creole", "ht"), ("Hausa", "ha"), ("Hawaiian", "haw"), ("Hebrew", "he"), ("Hungarian", "hu"),
+    ("Icelandic", "is"), ("Indonesian", "id"), ("Italian", "it"), ("Japanese", "ja"), ("Javanese", "jw"),
+    ("Kannada", "kn"), ("Kazakh", "kk"), ("Khmer", "km"), ("Korean", "ko"), ("Lao", "lo"), ("Latin", "la"),
+    ("Latvian", "lv"), ("Lingala", "ln"), ("Lithuanian", "lt"), ("Luxembourgish", "lb"),
+    ("Macedonian", "mk"), ("Malagasy", "mg"), ("Malay", "ms"), ("Malayalam", "ml"), ("Maltese", "mt"),
+    ("Maori", "mi"), ("Marathi", "mr"), ("Mongolian", "mn"), ("Nepali", "ne"), ("Norwegian", "no"),
+    ("Norwegian Nynorsk", "nn"), ("Occitan", "oc"), ("Pashto", "ps"), ("Polish", "pl"), ("Punjabi", "pa"),
+    ("Romanian", "ro"), ("Sanskrit", "sa"), ("Serbian", "sr"), ("Shona", "sn"), ("Sindhi", "sd"),
+    ("Sinhala", "si"), ("Slovak", "sk"), ("Slovenian", "sl"), ("Somali", "so"), ("Sundanese", "su"),
+    ("Swahili", "sw"), ("Swedish", "sv"), ("Tagalog", "tl"), ("Tajik", "tg"), ("Tamil", "ta"),
+    ("Tatar", "tt"), ("Telugu", "te"), ("Thai", "th"), ("Tibetan", "bo"), ("Turkmen", "tk"),
+    ("Ukrainian", "uk"), ("Urdu", "ur"), ("Uzbek", "uz"), ("Vietnamese", "vi"), ("Welsh", "cy"),
+    ("Yiddish", "yi"), ("Yoruba", "yo"),
 ]
+TOP_LANGUAGES = 12                # Auto-detect + common languages, above a separator
 LANGUAGE_BY_CODE = {code: name for name, code in LANGUAGES}
 FORMAT_SHORT = {"txt": "TXT", "time": "Timestamps", "srt": "SRT", "vtt": "VTT", "json": "JSON"}
 FORMAT_TIPS = {k: d for k, _, d in core.FORMATS}
@@ -110,6 +124,7 @@ class SettingsPanel(QFrame):
         self.language.setMaxVisibleItems(14)
         for name, code in LANGUAGES:
             self.language.addItem(name, code)
+        self.language.insertSeparator(TOP_LANGUAGES)
         self._field("Spoken language", self.language)
 
         col.addSpacing(8)
@@ -329,7 +344,7 @@ class SettingsPanel(QFrame):
         c = self.cfg
         mb = core.model_size_mb(c.model)
         have = core.is_downloaded(c.model, c.models_path)
-        state = "downloaded" if have else f"downloads once ({human_mb(mb)}) on first use"
+        state = "on this computer" if have else f"{human_mb(mb)}, downloaded on first use"
         self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state}")
         if c.task == "translate":
             note = "Speech in any language is written in English."

@@ -1,8 +1,12 @@
-"""Regenerate the README screenshots from the real UI (needs a visible Windows desktop).
+"""Regenerate the README screenshots from the real UI.
 
     python scripts/screenshots.py
+
+Works on any OS, even without a display (QT_QPA_PLATFORM=offscreen). Run it on Windows
+to get the Segoe UI font the app uses there.
 """
 
+import os
 import sys
 import tempfile
 import time
@@ -25,7 +29,7 @@ FILES = ["Interview with Dr. Rahimi.mp3", "Lecture 03 - Signal Processing.mp4", 
 
 
 def build(app, mode: str) -> MainWindow:
-    cfg = config.AppConfig(theme=mode, accent="#0067C0")
+    cfg = config.AppConfig(theme=mode, accent="#0067C0", formats=["txt", "srt"])
     theme.start(app, mode, cfg.accent)
     app.setFont(QFont(theme.font_family, 10))
     win = MainWindow(cfg)
@@ -71,12 +75,14 @@ def pump(app, ms):
 
 
 def snap(win, path: Path):
-    win.windowHandle().screen().grabWindow(win.winId()).save(str(path))
+    win.grab().save(str(path))
     print("wrote", path.relative_to(ROOT))
 
 
 def main():
-    config.config_dir = lambda: Path(tempfile.mkdtemp())     # never touch the real settings
+    scratch = Path(tempfile.mkdtemp())
+    config.config_dir = lambda: scratch                        # never touch the real settings
+    os.environ["TRANSCRIPTOR_DATA_DIR"] = str(scratch)
     app = create_app([])
     out = ROOT / "docs"
     out.mkdir(exist_ok=True)

@@ -3,6 +3,44 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-10-24
+
+### Fixed
+- **The Windows app could fail as soon as it started transcribing.** A windowed `.exe` has no console, so any
+  library that printed something (such as a download progress bar) crashed with
+  `'NoneType' object has no attribute 'write'`. Such output now goes to a log file, and native crashes leave a
+  trace too.
+- The drop-down arrow kept its old colour after switching between light and dark mode.
+
+### Added
+- **An installer** (`Transcriptor-x.y.z-setup.exe`): installs without administrator rights, with a Start menu
+  entry, an optional desktop icon, *Send to* and *Open with* entries, and a clean uninstall that offers to
+  remove downloaded models. The zip is now a true **portable** version that keeps everything in its own folder.
+- **Model manager** (*Settings → Manage models*): see which models are on the computer and how much space they
+  use, download them ahead of time, delete them, and choose where they are kept.
+- **Download progress** for models, with a working Stop. Interrupted downloads resume where they left off.
+- **WebVTT and JSON** output, and **several formats at once** (for example TXT and SRT in one run).
+- **Translate into English** from any language.
+- **Names and terms** hint, so names, places and jargon are spelled correctly.
+- **Speed or accuracy** preset (Fastest, Balanced, Most accurate).
+- Choice of **processor or graphics card**, and of the number of **processor threads**.
+- **Find in the transcript** (`Ctrl+F`), adjustable **text size** (`Ctrl` `+`/`-`, `Ctrl`+wheel) and a
+  **timestamps** on/off toggle.
+- **Double-click a finished file** (or right-click → *Open transcript*) to open its transcript.
+- **Keeps the computer awake** during long batches (can be turned off), and the completion notification can be
+  turned off.
+- All 100 languages Whisper supports in the language list.
+- Command line: `--format` takes several formats, plus `--translate`, `--prompt`, `--quality`, `--device`,
+  `--threads`, `--models-dir`, `--models` and `--download`.
+- Links to check for updates, report a problem and open the log folder, under *Settings → About*.
+
+### Changed
+- Models are stored in Transcriptor's own folder (`%LOCALAPPDATA%\Transcriptor\models`) instead of the shared
+  Hugging Face cache, so they are easy to find, move and remove.
+- Every build is now tested on Windows by running a real transcription with the finished `.exe`, and by
+  installing and uninstalling it.
+- Settings are reorganised into Transcription, Output, Speed, General and Appearance, and are saved atomically.
+
 ## [1.0.0] - 2026-10-09
 
 First public release.
@@ -25,3 +63,6 @@ First public release.
 ### Changed
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
+
+[1.1.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.1.0
+[1.0.0]: https://github.com/amirusfkhni/Transcriptor/commits/v1.0.0

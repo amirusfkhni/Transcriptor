@@ -1,0 +1,50 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report this! A few details make it much quicker to fix.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Transcriptor version
+      description: Shown under Settings → About.
+      placeholder: "1.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Installer (setup.exe)
+        - Portable zip
+        - From source (Python)
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+  - type: input
+    id: settings
+    attributes:
+      label: Model and settings
+      placeholder: "medium, auto-detect, TXT + SRT, processor"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >
+        Open Settings → "Open the settings and log folder" and paste the contents of error.log and
+        transcriptor.log (if they exist).
+      render: text
