@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
   library that printed something (such as a download progress bar) crashed with
   `'NoneType' object has no attribute 'write'`. Such output now goes to a log file, and native crashes leave a
   trace too.
+- **Every file failed with "open() got an unexpected keyword argument 'metadata_errors'"** with current versions of
+  the PyAV audio library. Transcriptor now decodes audio itself, compatible with old and new PyAV, and explains
+  files it can't read (damaged, or without an audio track) in plain words.
 - The drop-down arrow kept its old colour after switching between light and dark mode.
 
 ### Added

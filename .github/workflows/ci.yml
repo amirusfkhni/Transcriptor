@@ -80,15 +80,18 @@ jobs:
             dist/SHA256SUMS.txt
             dist/self-test.txt
           if-no-files-found: error
+      - name: Collect logs if something failed
+        if: failure()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force failure-logs | Out-Null
+          Copy-Item "$env:APPDATA\Transcriptor\*.log", dist/self-test.txt, build/transcriptor/warn-transcriptor.txt failure-logs -ErrorAction SilentlyContinue
       - name: Upload logs if something failed
         if: failure()
         uses: actions/upload-artifact@v5
         with:
           name: failure-logs
-          path: |
-            ~/AppData/Roaming/Transcriptor/*.log
-            dist/self-test.txt
-            build/transcriptor/warn-transcriptor.txt
+          path: failure-logs
           if-no-files-found: ignore
 
   release:

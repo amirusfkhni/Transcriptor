@@ -605,6 +605,65 @@ def auto_threads() -> int:
 
 
 # --------------------------------------------------------------------------- #
+# Audio
+# --------------------------------------------------------------------------- #
+SAMPLE_RATE = 16000
+
+
+def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE):
+    """Any audio or video file -> mono float32 samples at 16 kHz (what Whisper expects).
+
+    Mirrors faster_whisper.decode_audio, which passes ``metadata_errors=`` to av.open():
+    PyAV 15+ no longer accepts that argument, so every file failed with
+    "open() got an unexpected keyword argument 'metadata_errors'". Decoding here keeps
+    working with old and new PyAV alike."""
+    import gc
+
+    import av
+    import numpy as np
+
+    try:
+        try:
+            container = av.open(str(media), mode="r", metadata_errors="ignore")
+        except TypeError:
+            container = av.open(str(media), mode="r")
+    except av.error.FFmpegError as exc:
+        raise RuntimeError("Can't read this file. It may be damaged, or not an audio or video file. "
+                           f"({exc})") from exc
+    resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=sampling_rate)
+    chunks = []
+    with container:
+        if not container.streams.audio:
+            raise RuntimeError("This file has no audio track.")
+        fifo = av.audio.fifo.AudioFifo()
+        frames = container.decode(audio=0)
+        while True:
+            try:
+                frame = next(frames)
+            except StopIteration:
+                break
+            except av.error.InvalidDataError:      # a damaged frame: skip it, keep the rest
+                continue
+            frame.pts = None
+            fifo.write(frame)
+            if fifo.samples >= 500_000:
+                _resample_into(chunks, resampler, fifo.read())
+        if fifo.samples:
+            _resample_into(chunks, resampler, fifo.read())
+        _resample_into(chunks, resampler, None)    # flush the resampler
+    del resampler
+    gc.collect()                                   # PyAV resamplers hold memory until collected
+    if not chunks:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(chunks).astype(np.float32) / 32768.0
+
+
+def _resample_into(chunks: list, resampler, frame) -> None:
+    for out in resampler.resample(frame):
+        chunks.append(out.to_ndarray().reshape(-1))
+
+
+# --------------------------------------------------------------------------- #
 # Model wrapper
 # --------------------------------------------------------------------------- #
 # Messages that mean "the GPU path is unusable" (missing CUDA libraries, too little memory ...).
@@ -713,7 +772,7 @@ class Engine:
         if prompt.strip():
             extra['initial_prompt'] = prompt.strip()
         return self._model.transcribe(
-            str(media), language=language, beam_size=beam_size, vad_filter=vad,
+            decode_audio(media), language=language, beam_size=beam_size, vad_filter=vad,
             task=task if task in TASKS else 'transcribe', **extra)
 
 

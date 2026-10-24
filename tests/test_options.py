@@ -193,3 +193,52 @@ def test_cli_lists_models(tmp_path, capsys):
     assert cli.main(["--models", "--models-dir", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert str(tmp_path) in out and "turbo" in out and "1,620 MB" in out
+
+
+# --------------------------------------------------------------------------- #
+# Real audio decoding (faster-whisper's own decoder breaks on new PyAV)
+# --------------------------------------------------------------------------- #
+def _tone(path, rate=44100, secs=2.0, channels=2):
+    import wave
+
+    import numpy as np
+    t = np.arange(int(rate * secs)) / rate
+    mono = (0.3 * np.sin(2 * np.pi * 440 * t) * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(channels)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(np.repeat(mono, channels).tobytes())
+    return path
+
+
+def test_decode_audio_resamples_to_16k_mono(tmp_path):
+    audio = core.decode_audio(_tone(tmp_path / "stereo 44k.wav"))
+    assert audio.dtype.name == "float32" and audio.ndim == 1
+    assert abs(len(audio) / core.SAMPLE_RATE - 2.0) < 0.05
+    assert 0.25 < float(abs(audio).max()) < 0.35
+
+
+def test_decode_audio_rejects_files_without_sound(tmp_path):
+    bad = tmp_path / "broken.mp3"
+    bad.write_bytes(b"definitely not audio")
+    with pytest.raises(RuntimeError, match="Can't read this file"):
+        core.decode_audio(bad)
+
+
+def test_engine_hands_decoded_audio_to_the_model(tmp_path):
+    import numpy as np
+    seen = {}
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            seen["audio"], seen["kw"] = audio, kw
+            return iter(()), None
+
+    eng = core.Engine()
+    eng._model = Model()
+    eng.transcribe(_tone(tmp_path / "a.wav", rate=16000, channels=1), "en", False, start=1.0,
+                   beam_size=3, prompt=" Rahimi ", task="translate")
+    assert isinstance(seen["audio"], np.ndarray) and len(seen["audio"]) == 32000
+    assert seen["kw"] == {"language": "en", "beam_size": 3, "vad_filter": False, "task": "translate",
+                          "clip_timestamps": [1.0], "initial_prompt": "Rahimi"}
