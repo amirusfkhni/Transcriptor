@@ -178,6 +178,44 @@ class Segmented(QWidget):
         return next((v for v, b in self._buttons.items() if b.isChecked()), None)
 
 
+class ChipGroup(QWidget):
+    """Toggle chips where several can be on at once; the last one can't be switched off."""
+
+    changed = Signal(list)
+
+    def __init__(self, options, parent=None):
+        """options: list of (value, label, tooltip)."""
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self._buttons = {}
+        for value, text, tip in options:
+            b = QPushButton(text)
+            b.setProperty("variant", "chip")
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFocusPolicy(Qt.TabFocus)
+            b.clicked.connect(lambda on, v=value: self._clicked(v, on))
+            lay.addWidget(b)
+            self._buttons[value] = b
+        lay.addStretch()
+
+    def _clicked(self, value, on):
+        if not on and not self.values():
+            self._buttons[value].setChecked(True)      # keep at least one
+            return
+        self.changed.emit(self.values())
+
+    def set_values(self, values):
+        for v, b in self._buttons.items():
+            b.setChecked(v in values)
+
+    def values(self):
+        return [v for v, b in self._buttons.items() if b.isChecked()]
+
+
 ACCENT_CHOICES = [("system", "System accent"), ("#0067C0", "Blue"), ("#7C4DFF", "Violet"),
                   ("#0E9F8E", "Teal"), ("#2E9E4F", "Green"), ("#E8590C", "Orange"),
                   ("#D6336C", "Pink")]

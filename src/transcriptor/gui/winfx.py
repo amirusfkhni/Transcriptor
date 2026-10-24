@@ -1,4 +1,4 @@
-"""Windows-only polish: make the native title bar follow the app's theme."""
+"""Windows-only polish: a themed title bar, a taskbar identity, staying awake."""
 
 import ctypes
 import sys
@@ -38,5 +38,20 @@ def set_app_user_model_id(app_id: str) -> None:
     if sys.platform == "win32":
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+        except (OSError, AttributeError):
+            pass
+
+
+_ES_CONTINUOUS = 0x80000000
+_ES_SYSTEM_REQUIRED = 0x00000001
+
+
+def keep_awake(on: bool) -> None:
+    """Stop Windows from going to sleep while a batch runs (the screen may still turn off).
+    Must be called from the GUI thread, which lives as long as the app."""
+    if sys.platform == "win32":
+        try:
+            flags = _ES_CONTINUOUS | (_ES_SYSTEM_REQUIRED if on else 0)
+            ctypes.windll.kernel32.SetThreadExecutionState(flags)
         except (OSError, AttributeError):
             pass

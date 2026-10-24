@@ -12,6 +12,8 @@ callback, so front-ends never have to scrape stdout.
 import json
 import os
 import re
+import shutil
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -19,8 +21,8 @@ from pathlib import Path
 from typing import Callable, List, Tuple
 
 SUPPORTED_EXTENSIONS = frozenset({
-    '.mp3', '.m4a', '.ogg', '.wav', '.flac', '.aac', '.wma', '.alac', '.opus',
-    '.mp4', '.mkv', '.mov', '.avi', '.webm', '.wmv', '.m4v', '.flv', '.ts',
+    '.mp3', '.m4a', '.ogg', '.wav', '.flac', '.aac', '.wma', '.alac', '.opus', '.amr', '.aiff',
+    '.mp4', '.mkv', '.mov', '.avi', '.webm', '.wmv', '.m4v', '.flv', '.ts', '.3gp', '.mpg', '.mpeg',
 })
 
 # Ordered from fastest/least accurate to slowest/most accurate.
@@ -28,22 +30,38 @@ MODELS = [
     ('tiny',   'Fastest, lowest accuracy'),
     ('base',   'Very fast, basic accuracy'),
     ('small',  'Fast, decent accuracy'),
-    ('medium', 'Slower, good accuracy (default)'),
-    ('large',  'Slowest, best accuracy (large-v3)'),
-    ('turbo',  'large-v3-turbo: near-large quality, faster'),
+    ('medium', 'Slower, good accuracy'),
+    ('turbo',  'Near-large quality, much faster than large'),
+    ('large',  'Slowest, best accuracy'),
 ]
 MODEL_NAMES = [name for name, _ in MODELS]
-_MODEL_IDS = {'large': 'large-v3'}   # everything else maps to itself
+
+# name -> (Hugging Face repository, approximate download size in MB)
+MODEL_FILES = {
+    'tiny':   ('Systran/faster-whisper-tiny', 75),
+    'base':   ('Systran/faster-whisper-base', 145),
+    'small':  ('Systran/faster-whisper-small', 484),
+    'medium': ('Systran/faster-whisper-medium', 1530),
+    'turbo':  ('mobiuslabsgmbh/faster-whisper-large-v3-turbo', 1620),
+    'large':  ('Systran/faster-whisper-large-v3', 3090),
+}
 
 # key -> (file suffix, description). Distinct suffixes so formats never
 # overwrite each other or get mistaken for one another.
 FORMATS = [
     ('txt',  '.txt',            'Plain text (readable paragraphs)'),
     ('time', '.timestamps.txt', 'Text with [start --> end] timestamps'),
-    ('srt',  '.srt',            'SRT subtitle file'),
+    ('srt',  '.srt',            'SRT subtitles'),
+    ('vtt',  '.vtt',            'WebVTT subtitles'),
+    ('json', '.json',           'JSON (segments with timestamps)'),
 ]
 FORMAT_KEYS = [k for k, _, _ in FORMATS]
 _FORMAT_SUFFIX = {k: s for k, s, _ in FORMATS}
+
+DEVICES = ('auto', 'cpu', 'cuda')
+# Speed vs accuracy: the beam search width handed to Whisper.
+QUALITY = {'fast': 1, 'balanced': 3, 'accurate': 5}
+TASKS = ('transcribe', 'translate')
 
 Segment = Tuple[float, float, str]   # (start, end, text)
 
@@ -56,10 +74,26 @@ class StopTranscription(Exception):
 class Settings:
     model: str = 'medium'
     format: str = 'txt'
+    formats: tuple = ()                 # several formats at once; overrides `format` when set
     language: str | None = None      # None = auto-detect
     overwrite: bool = False
     out_dir: Path | None = None      # None = next to each media file
     vad: bool = False                   # skip silence: faster, but may drop quiet speech
+    device: str = 'auto'                # auto / cpu / cuda
+    threads: int = 0                    # CPU threads, 0 = automatic
+    quality: str = 'accurate'           # a QUALITY key
+    prompt: str = ''                    # names / jargon that help recognition
+    task: str = 'transcribe'            # or 'translate' (into English)
+    models_dir: Path | None = None   # None = default_models_dir()
+
+    @property
+    def all_formats(self) -> List[str]:
+        chosen = [f for f in dict.fromkeys(self.formats) if f in _FORMAT_SUFFIX]
+        return chosen or [self.format]
+
+    @property
+    def beam_size(self) -> int:
+        return QUALITY.get(self.quality, 5)
 
 
 # --------------------------------------------------------------------------- #
@@ -73,6 +107,17 @@ def find_media_files(directory: Path) -> List[Path]:
     """All supported media files directly inside *directory*, sorted by name."""
     return sorted((f for f in directory.iterdir() if is_media(f)),
                   key=lambda f: f.name.lower())
+
+
+def find_media_in(paths) -> List[Path]:
+    """Expand a mix of files and folders (folders recursively) into media files."""
+    found: List[Path] = []
+    for p in map(Path, paths):
+        if p.is_dir():
+            found += find_media_files_recursive(p, skip_transcribed=False)
+        elif is_media(p):
+            found.append(p)
+    return found
 
 
 def has_any_transcript(media: Path, out_dir: Path | None = None) -> bool:
@@ -199,24 +244,33 @@ def format_duration(seconds: float) -> str:
 # --------------------------------------------------------------------------- #
 # Rendering
 # --------------------------------------------------------------------------- #
-def format_timestamp(seconds: float, srt: bool = False) -> str:
-    """HH:MM:SS,mmm for SRT, otherwise MM:SS.cc."""
+def format_timestamp(seconds: float, srt: bool = False, sep: str = ',') -> str:
+    """HH:MM:SS,mmm for SRT (HH:MM:SS.mmm with sep='.' for WebVTT), otherwise MM:SS.cc."""
     if srt:
-        ms = int(round(seconds * 1000))
+        ms = int(round(max(seconds, 0) * 1000))
         h, ms = divmod(ms, 3600_000)
         m, ms = divmod(ms, 60_000)
         s, ms = divmod(ms, 1000)
-        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+        return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms:03d}"
     m, s = divmod(seconds, 60)
     return f"{int(m):02d}:{s:05.2f}"
 
 
 def _line(index: int, start: float, end: float, text: str, fmt: str) -> str:
+    """One segment as it appears in the streamed .partial copy (and in the final file,
+    for the line-based formats)."""
     if fmt == 'srt':
         return (f"{index}\n{format_timestamp(start, True)} --> "
                 f"{format_timestamp(end, True)}\n{text}\n\n")
+    if fmt == 'vtt':
+        head = "WEBVTT\n\n" if index == 1 else ""
+        return (f"{head}{format_timestamp(start, True, '.')} --> "
+                f"{format_timestamp(end, True, '.')}\n{text}\n\n")
     if fmt == 'time':
         return f"[{format_timestamp(start)} --> {format_timestamp(end)}] {text}\n"
+    if fmt == 'json':                  # JSON lines while in progress; a real document at the end
+        return json.dumps({'start': round(start, 3), 'end': round(end, 3), 'text': text},
+                          ensure_ascii=False) + "\n"
     return text + " "
 
 
@@ -240,9 +294,16 @@ def paragraphs(segments: List[Segment], pause_gap: float = 1.4,
     return "\n\n".join(re.sub(r"\s+", " ", p).strip() for p in out)
 
 
-def render(segments: List[Segment], fmt: str) -> str:
+def render(segments: List[Segment], fmt: str, meta: dict | None = None) -> str:
     if fmt == 'txt':
         return paragraphs(segments) + "\n"
+    if fmt == 'json':
+        doc = dict(meta or {})
+        doc['text'] = paragraphs(segments)
+        doc['segments'] = [{'start': round(s, 3), 'end': round(e, 3), 'text': t} for s, e, t in segments]
+        return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+    if fmt == 'vtt' and not segments:
+        return "WEBVTT\n"
     return "".join(_line(i, s, e, t, fmt) for i, (s, e, t) in enumerate(segments, 1))
 
 
@@ -257,8 +318,11 @@ class TranscriptWriter:
 
     def __init__(self, out_path: Path, fmt: str, state_path: Path | None = None,
                  media: Path | None = None, duration: float | None = None,
-                 resume: Resume | None = None):
+                 resume: Resume | None = None, extra=(), meta: dict | None = None):
+        """*extra*: further (path, format) pairs written by finish(); *meta* goes into JSON."""
         self.out_path, self.fmt = out_path, fmt
+        self.extra = list(extra)
+        self.meta = meta or {}
         self.partial = partial_path(out_path)
         self.state_path = state_path
         self.segments: List[Segment] = list(resume.segments) if resume else []
@@ -301,10 +365,13 @@ class TranscriptWriter:
                 pass
 
     def finish(self) -> Path:
+        """Write every requested format atomically; returns the main output file."""
         self._close()
-        tmp = self.out_path.with_name(self.out_path.name + '.tmp')
-        tmp.write_text(render(self.segments, self.fmt), encoding='utf-8')
-        os.replace(tmp, self.out_path)
+        for path, fmt in [(self.out_path, self.fmt)] + self.extra:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + '.tmp')
+            tmp.write_text(render(self.segments, fmt, self.meta), encoding='utf-8')
+            os.replace(tmp, path)
         self.partial.unlink(missing_ok=True)
         if self.state_path is not None:
             self.state_path.unlink(missing_ok=True)
@@ -321,6 +388,223 @@ class TranscriptWriter:
 
 
 # --------------------------------------------------------------------------- #
+# Models on disk
+# --------------------------------------------------------------------------- #
+_MODEL_PATTERNS = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
+_locks: dict = {}                        # model folder -> Lock: one download per folder at a time
+_locks_guard = threading.Lock()
+_USER_AGENT = {"User-Agent": "Transcriptor (https://github.com/amirusfkhni/Transcriptor)"}
+
+
+class DownloadCancelled(StopTranscription):
+    """The user stopped while a model was downloading (the download resumes next time)."""
+
+
+def app_data_dir() -> Path:
+    """Large per-user data (models). $TRANSCRIPTOR_DATA_DIR, a portable 'data' folder next to
+    the .exe, %LOCALAPPDATA%\\Transcriptor, or ~/.local/share/transcriptor."""
+    override = os.environ.get("TRANSCRIPTOR_DATA_DIR")
+    if override:
+        return Path(override)
+    portable = portable_dir()
+    if portable:
+        return portable
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        return Path(local) / "Transcriptor"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "transcriptor"
+
+
+def portable_dir() -> Path | None:
+    """The frozen app is portable when a 'portable.txt' file sits next to the .exe:
+    settings and models then live in a 'data' folder beside it."""
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        if (exe_dir / "portable.txt").exists():
+            return exe_dir / "data"
+    return None
+
+
+def default_models_dir() -> Path:
+    return app_data_dir() / "models"
+
+
+def model_dir(name: str, models_dir: Path | None = None) -> Path:
+    return Path(models_dir or default_models_dir()) / name
+
+
+def is_downloaded(name: str, models_dir: Path | None = None) -> bool:
+    d = model_dir(name, models_dir)
+    return all((d / f).is_file() for f in ("config.json", "model.bin", "tokenizer.json"))
+
+
+def folder_size(path: Path) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
+def model_size_mb(name: str) -> int:
+    return MODEL_FILES[name][1]
+
+
+def _lock_for(folder: Path) -> threading.Lock:
+    with _locks_guard:
+        return _locks.setdefault(str(folder), threading.Lock())
+
+
+def delete_model(name: str, models_dir: Path | None = None) -> None:
+    d = model_dir(name, models_dir)
+    lock = _lock_for(d)
+    if not lock.acquire(blocking=False):
+        raise RuntimeError("This model is downloading right now.")
+    try:
+        shutil.rmtree(d, ignore_errors=True)
+    finally:
+        lock.release()
+
+
+def _hub() -> str:
+    return os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+
+
+def _ssl_context():
+    """The system's certificates plus certifi's, so a fresh Windows install that has not
+    fetched every root certificate yet still connects."""
+    import ssl
+    ctx = ssl.create_default_context()
+    try:
+        import certifi
+        ctx.load_verify_locations(certifi.where())
+    except (ImportError, OSError):
+        pass
+    return ctx
+
+
+def _open(url: str, headers: dict | None = None, timeout: float = 30):
+    from urllib.request import Request, urlopen
+    return urlopen(Request(url, headers={**_USER_AGENT, **(headers or {})}), timeout=timeout,
+                   context=_ssl_context() if url.startswith("https") else None)
+
+
+def _model_files(repo: str) -> List[Tuple[str, int | None]]:
+    """(file name, size in bytes) of the files a model needs, from the hub's file listing."""
+    from fnmatch import fnmatch
+    with _open(f"{_hub()}/api/models/{repo}/tree/main") as r:
+        listing = json.loads(r.read().decode("utf-8"))
+    files = []
+    for entry in listing:
+        name = entry.get("path", "")
+        if entry.get("type") == "file" and any(fnmatch(name, p) for p in _MODEL_PATTERNS):
+            files.append((name, (entry.get("lfs") or {}).get("size") or entry.get("size")))
+    if not any(n == "model.bin" for n, _ in files):
+        raise RuntimeError(f"{repo} does not look like a Whisper model")
+    return files
+
+
+def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: threading.Event | None) -> None:
+    """Download *url* to *dest* through a resumable '.part' file."""
+    from urllib.error import HTTPError
+    part = dest.with_name(dest.name + ".part")
+    have = part.stat().st_size if part.exists() else 0
+    try:
+        resp = _open(url, {"Range": f"bytes={have}-"} if have else None, timeout=60)
+    except HTTPError as exc:
+        if exc.code == 416 and have:              # the .part file is already complete
+            os.replace(part, dest)
+            return
+        raise
+    with resp:
+        if have and resp.status != 206:           # the server ignored the range: start over
+            on_bytes(-have)
+            have = 0
+        with open(part, "ab" if have else "wb") as f:
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise DownloadCancelled
+                chunk = resp.read1(256 << 10)    # whatever has arrived: smooth progress, quick Stop
+                if not chunk:
+                    break
+                f.write(chunk)
+                on_bytes(len(chunk))
+    os.replace(part, dest)
+
+
+def _friendly_download_error(name: str, exc: BaseException) -> str:
+    text = f"{type(exc).__name__}: {exc}"
+    low = text.lower()
+    if any(w in low for w in ("connect", "resolve", "timed out", "timeout", "network", "proxy", "offline",
+                              "ssl", "max retries", "getaddrinfo")):
+        return (f"Could not download the '{name}' model ({model_size_mb(name)} MB). Check your internet "
+                "connection and try again. A model is only downloaded once; after that "
+                "Transcriptor works fully offline.")
+    if "no space" in low or "errno 28" in low:
+        return f"Not enough disk space to download the '{name}' model ({model_size_mb(name)} MB)."
+    return f"Could not download the '{name}' model: {text}"
+
+
+def download_model(name: str, models_dir: Path | None = None,
+                   progress: Callable[[int, int], None] | None = None,
+                   cancel: threading.Event | None = None) -> Path:
+    """Make sure model *name* is on disk and return its folder.
+
+    The few files a model consists of are fetched straight from the Hugging Face hub into
+    '.part' files: progress is exact, Stop takes effect within a second, and an interrupted
+    download continues where it left off. If the same model is already downloading (say,
+    from the model manager), this waits for that download instead of starting another."""
+    target = model_dir(name, models_dir)
+    if is_downloaded(name, models_dir):
+        return target
+    repo, size_mb = MODEL_FILES[name]
+    lock = _lock_for(target)
+    while not lock.acquire(timeout=0.4):          # someone else is downloading it
+        if progress:
+            progress(min(folder_size(target), size_mb << 20), size_mb << 20)
+        if cancel is not None and cancel.is_set():
+            raise DownloadCancelled
+    try:
+        if is_downloaded(name, models_dir):
+            return target
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            files = _model_files(repo)
+            total = sum(size or 0 for _, size in files) or size_mb << 20
+            done = [sum((target / n).stat().st_size for n, _ in files if (target / n).exists())
+                    + sum((target / (n + ".part")).stat().st_size for n, _ in files
+                          if (target / (n + ".part")).exists())]
+
+            def on_bytes(n):
+                done[0] += n
+                if progress:
+                    progress(min(done[0], total), total)
+
+            on_bytes(0)
+            # model.bin last: its presence is what marks a model as complete
+            for fname, _size in sorted(files, key=lambda f: f[0] == "model.bin"):
+                if not (target / fname).exists():
+                    _fetch(f"{_hub()}/{repo}/resolve/main/{fname}", target / fname, on_bytes, cancel)
+        except StopTranscription:
+            raise
+        except Exception as exc:
+            raise RuntimeError(_friendly_download_error(name, exc)) from exc
+        if not is_downloaded(name, models_dir):
+            raise RuntimeError(f"The '{name}' model download is incomplete. Please try again.")
+        return target
+    finally:
+        lock.release()
+
+
+def auto_threads() -> int:
+    """About one thread per physical core: more only adds contention."""
+    return max(4, min(16, (os.cpu_count() or 8) // 2))
+
+
+# --------------------------------------------------------------------------- #
 # Model wrapper
 # --------------------------------------------------------------------------- #
 # Messages that mean "the GPU path is unusable" (missing CUDA libraries, too little memory ...).
@@ -332,6 +616,14 @@ def looks_like_gpu_error(exc: BaseException) -> bool:
     return any(word in text for word in _GPU_ERRORS)
 
 
+def gpu_available() -> bool:
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
+
+
 class Engine:
     """Lazily loads a faster-whisper model and keeps it between batches.
 
@@ -340,7 +632,7 @@ class Engine:
 
     def __init__(self):
         self._model = None
-        self._name = None
+        self._key = None               # (name, device preference, threads, models folder)
         self.device = None             # e.g. 'cpu/int8' or 'cuda/float16'
         self.gpu_note = ""             # why the GPU was not used, if it was skipped
         self.allow_gpu = True
@@ -349,41 +641,56 @@ class Engine:
     def on_gpu(self) -> bool:
         return bool(self.device and self.device.startswith('cuda'))
 
-    def load(self, name: str) -> None:
-        if self._name == name and self._model is not None:
+    @property
+    def loaded_model(self) -> str | None:
+        return self._key[0] if self._model is not None and self._key else None
+
+    def load(self, name: str, device: str = 'auto', threads: int = 0, models_dir: Path | None = None,
+             progress=None, cancel=None) -> None:
+        key = (name, device, threads, str(models_dir or ''))
+        if self._key == key and self._model is not None:
             return
-        model_id = _MODEL_IDS.get(name, name)
+        self.unload()
+        path = self._resolve(name, models_dir, progress, cancel)
+        threads = threads or auto_threads()
         self.gpu_note = ""
-        if self.allow_gpu and self._gpu_present():
+        if device != 'cpu' and self.allow_gpu and self._gpu_present():
             try:
-                model = self._create(model_id, 'cuda', 'float16')
+                model = self._create(path, 'cuda', 'float16', threads)
                 self._probe(model)                       # a real run: finds missing DLLs now
-                self._set(model, name, 'cuda/float16')
+                self._set(model, key, 'cuda/float16')
                 return
             except Exception as exc:
                 self.gpu_note = str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__
-        self._set(self._create(model_id, 'cpu', 'int8'), name, 'cpu/int8')
+        elif device == 'cuda':
+            self.gpu_note = "No compatible NVIDIA graphics card was found"
+        self._set(self._create(path, 'cpu', 'int8', threads), key, 'cpu/int8')
+
+    def unload(self) -> None:
+        """Free the model's memory (it is loaded again on the next run)."""
+        self._model, self._key = None, None
 
     def use_cpu(self) -> None:
         """Switch to the CPU for good (used when the GPU fails part-way through)."""
-        name = self._name
+        key = self._key
         self.allow_gpu = False
-        self._model, self._name = None, None
-        if name:
-            self.load(name)
+        self.unload()
+        if key:
+            name, _device, threads, models_dir = key
+            self.load(name, 'cpu', threads, Path(models_dir) if models_dir else None)
+
+    @staticmethod
+    def _resolve(name, models_dir, progress, cancel) -> str:
+        return str(download_model(name, models_dir, progress, cancel))
 
     @staticmethod
     def _gpu_present() -> bool:
-        try:
-            import ctranslate2
-            return ctranslate2.get_cuda_device_count() > 0
-        except Exception:
-            return False
+        return gpu_available()
 
     @staticmethod
-    def _create(model_id, device, compute):
+    def _create(model_path, device, compute, threads=0):
         from faster_whisper import WhisperModel  # heavy import, do it lazily
-        return WhisperModel(model_id, device=device, compute_type=compute)
+        return WhisperModel(model_path, device=device, compute_type=compute, cpu_threads=threads)
 
     @staticmethod
     def _probe(model) -> None:
@@ -393,17 +700,21 @@ class Engine:
                                        beam_size=1, without_timestamps=True)
         list(segments)
 
-    def _set(self, model, name, device):
-        self._model, self._name, self.device = model, name, device
+    def _set(self, model, key, device):
+        self._model, self._key, self.device = model, key, device
 
-    def transcribe(self, media: Path, language: str | None, vad: bool, start: float = 0.0):
+    def transcribe(self, media: Path, language: str | None, vad: bool, start: float = 0.0,
+                   beam_size: int = 5, prompt: str = '', task: str = 'transcribe'):
         """Returns (lazy segment iterator, info). Audio is decoded once.
 
         With *start* > 0 transcription begins at that second; segment times stay
         relative to the whole file. (faster-whisper ignores VAD for such a run.)"""
         extra = {'clip_timestamps': [float(start)]} if start > 0 else {}
+        if prompt.strip():
+            extra['initial_prompt'] = prompt.strip()
         return self._model.transcribe(
-            str(media), language=language, beam_size=5, vad_filter=vad, **extra)
+            str(media), language=language, beam_size=beam_size, vad_filter=vad,
+            task=task if task in TASKS else 'transcribe', **extra)
 
 
 # --------------------------------------------------------------------------- #
@@ -468,17 +779,24 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     """Work through *jobs* until it is empty (including files added meanwhile).
 
     Events sent through *emit* (``media`` is always the source Path):
-    loading(model) · fatal(message) · nothing()
+    loading(model) · download(model,done,total) · fatal(message) · nothing()
     file_start(media,name,index,total) · info(language,probability,duration)
-    segment(start,end,text,pct) · file_done(media,path)
+    segment(start,end,text,pct) · file_done(media,path,paths)
     file_skipped(media,reason,total) · file_cancelled(media,count,path)
     file_partial(media,count,path,resume_at) · file_error(media,name,message)
     file_resume(media,at,count,tail) · file_note(text[,media]) · device(device,note)
     done(succeeded,total,elapsed,stopped)
     """
     engine = engine or Engine()
-    fmt = settings.format
     t0, ok, seen, started, loaded, stopped = time.time(), 0, 0, 0, False, False
+
+    last_step = [-1]
+
+    def on_download(done, size):
+        step = int(done * 200 / size) if size else 0      # at most ~200 updates per download
+        if step != last_step[0]:
+            last_step[0] = step
+            emit('download', model=settings.model, done=done, total=size)
 
     while True:
         if stop.is_set():
@@ -489,21 +807,28 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             break
         seen += 1
         total = seen + jobs.remaining()
-        out = output_path(media, settings.out_dir, fmt)
+        wanted = [(output_path(media, settings.out_dir, f), f) for f in settings.all_formats]
+        todo = [(p, f) for p, f in wanted if settings.overwrite or not p.exists()]
 
         if not media.exists():
             emit('file_skipped', media=media, reason="file no longer exists", total=total)
             continue
-        if not settings.overwrite and out.exists():
+        if not todo:
             emit('file_skipped', media=media, reason="already has a transcript", total=total)
             continue
+        out, fmt = todo[0]
 
         if not loaded:                       # load lazily: nothing to do = no wait
             emit('loading', model=settings.model)
             try:
-                engine.load(settings.model)
+                engine.load(settings.model, device=settings.device, threads=settings.threads,
+                            models_dir=settings.models_dir, progress=on_download, cancel=stop)
+            except StopTranscription:
+                stopped = True
+                break
             except Exception as exc:
-                emit('fatal', message=f"Could not load model '{settings.model}': {exc}")
+                msg = str(exc) if "model" in str(exc) else f"Could not load the '{settings.model}' model: {exc}"
+                emit('fatal', message=msg)
                 return
             loaded = True
             emit('device', device=engine.device, note=engine.gpu_note)
@@ -520,19 +845,23 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             if status in ('stale', 'empty'):
                 discard_resume(media, settings.out_dir)
             writer, retry = None, False
+            opts = dict(beam_size=settings.beam_size, prompt=settings.prompt, task=settings.task)
             try:
                 segments, info = engine.transcribe(media, settings.language, settings.vad,
-                                                   start=resume.at if resume else 0.0)
+                                                   start=resume.at if resume else 0.0, **opts)
                 if resume and resume.at > info.duration + 1:      # saved point is past the end
                     emit('file_note', media=media, text="Saved progress does not match this "
                                                         "recording, so it is starting over.")
                     discard_resume(media, settings.out_dir)
                     resume = None
-                    segments, info = engine.transcribe(media, settings.language, settings.vad)
+                    segments, info = engine.transcribe(media, settings.language, settings.vad, **opts)
                 duration = max(info.duration, 0.001)
                 emit('info', language=info.language,
                      probability=info.language_probability, duration=info.duration)
-                writer = TranscriptWriter(out, fmt, state, media, info.duration, resume)
+                meta = {'file': media.name, 'model': settings.model, 'task': settings.task,
+                        'language': info.language, 'duration': round(info.duration, 3)}
+                writer = TranscriptWriter(out, fmt, state, media, info.duration, resume,
+                                          extra=todo[1:], meta=meta)
                 if resume:
                     emit('file_resume', media=media, at=resume.at, count=len(resume.segments),
                          tail=resume.segments[-3:])
@@ -548,7 +877,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                         raise FileCancelled
                     if stop.is_set():
                         raise StopTranscription
-                emit('file_done', media=media, path=writer.finish())
+                main = writer.finish()
+                emit('file_done', media=media, path=main, paths=[main] + [p for p, _ in todo[1:]])
                 ok += 1
             except (StopTranscription, FileCancelled) as why:
                 count = writer.abort() if writer else 0

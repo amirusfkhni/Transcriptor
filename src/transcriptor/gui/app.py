@@ -1,25 +1,59 @@
 """Application entry point for the desktop app."""
 
+import faulthandler
 import sys
+import threading
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont, QGuiApplication
-from PySide6.QtWidgets import QApplication, QMessageBox
-
-from .. import APP_NAME, core
+from .. import APP_NAME, __version__, core
 from ..config import AppConfig, config_dir
-from . import icons, winfx
-from .main_window import MainWindow
-from .theme import theme
+
+_LOG_LIMIT = 2 * 1024 * 1024
+_log_file = None
+
+
+def log_path() -> Path:
+    return config_dir() / "transcriptor.log"
+
+
+def ensure_stdio() -> None:
+    """A windowed .exe has no console: sys.stdout and sys.stderr are None, and any library
+    that prints (a progress bar, a warning) would crash with "'NoneType' object has no
+    attribute 'write'". Send that output to a log file instead, and enable faulthandler so
+    even a native crash leaves a trace behind."""
+    global _log_file
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    try:
+        path = log_path()
+        if path.exists() and path.stat().st_size > _LOG_LIMIT:
+            path.unlink()
+        _log_file = open(path, "a", encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        import os
+        _log_file = open(os.devnull, "w", encoding="utf-8")
+    if sys.stdout is None:
+        sys.stdout = _log_file
+    if sys.stderr is None:
+        sys.stderr = _log_file
+    try:
+        faulthandler.enable(_log_file)
+    except (RuntimeError, ValueError, OSError):
+        pass
 
 
 def create_app(argv=None):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QApplication
+
+    from . import icons, winfx
     winfx.set_app_user_model_id("amirusfkhni.Transcriptor")
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(__version__)
     app.setOrganizationName("amirusfkhni")
     app.setStyle("Fusion")              # a neutral base that our stylesheet fully controls
     app.setWindowIcon(icons.app_icon())
@@ -27,19 +61,23 @@ def create_app(argv=None):
 
 
 def install_crash_handler():
-    """Log unexpected errors to %APPDATA%/Transcriptor/error.log and tell the user."""
+    """Log unexpected errors to the settings folder and tell the user."""
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
     def hook(exc_type, exc, tb):
         text = "".join(traceback.format_exception(exc_type, exc, tb))
         try:
-            (config_dir() / "error.log").write_text(text, encoding="utf-8")
+            (config_dir() / "error.log").write_text(f"Transcriptor {__version__}\n{text}", encoding="utf-8")
         except OSError:
             pass
-        sys.__excepthook__(exc_type, exc, tb)
+        traceback.print_exception(exc_type, exc, tb)      # to the console or the log file
         if QApplication.instance():
             QMessageBox.critical(
                 None, APP_NAME,
                 f"Something went wrong:\n\n{exc}\n\nDetails were saved to:\n{config_dir() / 'error.log'}")
     sys.excepthook = hook
+    # Background threads must not open dialogs; their errors are logged only.
+    threading.excepthook = lambda a: traceback.print_exception(a.exc_type, a.exc_value, a.exc_traceback)
 
 
 def smoke_test() -> int:
@@ -49,36 +87,103 @@ def smoke_test() -> int:
         import ctranslate2  # noqa: F401
         import faster_whisper  # noqa: F401
         import onnxruntime  # noqa: F401
+        from PySide6.QtCore import QTimer
+
+        from .main_window import MainWindow
+        from .theme import theme
 
         app = create_app([])
         theme.start(app, "system", "system")
         window = MainWindow(AppConfig())
         window.show()
+        window.toggle_settings()
         QTimer.singleShot(800, app.quit)
         app.exec()
         return 0
     except Exception:
-        try:
-            (config_dir() / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
-        except OSError:
-            pass
+        _write_error(traceback.format_exc())
         return 1
+
+
+def self_test(argv) -> int:
+    """End-to-end check of the real engine, run against the built .exe in CI: download the
+    tiny model, then transcribe a generated recording into every format, with "skip
+    silence" on so the VAD (onnxruntime) is exercised too. Writes a report to --report."""
+    import tempfile
+    import time
+    import wave
+
+    report = Path(argv[argv.index("--report") + 1]) if "--report" in argv else None
+    lines = [f"Transcriptor {__version__} self-test", f"python {sys.version.split()[0]}",
+             f"frozen={getattr(sys, 'frozen', False)}"]
+    ok = False
+    try:
+        import numpy as np
+        work = Path(tempfile.mkdtemp(prefix="transcriptor-selftest-"))
+        rate, secs = 16000, 4
+        t = np.arange(rate * secs) / rate
+        tone = (0.25 * np.sin(2 * np.pi * 220 * t) * (t % 1 < 0.6) * 32767).astype("<i2")
+        media = work / "self test.wav"
+        with wave.open(str(media), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(tone.tobytes())
+
+        events = []
+        settings = core.Settings(model="tiny", formats=tuple(core.FORMAT_KEYS), vad=True,
+                                 models_dir=work / "models", device="cpu")
+        t0 = time.time()
+        core.run_batch(settings, core.JobQueue([media]), lambda k, **d: events.append((k, d)),
+                       threading.Event())
+        kinds = [k for k, _ in events]
+        lines.append(f"events: {' '.join(dict.fromkeys(kinds))}")
+        lines += [f"{k}: {d.get('message')}" for k, d in events if k in ("fatal", "file_error")]
+        made = [core.output_path(media, None, f) for f in core.FORMAT_KEYS]
+        lines += [f"{p.name}: {'ok' if p.exists() else 'MISSING'}" for p in made]
+        ok = "file_done" in kinds and all(p.exists() for p in made)
+        lines.append(f"took {time.time() - t0:.1f}s")
+    except Exception:
+        lines.append(traceback.format_exc())
+    lines.append("PASS" if ok else "FAIL")
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if report:
+        report.write_text(text, encoding="utf-8")
+    return 0 if ok else 1
+
+
+def _write_error(text: str) -> None:
+    try:
+        (config_dir() / "error.log").write_text(text, encoding="utf-8")
+    except OSError:
+        pass
 
 
 def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
+    ensure_stdio()
+    if "--version" in argv:
+        print(f"{APP_NAME} {__version__}")
+        return 0
+    if "--self-test" in argv:
+        return self_test(argv)
     if "--smoke-test" in argv:
         return smoke_test()
+
+    from PySide6.QtGui import QFont
+
+    from .main_window import MainWindow
+    from .theme import theme
+
     app = create_app(argv)
     install_crash_handler()
     cfg = AppConfig.load()
     theme.start(app, cfg.theme, cfg.accent)
     app.setFont(QFont(theme.font_family, 10))
 
-    paths = [Path(a) for a in argv[1:] if Path(a).exists()]
-    files = []
-    for p in paths:                      # "Open with Transcriptor" / drag onto the .exe
-        files += core.find_media_files(p) if p.is_dir() else ([p] if core.is_media(p) else [])
+    # "Open with Transcriptor", a drag onto the .exe or the "Send to" menu
+    files = core.find_media_in(a for a in argv[1:] if not a.startswith("--") and Path(a).exists())
     window = MainWindow(cfg, files)
     window.show()
     return app.exec()

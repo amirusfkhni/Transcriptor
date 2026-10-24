@@ -55,6 +55,18 @@ _ICONS = {
                              'M18.5 5.5l-1.4 1.4M6.9 17.1l-1.4 1.4"/>'),
     "moon":        (_STROKE, '<path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/>'),
     "monitor":     (_STROKE, '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/>'),
+    "search":      (_STROKE, '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
+    "download":    (_STROKE, '<path d="M12 4.5v11M7 10.5l5 5 5-5M4.5 15v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V15"/>'),
+    "external":    (_STROKE, '<path d="M14 4.5h5.5V10M19.5 4.5L11 13"/>'
+                             '<path d="M18 14v3.5a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2H10"/>'),
+    "cpu":         (_STROKE, '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx=".8"/>'
+                             '<path d="M9.5 3v3M14.5 3v3M9.5 18v3M14.5 18v3M3 9.5h3M3 14.5h3M18 9.5h3M18 14.5h3"/>'),
+    "box":         (_STROKE, '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>'),
+    "globe":       (_STROKE, '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
+    "text-size":   (_STROKE, '<path d="M3.5 18l5-12 5 12M5.3 14h6.4M14.5 18l3.25-7.5L21 18M15.6 15.5h4.3"/>'),
+    "bug":         (_STROKE, '<rect x="7" y="8" width="10" height="12" rx="5"/><path d="M9 8a3 3 0 0 1 6 0M12 12v8'
+                             'M3.5 13H7M17 13h3.5M4.5 8.5L7 10M19.5 8.5L17 10M4.5 18.5L7 17M19.5 18.5L17 17"/>'),
+    "chevron-up":  (_STROKE, '<path d="M6 14.5l6-6 6 6"/>'),
     "github":      (_STROKE, '<path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.2a2.8 2.8 0 0 0-.8-2.2c2.700-.3 5.500-1.300 '
                              '5.500-6a4.600 4.600 0 0 0-1.300-3.200 4.300 4.300 0 0 0-.1-3.200s-1-.3-3.300 1.300a11.300 11.300 0 0 0-6 '
                              '0C6.700 4.300 5.700 4.600 5.700 4.600a4.300 4.300 0 0 0-.1 3.200A4.600 4.600 0 0 0 4.300 11c0 4.600 2.800 '
@@ -128,13 +140,18 @@ def app_icon() -> QIcon:
     return ic
 
 
-def write_support_icons(folder: Path, color: str) -> None:
-    """PNGs that the stylesheet references by file path (e.g. combo arrows)."""
+def write_support_icons(folder: Path, color: str) -> Path:
+    """PNGs that the stylesheet references by file path (e.g. combo arrows). The colour is
+    part of the file name: Qt caches stylesheet images by path, so a theme switch needs a new one."""
     folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"chevron-down-{color.lstrip('#').lower()}.png"
+    if path.exists():
+        return path
     img = QImage(48, 48, QImage.Format_ARGB32)
     img.fill(Qt.transparent)
     painter = QPainter(img)
     painter.setRenderHint(QPainter.Antialiasing)
     QSvgRenderer(QByteArray(svg("chevron-down", color, 2.2))).render(painter, QRectF(0, 0, 48, 48))
     painter.end()
-    img.save(str(folder / "chevron-down.png"))
+    img.save(str(path))
+    return path

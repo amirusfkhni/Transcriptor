@@ -1,0 +1,270 @@
+"""The model manager: see which Whisper models are on disk, download or delete them,
+and choose where they are kept."""
+
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QMessageBox,
+    QProgressBar,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import core
+from ..config import AppConfig
+from . import winfx
+from .settings_panel import MODEL_HINT, human_mb
+from .theme import theme
+from .widgets import IconButton, label
+
+
+class Downloads(QObject):
+    """Runs model downloads on background threads; signals arrive on the GUI thread.
+    Lives as long as the main window, so a download keeps going when the dialog closes."""
+
+    progress = Signal(str, int, int)        # model, bytes done, bytes total
+    finished = Signal(str, str)             # model, error message ("" = success, "-" = cancelled)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._cancel: dict[str, threading.Event] = {}
+
+    def active(self, name: str) -> bool:
+        return name in self._cancel
+
+    def start(self, name: str, models_dir: Path):
+        if name in self._cancel:
+            return
+        cancel = self._cancel[name] = threading.Event()
+
+        def work():
+            error = ""
+            try:
+                core.download_model(name, models_dir, lambda d, t: self.progress.emit(name, d, t), cancel)
+            except core.DownloadCancelled:
+                error = "-"
+            except Exception as exc:
+                error = str(exc)
+            self._cancel.pop(name, None)
+            self.finished.emit(name, error)
+
+        threading.Thread(target=work, name=f"download-{name}", daemon=True).start()
+
+    def cancel(self, name: str):
+        if name in self._cancel:
+            self._cancel[name].set()
+
+
+class ModelRow(QFrame):
+    def __init__(self, name: str, dialog: "ModelsDialog"):
+        super().__init__()
+        self.setObjectName("ModelRow")
+        self.name, self.dialog = name, dialog
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(16, 12, 12, 12)
+        lay.setSpacing(12)
+
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(label(name, "heading"))
+        self.badge = label("In use", "badge")
+        top.addWidget(self.badge)
+        top.addStretch()
+        text.addLayout(top)
+        text.addWidget(label(MODEL_HINT[name], "caption"))
+        self.state = label("", "caption")
+        text.addWidget(self.state)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.hide()
+        text.addWidget(self.bar)
+        lay.addLayout(text, 1)
+
+        self.use_btn = IconButton("Use", "check", size=15, color="text", tooltip="Make this the model to use")
+        self.use_btn.clicked.connect(lambda: dialog.use(name))
+        self.get_btn = IconButton("Download", "download", variant="primary", color="on_accent", size=15)
+        self.get_btn.clicked.connect(lambda: dialog.download(name))
+        self.cancel_btn = IconButton("Cancel", "close", size=15, color="text")
+        self.cancel_btn.clicked.connect(lambda: dialog.downloads.cancel(name))
+        self.del_btn = IconButton("", "trash", variant="ghost", color="text2", size=17, tooltip="Delete from disk")
+        self.del_btn.clicked.connect(lambda: dialog.delete(name))
+        for b in (self.use_btn, self.get_btn, self.cancel_btn, self.del_btn):
+            lay.addWidget(b, 0, Qt.AlignVCenter)
+
+    def refresh(self, busy_model: str | None):
+        cfg = self.dialog.cfg
+        have = core.is_downloaded(self.name, cfg.models_path)
+        downloading = self.dialog.downloads.active(self.name)
+        current = cfg.model == self.name
+        size = human_mb(core.model_size_mb(self.name))
+        self.setProperty("current", "true" if current else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.badge.setVisible(current)
+        if downloading:
+            self.state.setText(f"Downloading…  ({size})")
+        elif have:
+            on_disk = core.folder_size(core.model_dir(self.name, cfg.models_path)) / 1048576
+            self.state.setText(f"On this computer  ·  {human_mb(on_disk)}")
+        else:
+            self.state.setText(f"Not downloaded  ·  {size}")
+        self.state.setProperty("role", "ok" if have and not downloading else "caption")
+        self.state.style().unpolish(self.state)
+        self.state.style().polish(self.state)
+        self.bar.setVisible(downloading)
+        self.get_btn.setVisible(not have and not downloading)
+        self.cancel_btn.setVisible(downloading)
+        self.use_btn.setVisible(not current)
+        in_use = busy_model == self.name
+        self.del_btn.setVisible(have and not downloading)
+        self.del_btn.setEnabled(not in_use)
+        self.del_btn.setToolTip("In use by the current transcription" if in_use else "Delete from disk")
+
+    def show_progress(self, done: int, total: int):
+        self.bar.setValue(int(done * 1000 / total) if total else 0)
+        self.state.setText(f"Downloading…  {done / 1048576:,.0f} of {total / 1048576:,.0f} MB")
+
+
+class ModelsDialog(QDialog):
+    """Opened from Settings. *busy_model* is the model a running transcription is using."""
+
+    model_chosen = Signal(str)
+    folder_changed = Signal()
+
+    def __init__(self, cfg: AppConfig, downloads: Downloads, busy_model=None, parent=None):
+        super().__init__(parent)
+        self.cfg, self.downloads, self.busy_model = cfg, downloads, busy_model
+        self.setWindowTitle("Models")
+        self.setMinimumSize(560, 620)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(22, 18, 22, 18)
+        root.setSpacing(10)
+        root.addWidget(label("Models", "title"))
+        root.addWidget(label("Bigger models are more accurate but slower. Each one is downloaded once; "
+                             "after that everything runs offline.", "caption", wrap=True))
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        holder = QWidget()
+        col = QVBoxLayout(holder)
+        col.setContentsMargins(0, 4, 4, 4)
+        col.setSpacing(8)
+        self.rows = {name: ModelRow(name, self) for name in core.MODEL_NAMES}
+        for row in self.rows.values():
+            col.addWidget(row)
+        col.addStretch()
+        scroll.setWidget(holder)
+        root.addWidget(scroll, 1)
+
+        root.addWidget(label("Stored in", "label"))
+        where = QHBoxLayout()
+        where.setSpacing(8)
+        self.folder = label("", "muted")
+        self.folder.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.folder.setMinimumWidth(10)
+        where.addWidget(self.folder, 1)
+        change = IconButton("Change…", "folder", size=15, color="text")
+        change.clicked.connect(self.change_folder)
+        where.addWidget(change)
+        open_btn = IconButton("", "external", variant="ghost", color="text2", size=16, tooltip="Open the folder")
+        open_btn.clicked.connect(self.open_folder)
+        where.addWidget(open_btn)
+        root.addLayout(where)
+        self.reset_folder = IconButton("Use the default location", variant="link")
+        self.reset_folder.clicked.connect(lambda: self._set_folder(""))
+        root.addWidget(self.reset_folder, 0, Qt.AlignLeft)
+
+        foot = QHBoxLayout()
+        self.total = label("", "caption")
+        foot.addWidget(self.total, 1)
+        close = IconButton("Close", variant="primary", color="on_accent")
+        close.clicked.connect(self.accept)
+        foot.addWidget(close)
+        root.addLayout(foot)
+
+        downloads.progress.connect(self._on_progress)
+        downloads.finished.connect(self._on_finished)
+        theme.changed.connect(self._style_titlebar)
+        self.refresh()
+
+    def _style_titlebar(self):
+        winfx.style_titlebar(self, theme.dark, theme.t.window, theme.t.text)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._style_titlebar()
+
+    def refresh(self):
+        for row in self.rows.values():
+            row.refresh(self.busy_model)
+        path = self.cfg.models_path
+        self.folder.setText(str(path))
+        self.folder.setToolTip(str(path))
+        self.reset_folder.setVisible(bool(self.cfg.models_dir))
+        used = sum(core.folder_size(core.model_dir(n, path)) for n in core.MODEL_NAMES
+                   if core.is_downloaded(n, path))
+        self.total.setText(f"{human_mb(used / 1048576)} used by models" if used else "No models downloaded yet")
+
+    # -- actions --------------------------------------------------------------- #
+    def download(self, name):
+        self.downloads.start(name, self.cfg.models_path)
+        self.refresh()
+
+    def use(self, name):
+        self.cfg.model = name
+        self.model_chosen.emit(name)
+        self.refresh()
+
+    def delete(self, name):
+        size = human_mb(core.folder_size(core.model_dir(name, self.cfg.models_path)) / 1048576)
+        if QMessageBox.question(self, "Delete model",
+                                f"Delete the '{name}' model ({size})?\nIt will be downloaded again "
+                                "the next time it is needed.") != QMessageBox.Yes:
+            return
+        if self.parent() is not None and hasattr(self.parent(), "release_model"):
+            self.parent().release_model(name)          # free the file so Windows lets us delete it
+        try:
+            core.delete_model(name, self.cfg.models_path)
+        except (OSError, RuntimeError) as exc:
+            QMessageBox.warning(self, "Delete model", str(exc))
+        self.refresh()
+
+    def change_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Choose where models are kept", str(self.cfg.models_path))
+        if folder:
+            self._set_folder(folder)
+
+    def _set_folder(self, folder):
+        if any(self.downloads.active(n) for n in core.MODEL_NAMES):
+            QMessageBox.information(self, "Models", "Please wait for the download to finish first.")
+            return
+        self.cfg.models_dir = folder
+        self.folder_changed.emit()
+        self.refresh()
+
+    def open_folder(self):
+        path = self.cfg.models_path
+        path.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def _on_progress(self, name, done, total):
+        if name in self.rows:
+            self.rows[name].show_progress(done, total)
+
+    def _on_finished(self, name, error):
+        self.refresh()
+        if error and error != "-" and self.isVisible():
+            QMessageBox.warning(self, "Download failed", error)

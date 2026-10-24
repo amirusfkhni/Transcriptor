@@ -99,8 +99,8 @@ def pick_font_family() -> str:
     return next((f for f in FONT_CANDIDATES if f in have), "Sans Serif")
 
 
-def build_qss(t, font: str, assets: Path) -> str:
-    arrow = (assets / "chevron-down.png").as_posix()
+def build_qss(t, font: str, arrow_png: Path) -> str:
+    arrow = arrow_png.as_posix()
     return f"""
 * {{ font-family: "{font}"; font-size: 14px; color: {t.text}; outline: 0; }}
 QMainWindow, #Root {{ background: {t.window}; }}
@@ -155,6 +155,25 @@ QPushButton[variant="segment"] {{ background: {t.control}; border: 1px solid {t.
                                  border-radius: 6px; padding: 6px 10px; color: {t.text2}; }}
 QPushButton[variant="segment"]:checked {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent};
                                          color: {t.text}; font-weight: 600; }}
+QPushButton[variant="segment"]:disabled, QPushButton[variant="chip"]:disabled {{
+    background: {t.control_disabled}; color: {t.text_disabled}; border-color: {t.divider}; }}
+QPushButton[variant="chip"] {{ background: {t.control}; border: 1px solid {t.control_border};
+                              border-radius: 15px; padding: 5px 12px; min-height: 18px;
+                              font-size: 13px; color: {t.text2}; }}
+QPushButton[variant="chip"]:hover {{ background: {t.control_hover}; }}
+QPushButton[variant="chip"]:checked {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent};
+                                      color: {t.text}; font-weight: 600; }}
+QPushButton[variant="toggle"] {{ background: transparent; border: 1px solid transparent; }}
+QPushButton[variant="toggle"]:hover {{ background: {css(t.row_hover)}; }}
+QPushButton[variant="toggle"]:checked {{ background: {css(t.accent_soft)}; }}
+
+#ModelRow {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 10px; }}
+#ModelRow[current="true"] {{ border: 1px solid {t.accent}; }}
+#FindBar {{ background: transparent; border-top: 1px solid {t.divider}; }}
+QLabel[role="badge"] {{ font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9px;
+                       background: {css(t.accent_soft)}; color: {t.text}; }}
+QLabel[role="ok"] {{ font-size: 12px; font-weight: 600; color: {t.success}; }}
+QLabel[role="warn"] {{ font-size: 12px; color: {t.warning}; }}
 
 QLineEdit {{ background: {t.control}; border: 1px solid {t.control_border};
             border-bottom: 1px solid {t.text3}; border-radius: 6px; padding: 6px 10px;
@@ -204,7 +223,8 @@ QListView {{ background: transparent; border: 0; }}
 #Toast {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 10px; }}
 #Toast QLabel {{ font-size: 14px; }}
 
-QDialog, QMessageBox {{ background: {t.surface}; }}
+QDialog, QMessageBox {{ background: {t.window}; }}
+QMessageBox {{ background: {t.surface}; }}
 QMessageBox QLabel {{ font-size: 14px; }}
 """
 
@@ -255,8 +275,8 @@ class ThemeManager(QObject):
         else:
             self.dark = self.mode == "dark"
         self.t = make_tokens(self.dark, self.accent)
-        icons.write_support_icons(self._asset_dir, self.t.text2)
-        app.setStyleSheet(build_qss(self.t, self.font_family, self._asset_dir))
+        arrow = icons.write_support_icons(self._asset_dir, self.t.text2)
+        app.setStyleSheet(build_qss(self.t, self.font_family, arrow))
         self._apply_palette(app)
         self.changed.emit()
 

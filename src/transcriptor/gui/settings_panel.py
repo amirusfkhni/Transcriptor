@@ -1,36 +1,65 @@
 """The slide-in Settings flyout."""
 
+import os
+from pathlib import Path
+
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from .. import REPO_URL, __version__, core
-from ..config import AppConfig
-from .widgets import AccentSwatches, ComboBox, Divider, IconButton, Segmented, ToggleSwitch, label
+from ..config import AppConfig, config_dir
+from .widgets import (
+    AccentSwatches,
+    ChipGroup,
+    ComboBox,
+    Divider,
+    IconButton,
+    Segmented,
+    ToggleSwitch,
+    label,
+)
 
 LANGUAGES = [
     ("Auto-detect", None), ("English", "en"), ("Persian (Farsi)", "fa"), ("Arabic", "ar"),
     ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Italian", "it"),
     ("Portuguese", "pt"), ("Russian", "ru"), ("Turkish", "tr"), ("Chinese", "zh"),
     ("Japanese", "ja"), ("Korean", "ko"), ("Hindi", "hi"), ("Urdu", "ur"), ("Dutch", "nl"),
+    ("Polish", "pl"), ("Ukrainian", "uk"), ("Swedish", "sv"), ("Indonesian", "id"),
+    ("Vietnamese", "vi"), ("Greek", "el"), ("Hebrew", "he"), ("Czech", "cs"),
+    ("Romanian", "ro"), ("Danish", "da"), ("Finnish", "fi"), ("Hungarian", "hu"),
+    ("Norwegian", "no"), ("Thai", "th"), ("Malay", "ms"), ("Bengali", "bn"),
+    ("Tamil", "ta"), ("Kurdish", "ku"), ("Pashto", "ps"), ("Azerbaijani", "az"),
 ]
 LANGUAGE_BY_CODE = {code: name for name, code in LANGUAGES}
-FORMAT_LABEL = {k: d for k, _, d in core.FORMATS}
-FORMAT_SHORT = {"txt": "TXT", "time": "Timestamps", "srt": "SRT"}
+FORMAT_SHORT = {"txt": "TXT", "time": "Timestamps", "srt": "SRT", "vtt": "VTT", "json": "JSON"}
+FORMAT_TIPS = {k: d for k, _, d in core.FORMATS}
 MODEL_HINT = dict(core.MODELS)
+TEXT_SIZES = [("13", "Small", ""), ("15", "Medium", ""), ("18", "Large", ""), ("22", "Huge", "")]
+ISSUES_URL = REPO_URL + "/issues/new/choose"
+RELEASES_URL = REPO_URL + "/releases/latest"
+
+
+def human_mb(mb: float) -> str:
+    if mb >= 1000:
+        return f"{mb / 1024:.1f} GB"
+    return f"{mb:.0f} MB" if mb >= 1 else "under 1 MB"
 
 
 class SettingsPanel(QFrame):
-    changed = Signal()                  # any preference changed
+    changed = Signal()                  # any transcription/output preference changed
     theme_changed = Signal(str)
     accent_changed = Signal(str)
+    view_changed = Signal()             # transcript text size
+    manage_models = Signal()
     closed = Signal()
 
     def __init__(self, cfg: AppConfig, parent=None):
         super().__init__(parent)
         self.setObjectName("Flyout")
         self.cfg = cfg
-        self.setFixedWidth(380)
+        self.setFixedWidth(400)
+        self._gpu = None                # detected lazily: importing CUDA bits is slow
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -55,36 +84,59 @@ class SettingsPanel(QFrame):
         col = QVBoxLayout(self.content)
         col.setContentsMargins(22, 4, 22, 22)
         col.setSpacing(6)
+        self._col = col
 
-        self.lock_note = label("Locked while transcribing. Stop to change these.", "caption", wrap=True)
+        self.lock_note = label("Locked while transcribing. Stop to change these.", "warn", wrap=True)
         col.addWidget(self.lock_note)
         self.lock_note.hide()
 
         # -- Transcription ------------------------------------------------- #
         col.addWidget(self._section("Transcription"))
+        model_head = QHBoxLayout()
+        model_head.addWidget(label("Model", "label"))
+        model_head.addStretch()
+        self.manage = IconButton("Manage models", "box", variant="link", color="accent", size=14)
+        self.manage.clicked.connect(self.manage_models.emit)
+        model_head.addWidget(self.manage)
+        col.addLayout(model_head)
         self.model = ComboBox()
-        self.model.addItems(core.MODEL_NAMES)
-        self.model_hint = label("", "caption", wrap=True)
-        col.addWidget(label("Model", "label"))
+        for name, _desc in core.MODELS:
+            self.model.addItem(name, name)
         col.addWidget(self.model)
+        self.model_hint = label("", "caption", wrap=True)
         col.addWidget(self.model_hint)
 
         self.language = ComboBox()
+        self.language.setMaxVisibleItems(14)
         for name, code in LANGUAGES:
             self.language.addItem(name, code)
-        col.addSpacing(8)
-        col.addWidget(label("Language", "label"))
-        col.addWidget(self.language)
-
-        self.format = ComboBox()
-        for key, _, desc in core.FORMATS:
-            self.format.addItem(desc, key)
-        col.addSpacing(8)
-        col.addWidget(label("Output format", "label"))
-        col.addWidget(self.format)
+        self._field("Spoken language", self.language)
 
         col.addSpacing(8)
-        col.addWidget(label("Output folder", "label"))
+        col.addWidget(label("Result", "label"))
+        self.task = Segmented([("transcribe", "Same language", "file-audio"),
+                               ("translate", "English translation", "globe")])
+        col.addWidget(self.task)
+        self.task_hint = label("", "caption", wrap=True)
+        col.addWidget(self.task_hint)
+
+        self.prompt = QLineEdit()
+        self.prompt.setPlaceholderText("e.g. Dr. Rahimi, Fourier, Kubernetes")
+        self.prompt.setClearButtonEnabled(True)
+        self._field("Names and terms (optional)", self.prompt,
+                    "Helps spell names, places and jargon that appear in the recordings.")
+
+        # -- Output ---------------------------------------------------------- #
+        self._divider()
+        col.addWidget(self._section("Output"))
+        col.addWidget(label("Save as", "label"))
+        self.formats = ChipGroup([(k, FORMAT_SHORT[k], FORMAT_TIPS[k]) for k in core.FORMAT_KEYS])
+        col.addWidget(self.formats)
+        self.formats_hint = label("", "caption", wrap=True)
+        col.addWidget(self.formats_hint)
+
+        col.addSpacing(8)
+        col.addWidget(label("Save to", "label"))
         out_row = QHBoxLayout()
         out_row.setSpacing(8)
         self.out = QLineEdit()
@@ -99,22 +151,56 @@ class SettingsPanel(QFrame):
         self.out_reset.clicked.connect(lambda: self._set_out(""))
         col.addWidget(self.out_reset, 0, Qt.AlignLeft)
 
-        # -- Accuracy -------------------------------------------------------- #
-        col.addSpacing(10)
-        col.addWidget(Divider())
-        col.addWidget(self._section("Accuracy"))
+        col.addSpacing(4)
         self.overwrite = ToggleSwitch()
         col.addLayout(self._switch_row("Re-transcribe existing",
-                                       "Overwrite files that already have a transcript.", self.overwrite))
-        col.addSpacing(8)
+                                       "Replace transcripts that already exist.", self.overwrite))
+
+        # -- Performance ------------------------------------------------------- #
+        self._divider()
+        col.addWidget(self._section("Speed"))
+        col.addWidget(label("Speed or accuracy", "label"))
+        self.quality = Segmented([("fast", "Fastest", ""), ("balanced", "Balanced", ""),
+                                  ("accurate", "Most accurate", "")])
+        col.addWidget(self.quality)
+
+        self.device = ComboBox()
+        self.device.addItem("Automatic", "auto")
+        self.device.addItem("Processor (CPU)", "cpu")
+        self.device.addItem("Graphics card (NVIDIA)", "cuda")
+        self._field("Run on", self.device)
+        self.device_hint = label("", "caption", wrap=True)
+        col.addWidget(self.device_hint)
+
+        self.threads = ComboBox()
+        self.threads.addItem(f"Automatic ({core.auto_threads()})", 0)
+        cores = os.cpu_count() or 8
+        for n in sorted({1, 2, 4, 6, 8, 12, 16, 24, 32} | {cores}):
+            if n <= cores:
+                self.threads.addItem(str(n), n)
+        self._field("Processor threads", self.threads)
+
+        col.addSpacing(6)
         self.vad = ToggleSwitch()
         col.addLayout(self._switch_row("Skip silence",
-                                       "Faster, but may drop quiet speech. Leave off to lose nothing.",
-                                       self.vad))
+                                       "Faster on recordings with long pauses, but may drop very quiet "
+                                       "speech.", self.vad))
+
+        # -- General ---------------------------------------------------------- #
+        self._divider()
+        col.addWidget(self._section("General"))
+        self.keep_awake = ToggleSwitch()
+        col.addLayout(self._switch_row("Keep the computer awake",
+                                       "Don't let Windows sleep while files are being transcribed.",
+                                       self.keep_awake))
+        col.addSpacing(8)
+        self.notify = ToggleSwitch()
+        col.addLayout(self._switch_row("Notify me when done",
+                                       "Show a desktop notification when a batch finishes in the "
+                                       "background.", self.notify))
 
         # -- Appearance -------------------------------------------------------- #
-        col.addSpacing(10)
-        col.addWidget(Divider())
+        self._divider()
         col.addWidget(self._section("Appearance"))
         self.appearance = Segmented([("system", "System", "monitor"), ("light", "Light", "sun"),
                                      ("dark", "Dark", "moon")])
@@ -123,27 +209,40 @@ class SettingsPanel(QFrame):
         col.addWidget(label("Accent colour", "label"))
         self.accent = AccentSwatches()
         col.addWidget(self.accent)
+        col.addSpacing(6)
+        col.addWidget(label("Transcript text size", "label"))
+        self.text_size = Segmented(TEXT_SIZES)
+        col.addWidget(self.text_size)
 
         # -- About ---------------------------------------------------------------- #
-        col.addSpacing(10)
-        col.addWidget(Divider())
+        self._divider()
         col.addWidget(self._section("About"))
         col.addWidget(label(f"Transcriptor {__version__}  ·  MIT License", "muted"))
-        col.addWidget(label("Private and offline. Your audio never leaves this computer.",
+        col.addWidget(label("Private and offline. Your recordings never leave this computer.",
                             "caption", wrap=True))
-        gh = IconButton("View on GitHub", "github", variant="link", color="accent", size=16)
-        gh.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(REPO_URL)))
-        col.addWidget(gh, 0, Qt.AlignLeft)
+        links = [("View on GitHub", "github", REPO_URL), ("Check for updates", "download", RELEASES_URL),
+                 ("Report a problem", "bug", ISSUES_URL)]
+        for text, icon, url in links:
+            b = IconButton(text, icon, variant="link", color="accent", size=15)
+            b.clicked.connect(lambda _=False, u=url: QDesktopServices.openUrl(QUrl(u)))
+            col.addWidget(b, 0, Qt.AlignLeft)
+        logs = IconButton("Open the settings and log folder", "folder", variant="link", color="accent", size=15)
+        logs.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_dir()))))
+        col.addWidget(logs, 0, Qt.AlignLeft)
         col.addStretch()
 
-        self.model.currentTextChanged.connect(self._on_model)
-        for combo in (self.language, self.format):
+        self.model.currentIndexChanged.connect(lambda *_: self._emit())
+        for combo in (self.language, self.device, self.threads):
             combo.currentIndexChanged.connect(lambda *_: self._emit())
-        self.overwrite.toggled.connect(lambda *_: self._emit())
-        self.vad.toggled.connect(lambda *_: self._emit())
-        self.model.currentTextChanged.connect(lambda *_: self._emit())
+        for switch in (self.overwrite, self.vad, self.keep_awake, self.notify):
+            switch.toggled.connect(lambda *_: self._emit())
+        self.task.changed.connect(lambda *_: self._emit())
+        self.quality.changed.connect(lambda *_: self._emit())
+        self.formats.changed.connect(lambda *_: self._emit())
+        self.prompt.editingFinished.connect(self._emit)
         self.appearance.changed.connect(self._on_theme)
         self.accent.changed.connect(self._on_accent)
+        self.text_size.changed.connect(self._on_text_size)
 
     # -- building blocks ------------------------------------------------------ #
     @staticmethod
@@ -151,6 +250,17 @@ class SettingsPanel(QFrame):
         lb = label(text, "heading")
         lb.setContentsMargins(0, 8, 0, 4)
         return lb
+
+    def _divider(self):
+        self._col.addSpacing(10)
+        self._col.addWidget(Divider())
+
+    def _field(self, title, widget, hint=""):
+        self._col.addSpacing(8)
+        self._col.addWidget(label(title, "label"))
+        self._col.addWidget(widget)
+        if hint:
+            self._col.addWidget(label(hint, "caption", wrap=True))
 
     @staticmethod
     def _switch_row(title, desc, switch):
@@ -165,35 +275,93 @@ class SettingsPanel(QFrame):
         return row
 
     # -- state <-> widgets ------------------------------------------------------ #
+    def _inputs(self):
+        return (self.model, self.language, self.device, self.threads, self.overwrite, self.vad,
+                self.keep_awake, self.notify, self.task, self.quality, self.formats, self.prompt)
+
     def load(self, cfg: AppConfig):
         self.cfg = cfg
-        self.blockSignals(True)
-        for w in (self.model, self.language, self.format, self.overwrite, self.vad):
+        for w in self._inputs():
             w.blockSignals(True)
-        self.model.setCurrentText(cfg.model)
+        self.model.setCurrentIndex(max(0, self.model.findData(cfg.model)))
         self.language.setCurrentIndex(max(0, self.language.findData(cfg.language)))
-        self.format.setCurrentIndex(max(0, self.format.findData(cfg.format)))
+        self.device.setCurrentIndex(max(0, self.device.findData(cfg.device)))
+        threads = self.threads.findData(cfg.threads)
+        if threads < 0:
+            self.threads.addItem(str(cfg.threads), cfg.threads)
+            threads = self.threads.count() - 1
+        self.threads.setCurrentIndex(threads)
         self.overwrite.setChecked(cfg.overwrite)
         self.vad.setChecked(cfg.vad)
+        self.keep_awake.setChecked(cfg.keep_awake)
+        self.notify.setChecked(cfg.notify)
+        self.task.set_value(cfg.task)
+        self.quality.set_value(cfg.quality)
+        self.formats.set_values(cfg.formats)
+        self.prompt.setText(cfg.prompt)
         self.out.setText(cfg.out_dir)
+        for w in self._inputs():
+            w.blockSignals(False)
         self.appearance.set_value(cfg.theme)
         self.accent.set_value(cfg.accent)
-        for w in (self.model, self.language, self.format, self.overwrite, self.vad):
-            w.blockSignals(False)
-        self.blockSignals(False)
-        self._on_model(cfg.model)
+        self.set_text_size(cfg.font_size)
+        self.refresh_hints()
 
     def _emit(self):
         c = self.cfg
-        c.model = self.model.currentText()
+        c.model = self.model.currentData()
         c.language = self.language.currentData()
-        c.format = self.format.currentData()
+        c.device = self.device.currentData()
+        c.threads = self.threads.currentData()
         c.overwrite = self.overwrite.isChecked()
         c.vad = self.vad.isChecked()
+        c.keep_awake = self.keep_awake.isChecked()
+        c.notify = self.notify.isChecked()
+        c.task = self.task.value() or "transcribe"
+        c.quality = self.quality.value() or "accurate"
+        c.formats = self.formats.values() or ["txt"]
+        c.prompt = self.prompt.text().strip()
+        self.refresh_hints()
         self.changed.emit()
 
-    def _on_model(self, name):
-        self.model_hint.setText(MODEL_HINT.get(name, ""))
+    def refresh_hints(self):
+        """The small explanatory lines under each control."""
+        c = self.cfg
+        mb = core.model_size_mb(c.model)
+        have = core.is_downloaded(c.model, c.models_path)
+        state = "downloaded" if have else f"downloads once ({human_mb(mb)}) on first use"
+        self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state}")
+        if c.task == "translate":
+            note = "Speech in any language is written in English."
+            if c.model == "turbo":
+                note += " The turbo model translates poorly; pick medium or large."
+            self.task_hint.setText(note)
+            self.task_hint.show()
+        else:
+            self.task_hint.hide()
+        names = [core.output_path(Path("recording.mp3"), None, f).name for f in c.formats]
+        self.formats_hint.setText("Creates  " + ",  ".join(names))
+        self._refresh_device_hint()
+
+    def _refresh_device_hint(self):
+        c = self.cfg
+        if self._gpu is None and not self.isVisible():
+            self.device_hint.setText("")
+            return
+        if self._gpu is None:
+            self._gpu = core.gpu_available()
+        if c.device == "cpu":
+            text = "Works on every computer."
+        elif self._gpu:
+            text = "An NVIDIA graphics card was found; it is used if its CUDA libraries are installed."
+        else:
+            text = ("No NVIDIA graphics card found, so the processor is used."
+                    if c.device == "auto" else "No NVIDIA graphics card found: the processor will be used.")
+        self.device_hint.setText(text)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.refresh_hints()
 
     def _on_theme(self, value):
         self.cfg.theme = value
@@ -203,8 +371,16 @@ class SettingsPanel(QFrame):
         self.cfg.accent = value
         self.accent_changed.emit(value)
 
+    def _on_text_size(self, value):
+        self.cfg.font_size = int(value)
+        self.view_changed.emit()
+
+    def set_text_size(self, px: int):
+        """Highlight the preset that matches *px* (none, if it was zoomed to another size)."""
+        self.text_size.set_value(str(px))
+
     def _browse(self):
-        folder = QFileDialog.getExistingDirectory(self, "Choose the output folder", self.cfg.out_dir)
+        folder = QFileDialog.getExistingDirectory(self, "Choose where transcripts are saved", self.cfg.out_dir)
         if folder:
             self._set_out(folder)
 
@@ -214,9 +390,10 @@ class SettingsPanel(QFrame):
         self.changed.emit()
 
     def set_locked(self, locked: bool):
-        """While transcribing, everything except the theme is read-only."""
-        for w in (self.model, self.language, self.format, self.out, self.browse,
-                  self.out_reset, self.overwrite, self.vad):
+        """While transcribing, everything except the look and feel is read-only."""
+        for w in (self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
+                  self.vad, self.task, self.quality, self.formats, self.prompt, self.device,
+                  self.threads, self.manage):
             w.setEnabled(not locked)
         self.lock_note.setVisible(locked)
 
@@ -224,4 +401,7 @@ class SettingsPanel(QFrame):
     def summary(self) -> str:
         c = self.cfg
         lang = "Auto" if not c.language else LANGUAGE_BY_CODE.get(c.language, c.language).split(" (")[0]
-        return f"{c.model}   ·   {lang}   ·   {FORMAT_SHORT.get(c.format, c.format)}"
+        if c.task == "translate":
+            lang += " → English"
+        fmts = " + ".join(FORMAT_SHORT.get(f, f) for f in c.formats[:3]) + ("…" if len(c.formats) > 3 else "")
+        return f"{c.model}   ·   {lang}   ·   {fmts}"

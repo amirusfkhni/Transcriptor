@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
     QProgressBar,
@@ -24,8 +25,9 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, core
 from ..config import AppConfig
 from . import icons, winfx
+from .models_dialog import Downloads, ModelsDialog
 from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel, QueueView
-from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel
+from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
 from .theme import theme
 from .transcript import TranscriptView
 from .widgets import IconButton, Menu, Toast, label
@@ -98,9 +100,11 @@ class MainWindow(QMainWindow):
 
         self.model = QueueModel(self)
         self.runner = BatchRunner(parent=self)
+        self.downloads = Downloads(self)        # model manager downloads outlive its dialog
         self.jobs = None
         self.running = None            # Item being transcribed
         self.loading = False
+        self.downloading = False
         self.completed = False
         self.t0 = self.file_t0 = 0.0
         self.last_out_dir = None
@@ -118,6 +122,8 @@ class MainWindow(QMainWindow):
         theme.changed.connect(self._on_theme)
 
         self.settings_panel.load(cfg)
+        self.transcript.set_view(cfg.font_size, cfg.show_times)
+        self.times_btn.setChecked(cfg.show_times)
         self._update_summary()
         self._on_theme()
         if initial_paths:
@@ -175,6 +181,8 @@ class MainWindow(QMainWindow):
         self.settings_panel.changed.connect(self._on_settings_changed)
         self.settings_panel.theme_changed.connect(self._on_theme_choice)
         self.settings_panel.accent_changed.connect(self._on_accent_choice)
+        self.settings_panel.view_changed.connect(self._on_view_changed)
+        self.settings_panel.manage_models.connect(self.open_models)
         self._flyout_anim = QPropertyAnimation(self.settings_panel, b"pos", self)
         self._flyout_anim.setDuration(220)
         self._flyout_anim.setEasingCurve(QEasingCurve.OutCubic)
@@ -219,6 +227,7 @@ class MainWindow(QMainWindow):
         self.queue.setModel(self.model)
         self.queue.contextRequested.connect(self._show_item_menu)
         self.queue.deleteRequested.connect(self.remove_selected)
+        self.queue.doubleClicked.connect(lambda idx: self.open_transcript(self.model.items[idx.row()]))
         col.addWidget(self.queue, 1)
 
         self.queue_hint = label("Drag to reorder  ·  right-click for more", "caption")
@@ -240,14 +249,52 @@ class MainWindow(QMainWindow):
         self.file_label = label("", "muted")
         self.file_label.setMinimumWidth(10)
         head.addWidget(self.file_label, 1)
+        self.find_btn = IconButton("", "search", variant="ghost", tooltip="Find in the transcript  (Ctrl+F)",
+                                   color="text2", size=17)
+        self.find_btn.clicked.connect(self.toggle_find)
+        head.addWidget(self.find_btn)
+        self.times_btn = IconButton("", "clock", variant="toggle", tooltip="Show timestamps",
+                                    color="text2", size=17)
+        self.times_btn.setCheckable(True)
+        self.times_btn.toggled.connect(self._on_times_toggled)
+        head.addWidget(self.times_btn)
         self.copy_btn = IconButton("Copy", "copy", variant="ghost", tooltip="Copy the transcript",
                                    color="text2", size=16)
         self.copy_btn.clicked.connect(self.copy_transcript)
         head.addWidget(self.copy_btn)
         col.addLayout(head)
         self.transcript = TranscriptView()
+        self.transcript.zoomed.connect(self._on_zoomed)
         col.addWidget(self.transcript, 1)
+        col.addWidget(self._build_find_bar())
         return card
+
+    def _build_find_bar(self):
+        bar = QFrame()
+        bar.setObjectName("FindBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(14, 8, 10, 10)
+        row.setSpacing(6)
+        self.find_edit = QLineEdit()
+        self.find_edit.setPlaceholderText("Find in the transcript")
+        self.find_edit.setClearButtonEnabled(True)
+        self.find_edit.textChanged.connect(lambda: self._find())
+        self.find_edit.returnPressed.connect(lambda: self._find(next_match=True))
+        row.addWidget(self.find_edit, 1)
+        self.find_count = label("", "caption")
+        self.find_count.setMinimumWidth(64)
+        self.find_count.setAlignment(Qt.AlignCenter)
+        row.addWidget(self.find_count)
+        for icon, tip, back in (("chevron-up", "Previous  (Shift+F3)", True), ("chevron-down", "Next  (F3)", False)):
+            b = IconButton("", icon, variant="ghost", tooltip=tip, color="text2", size=16)
+            b.clicked.connect(lambda _=False, bk=back: self._find(next_match=True, backwards=bk))
+            row.addWidget(b)
+        close = IconButton("", "close", variant="ghost", tooltip="Close  (Esc)", color="text2", size=15)
+        close.clicked.connect(self.close_find)
+        row.addWidget(close)
+        self.find_bar = bar
+        bar.hide()
+        return bar
 
     def _build_footer(self):
         foot = QFrame()
@@ -299,6 +346,7 @@ class MainWindow(QMainWindow):
         self.act_down = self.item_menu.add("Move down", lambda: self._move("down"), "arrow-down", "Ctrl+Down")
         self.act_last = self.item_menu.add("Run last", lambda: self._move("bottom"), "to-bottom")
         self.item_menu.addSeparator()
+        self.act_open = self.item_menu.add("Open transcript", lambda: self.open_transcript(), "external")
         self.act_restart = self.item_menu.add("Restart from the beginning", self.restart_selected, "restart")
         self.item_menu.add("Show in folder", self.show_in_folder, "folder")
         self.item_menu.add("Remove", self.remove_selected, "trash", "Del")
@@ -314,7 +362,14 @@ class MainWindow(QMainWindow):
         sc("Ctrl+Enter", self.on_run_clicked)
         sc("Ctrl+Up", lambda: self._move("up"))
         sc("Ctrl+Down", lambda: self._move("down"))
-        sc("Escape", self.close_settings)
+        sc("Escape", self._escape)
+        sc("Ctrl+F", self.open_find)
+        sc("F3", lambda: self._find(next_match=True))
+        sc("Shift+F3", lambda: self._find(next_match=True, backwards=True))
+        for keys in ("Ctrl+=", "Ctrl++"):
+            sc(keys, lambda: self.transcript.zoom(1))
+        sc("Ctrl+-", lambda: self.transcript.zoom(-1))
+        sc("Ctrl+0", lambda: self.transcript.zoom(0))
 
     # ============================================================== theming == #
     def _on_theme(self):
@@ -385,6 +440,86 @@ class MainWindow(QMainWindow):
 
     def _update_summary(self):
         self.settings_btn.setText(self.settings_panel.summary)
+        c = self.cfg
+        if core.is_downloaded(c.model, c.models_path):
+            self.transcript.empty_hint = "Add files, then press Start"
+        else:
+            self.transcript.empty_hint = (f"Add files, then press Start. The first run downloads the "
+                                          f"{c.model} model ({human_mb(core.model_size_mb(c.model))}) once.")
+        self.transcript.viewport().update()
+
+    # -- transcript view ------------------------------------------------------- #
+    def _on_view_changed(self):
+        self.transcript.set_view(self.cfg.font_size, self.cfg.show_times)
+        self.cfg.save()
+
+    def _on_zoomed(self, px):
+        self.cfg.font_size = px
+        self.settings_panel.set_text_size(px)
+        self.cfg.save()
+
+    def _on_times_toggled(self, on):
+        self.cfg.show_times = on
+        self.times_btn.setToolTip("Hide timestamps" if on else "Show timestamps")
+        self.transcript.set_view(self.cfg.font_size, on)
+        self.cfg.save()
+
+    def toggle_find(self):
+        self.open_find() if self.find_bar.isHidden() else self.close_find()
+
+    def open_find(self):
+        self.find_bar.show()
+        self.find_edit.setFocus()
+        self.find_edit.selectAll()
+        if self.find_edit.text():
+            self._find()
+
+    def close_find(self):
+        self.find_bar.hide()
+        self.find_count.setText("")
+        self.transcript.clear_find()
+
+    def _find(self, next_match=False, backwards=False):
+        if self.find_bar.isHidden():
+            self.open_find()
+            return
+        query = self.find_edit.text()
+        if not next_match:                         # typing: search again from the top
+            cur = self.transcript.textCursor()
+            cur.setPosition(0)
+            self.transcript.setTextCursor(cur)
+        current, total = self.transcript.find_text(query, backwards)
+        self.find_count.setText(f"{current} of {total}" if total else ("No matches" if query else ""))
+
+    def _escape(self):
+        if self.settings_panel.isVisible():
+            self.close_settings()
+        elif not self.find_bar.isHidden():
+            self.close_find()
+
+    # -- models ---------------------------------------------------------------- #
+    def open_models(self):
+        busy = self.cfg.model if self.runner.is_running() else None
+        dlg = ModelsDialog(self.cfg, self.downloads, busy, self)
+        dlg.model_chosen.connect(self._on_model_chosen)
+        dlg.folder_changed.connect(self._on_models_folder_changed)
+        dlg.exec()
+        self.settings_panel.refresh_hints()
+        self._update_summary()
+
+    def _on_model_chosen(self, name):
+        self.settings_panel.load(self.cfg)
+        self._update_summary()
+        self.cfg.save()
+
+    def _on_models_folder_changed(self):
+        self.runner.engine.unload()
+        self.cfg.save()
+
+    def release_model(self, name):
+        """Unload *name* if it is loaded and idle, so its files can be deleted."""
+        if not self.runner.is_running() and self.runner.engine.loaded_model == name:
+            self.runner.engine.unload()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -520,12 +655,27 @@ class MainWindow(QMainWindow):
                                                              self.more_btn.height() + 4)))
 
     def _show_item_menu(self, global_pos):
+        selected = self.queue.selected_items()
+        self.act_open.setEnabled(bool(selected) and selected[0].status == DONE and bool(selected[0].outputs))
         pending = any(it.status == PENDING for it in self.queue.selected_items())
         for act in (self.act_next, self.act_up, self.act_down, self.act_last):
             act.setEnabled(pending)
         self.act_restart.setEnabled(any(it.resume_at and it.status == PENDING
                                         for it in self.queue.selected_items()))
         self.item_menu.exec(global_pos)
+
+    def open_transcript(self, item=None):
+        """Open a finished file's transcript in the default app (double-click on a row)."""
+        if item is None:
+            sel = self.queue.selected_items()
+            item = sel[0] if sel else None
+        if item is None or item.status != DONE:
+            return
+        path = next((p for p in item.outputs if Path(p).exists()), None)
+        if path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+        else:
+            self.toast.show_message("That transcript is no longer there", "error")
 
     def show_in_folder(self):
         sel = self.queue.selected_items()
@@ -645,7 +795,7 @@ class MainWindow(QMainWindow):
 
     def _launch(self):
         self.completed = False
-        self.loading = False
+        self.loading = self.downloading = False
         self.paused = None
         self.jobs = core.JobQueue(self.model.pending_paths())
         self.settings_panel.set_locked(True)
@@ -658,6 +808,8 @@ class MainWindow(QMainWindow):
         self.run_btn.style().polish(self.run_btn)
         self.queue.set_spinning(True)
         self._update_overall()
+        if self.cfg.keep_awake:
+            winfx.keep_awake(True)
         self.runner.start(self.cfg.to_core(), self.jobs)
 
     def stop(self):
@@ -675,6 +827,7 @@ class MainWindow(QMainWindow):
         if self.completed and any(it.status == PENDING for it in self.model.items):
             self._launch()                        # a file arrived in the last instant
             return
+        winfx.keep_awake(False)
         self.settings_panel.set_locked(False)
         self.run_btn.setProperty("variant", "primary")
         self.run_btn.setEnabled(True)
@@ -686,6 +839,7 @@ class MainWindow(QMainWindow):
         self.file_label.setText("")
         self.setWindowTitle(APP_NAME)
         self._update_overall()
+        self._update_summary()                     # the model may have been downloaded meanwhile
 
     # ============================================================ run events == #
     def _fraction(self) -> float:
@@ -701,6 +855,8 @@ class MainWindow(QMainWindow):
         if not self.runner.is_running():
             return
         total, _, finished = self.model.counts()
+        if self.downloading:
+            return
         if self.loading:
             self.status_label.setText("Loading the model…")
         elif self.running in self.model.items:
@@ -725,8 +881,19 @@ class MainWindow(QMainWindow):
         m = self.model
         if kind == "loading":
             self.loading = True
-            self.transcript.add_meta(f"Loading the '{d['model']}' model (first use downloads it)…")
+            self.downloading = False
+            self.transcript.add_meta(f"Loading the '{d['model']}' model…")
             self._update_overall()
+        elif kind == "download":
+            if not self.downloading:
+                self.downloading = True
+                self.transcript.add_meta(f"Downloading the '{d['model']}' model "
+                                         f"({human_mb(d['total'] / 1048576)}). This happens only once.")
+            frac = d["done"] / d["total"] if d["total"] else 0
+            self.bar.setValue(int(frac * 1000))
+            self.status_label.setText(f"Downloading the {d['model']} model  ·  "
+                                      f"{d['done'] / 1048576:,.0f} of {d['total'] / 1048576:,.0f} MB")
+            self.stats_label.setText(f"{frac * 100:.0f}%")
         elif kind == "nothing":
             self.transcript.add_meta("Nothing to do: every file already has a transcript.")
             self.status_label.setText("Nothing to do")
@@ -735,7 +902,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, APP_NAME, d["message"])
             self.status_label.setText("Failed")
         elif kind == "file_start":
-            self.loading = False
+            self.loading = self.downloading = False
             self.file_t0 = time.time()
             self.running = m.find(d["media"])
             if self.running:
@@ -764,8 +931,10 @@ class MainWindow(QMainWindow):
             if it:
                 it.status, it.pct, it.took = DONE, 100.0, time.time() - self.file_t0
                 it.resume_at, it.resume_pct = None, 0.0
+                it.outputs = list(d.get("paths") or [d["path"]])
                 m.touch(it)
-            self.transcript.add_result(f"Saved {d['path'].name}", ok=True)
+            names = ", ".join(Path(p).name for p in (d.get("paths") or [d["path"]]))
+            self.transcript.add_result(f"Saved {names}", ok=True)
             self._update_overall()
         elif kind == "file_skipped":
             it = m.find(d["media"])
@@ -829,7 +998,7 @@ class MainWindow(QMainWindow):
             self.stats_label.setText("")
 
     def _notify_done(self, count: int, took: str):
-        if self.isActiveWindow() or not count:
+        if self.isActiveWindow() or not count or not self.cfg.notify:
             return
         tray = QSystemTrayIcon(icons.app_icon(), self)
         tray.show()
@@ -848,6 +1017,7 @@ class MainWindow(QMainWindow):
                 e.ignore()
                 return
             self.runner.stop()
+        winfx.keep_awake(False)
         g = self.geometry()
         self.cfg.window = [g.x(), g.y(), g.width(), g.height()]
         self.cfg.save()

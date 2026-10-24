@@ -17,14 +17,16 @@ class FakeEngine:
         self.seen = []
         self.device, self.gpu_note, self.on_gpu = "cpu/int8", "", False
 
-    def load(self, name):
+    def load(self, name, **options):
         self.loaded = name
+        self.load_options = options
 
     def use_cpu(self):
         self.on_gpu, self.device = False, "cpu/int8"
 
-    def transcribe(self, media, language, vad, start=0.0):
+    def transcribe(self, media, language, vad, start=0.0, **options):
         self.seen.append(media.name)
+        self.options = options
         self.starts = getattr(self, "starts", []) + [start]
         if media.name in self.fail_on:
             raise RuntimeError("boom")

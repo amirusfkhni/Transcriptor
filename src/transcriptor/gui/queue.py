@@ -1,6 +1,6 @@
 """The file queue: model, painted row delegate and the list view."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List
 
@@ -39,10 +39,11 @@ class Item:
     note: str = ""                        # skip reason / error text
     resume_at: float | None = None        # seconds: where a stopped run left off
     resume_pct: float = 0.0
+    outputs: list = field(default_factory=list)   # transcript files written for this item
 
     def reset(self):
         """Back to waiting. Saved progress (resume_at) is kept: Start continues from it."""
-        self.status, self.took, self.note = PENDING, None, ""
+        self.status, self.took, self.note, self.outputs = PENDING, None, "", []
         self.pct = self.resume_pct if self.resume_at else 0.0
 
 
@@ -81,7 +82,10 @@ class QueueModel(QAbstractListModel):
         if role == Qt.DisplayRole:
             return item.path.name
         if role == Qt.ToolTipRole:
-            return f"{item.path}\n{human_size(item.path)}"
+            tip = f"{item.path}\n{human_size(item.path)}"
+            if item.status == DONE and item.outputs:
+                tip += "\n\nDouble-click to open the transcript"
+            return tip
         return None
 
     def flags(self, index):

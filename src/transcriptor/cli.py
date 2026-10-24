@@ -1,7 +1,10 @@
 """Command line interface.
 
     transcriptor-cli recording.mp3 interview.mp4 --model small --lang en
-    transcriptor-cli ./podcasts -r --format srt
+    transcriptor-cli ./podcasts -r --format srt vtt txt
+    transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
+    transcriptor-cli --models             # which models are downloaded
+    transcriptor-cli --download turbo     # fetch a model ahead of time
     transcriptor-cli                      # no arguments: interactive menu
 """
 
@@ -65,7 +68,11 @@ class Console:
 
     def __call__(self, kind, **d):
         if kind == "loading":
-            self._say(f"Loading the '{d['model']}' model (first use downloads it)...")
+            self._say(f"Loading the '{d['model']}' model...")
+        elif kind == "download":
+            mb, total = d["done"] / 1048576, d["total"] / 1048576
+            if sys.stdout.isatty():
+                print(f"\r  downloading the model: {mb:,.0f} of about {total:,.0f} MB", end="", flush=True)
         elif kind == "nothing":
             self._say("Nothing to do: every file already has a transcript.")
         elif kind == "fatal":
@@ -114,20 +121,59 @@ def build_parser():
     p.add_argument("paths", nargs="*", help="Files or folders (default: current folder).")
     p.add_argument("-r", "--recursive", action="store_true", help="Scan folders recursively.")
     p.add_argument("-m", "--model", choices=core.MODEL_NAMES, help="Model (default: medium).")
-    p.add_argument("-f", "--format", choices=core.FORMAT_KEYS,
-                   help="txt (default), time (timestamps) or srt.")
+    p.add_argument("-f", "--format", nargs="+", choices=core.FORMAT_KEYS, metavar="FORMAT",
+                   help="One or more of: txt (default), time (timestamps), srt, vtt, json.")
     p.add_argument("-l", "--lang", help="Language code such as en or fa. Omit to auto-detect.")
     p.add_argument("-o", "--out", type=Path, help="Output folder (default: next to each file).")
+    p.add_argument("--translate", action="store_true", help="Translate the speech into English.")
+    p.add_argument("--prompt", default="", help="Names or terms that help recognition.")
+    p.add_argument("--quality", choices=list(core.QUALITY), default="accurate",
+                   help="fast, balanced or accurate (default).")
+    p.add_argument("--device", choices=core.DEVICES, default="auto",
+                   help="auto (default: the graphics card if it works), cpu or cuda.")
+    p.add_argument("--threads", type=int, default=0, help="CPU threads (default: automatic).")
+    p.add_argument("--models-dir", type=Path, help="Where models are stored.")
     p.add_argument("--overwrite", action="store_true", help="Redo files that already have a transcript.")
     p.add_argument("--skip-silence", action="store_true",
                    help="Skip silent parts: faster, but may drop quiet speech.")
     p.add_argument("-q", "--quiet", action="store_true", help="Don't print the live text.")
+    p.add_argument("--models", action="store_true", help="List the models and whether they are downloaded.")
+    p.add_argument("--download", choices=core.MODEL_NAMES, metavar="MODEL",
+                   help="Download a model now, so it is ready to use offline.")
     p.add_argument("-V", "--version", action="version", version=f"transcriptor {__version__}")
     return p
 
 
+def list_models(models_dir):
+    print(f"Models folder: {models_dir or core.default_models_dir()}\n")
+    for name, desc in core.MODELS:
+        state = "downloaded" if core.is_downloaded(name, models_dir) else f"{core.model_size_mb(name):,} MB"
+        print(f"  {name:<8} {state:<12} {desc}")
+    return 0
+
+
+def download(name, models_dir):
+    def show(done, total):
+        print(f"\r  {done / 1048576:,.0f} of about {total / 1048576:,.0f} MB", end="", flush=True)
+    print(f"Downloading the '{name}' model...")
+    try:
+        path = core.download_model(name, models_dir, progress=show)
+    except KeyboardInterrupt:
+        print("\nStopped. Run the same command again to continue the download.")
+        return 130
+    except RuntimeError as exc:
+        print(f"\n! {exc}", file=sys.stderr)
+        return 1
+    print(f"\nReady: {path}")
+    return 0
+
+
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.models:
+        return list_models(args.models_dir)
+    if args.download:
+        return download(args.download, args.models_dir)
     files = collect_files(args.paths or ["."], args.recursive)
     if not files:
         print("No supported media files found.", file=sys.stderr)
@@ -135,15 +181,18 @@ def main(argv=None):
 
     interactive = (not args.paths and not (args.model or args.format or args.lang)
                    and sys.stdin.isatty())
-    model, fmt, lang = args.model or "medium", args.format or "txt", args.lang
+    model, formats, lang = args.model or "medium", args.format or ["txt"], args.lang
     if interactive:
         print(f"Found {len(files)} media file(s) in the current folder.")
         model = _choose("Model:", core.MODELS, "medium")
-        fmt = _choose("Output format:", [(k, d) for k, _, d in core.FORMATS], "txt")
+        formats = [_choose("Output format:", [(k, d) for k, _, d in core.FORMATS], "txt")]
         lang = _ask("\nLanguage code (e.g. en, fa) or blank to auto-detect") or None
 
-    settings = core.Settings(model=model, format=fmt, language=lang, out_dir=args.out,
-                             overwrite=args.overwrite, vad=args.skip_silence)
+    settings = core.Settings(model=model, formats=tuple(formats), language=lang, out_dir=args.out,
+                             overwrite=args.overwrite, vad=args.skip_silence,
+                             task="translate" if args.translate else "transcribe", prompt=args.prompt,
+                             quality=args.quality, device=args.device, threads=max(args.threads, 0),
+                             models_dir=args.models_dir)
     stop = threading.Event()
     try:
         core.run_batch(settings, core.JobQueue(files), Console(args.quiet), stop)

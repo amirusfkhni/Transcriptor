@@ -96,7 +96,7 @@ def test_error_midway_keeps_a_resume_point(media_dir, fake_engine):
     media = media_dir / "a.mp3"
 
     class Flaky(fake_engine):
-        def transcribe(self, media, language, vad, start=0.0):
+        def transcribe(self, media, language, vad, start=0.0, **options):
             segs, info = super().transcribe(media, language, vad, start)
 
             def gen():

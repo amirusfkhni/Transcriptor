@@ -2,7 +2,7 @@
 
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import APP_NAME, core
@@ -13,13 +13,15 @@ THEMES = ("system", "light", "dark")
 def config_dir() -> Path:
     """Where settings live.
 
-    $TRANSCRIPTOR_CONFIG_DIR if set (handy for portable use and tests), otherwise
-    %APPDATA%\\Transcriptor on Windows and ~/.config/transcriptor elsewhere.
+    $TRANSCRIPTOR_CONFIG_DIR if set (handy for tests), the portable 'data' folder next to the
+    .exe, otherwise %APPDATA%\\Transcriptor on Windows and ~/.config/transcriptor elsewhere.
     """
     override = os.environ.get("TRANSCRIPTOR_CONFIG_DIR")
     base = os.environ.get("APPDATA")
     if override:
         folder = Path(override)
+    elif core.portable_dir():
+        folder = core.portable_dir()
     else:
         folder = Path(base) / APP_NAME if base else Path.home() / ".config" / APP_NAME.lower()
     folder.mkdir(parents=True, exist_ok=True)
@@ -28,14 +30,29 @@ def config_dir() -> Path:
 
 @dataclass
 class AppConfig:
+    # transcription
     model: str = "medium"
-    format: str = "txt"
     language: str | None = None
+    task: str = "transcribe"          # or "translate" (into English)
+    prompt: str = ""                  # names and terms that help recognition
+    # output
+    formats: list = field(default_factory=lambda: ["txt"])
     out_dir: str = ""
     overwrite: bool = False
+    # performance
+    quality: str = "accurate"         # fast / balanced / accurate
+    device: str = "auto"              # auto / cpu / cuda
+    threads: int = 0                  # 0 = automatic
     vad: bool = False
+    models_dir: str = ""              # "" = default location
+    # behaviour
+    keep_awake: bool = True           # stop Windows from sleeping mid-batch
+    notify: bool = True               # desktop notification when a batch finishes
+    # appearance
     theme: str = "system"
     accent: str = "system"            # "system" or a #rrggbb colour
+    font_size: int = 15               # transcript text, in pixels
+    show_times: bool = True           # timestamps in the live transcript
     window: list | None = None        # [x, y, width, height]
 
     @classmethod
@@ -45,28 +62,58 @@ class AppConfig:
             raw = json.loads((config_dir() / "settings.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return cfg
+        if not isinstance(raw, dict):
+            return cfg
+        if "format" in raw and "formats" not in raw:      # settings from 1.0
+            raw["formats"] = [raw["format"]]
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
             if key in known:
                 setattr(cfg, key, value)
-        # Guard against hand-edited / outdated values.
-        if cfg.model not in core.MODEL_NAMES:
-            cfg.model = "medium"
-        if cfg.format not in core.FORMAT_KEYS:
-            cfg.format = "txt"
-        if cfg.theme not in THEMES:
-            cfg.theme = "system"
+        cfg._validate()
         return cfg
+
+    def _validate(self) -> None:
+        """Guard against hand-edited / outdated values."""
+        d = AppConfig()
+        if self.model not in core.MODEL_NAMES:
+            self.model = d.model
+        if not isinstance(self.formats, list):
+            self.formats = d.formats
+        self.formats = [f for f in dict.fromkeys(self.formats) if f in core.FORMAT_KEYS] or d.formats
+        if self.theme not in THEMES:
+            self.theme = d.theme
+        if self.task not in core.TASKS:
+            self.task = d.task
+        if self.quality not in core.QUALITY:
+            self.quality = d.quality
+        if self.device not in core.DEVICES:
+            self.device = d.device
+        if not isinstance(self.threads, int) or not 0 <= self.threads <= 64:
+            self.threads = d.threads
+        if not isinstance(self.font_size, int) or not 11 <= self.font_size <= 28:
+            self.font_size = d.font_size
+        for name in ("prompt", "out_dir", "models_dir"):
+            if not isinstance(getattr(self, name), str):
+                setattr(self, name, "")
 
     def save(self) -> None:
         try:
-            (config_dir() / "settings.json").write_text(
-                json.dumps(asdict(self), indent=2), encoding="utf-8")
+            path = config_dir() / "settings.json"
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+            os.replace(tmp, path)               # never leave a half-written settings file
         except OSError:
             pass
 
+    @property
+    def models_path(self) -> Path:
+        return Path(self.models_dir) if self.models_dir else core.default_models_dir()
+
     def to_core(self) -> core.Settings:
         return core.Settings(
-            model=self.model, format=self.format, language=self.language,
-            overwrite=self.overwrite, vad=self.vad,
-            out_dir=Path(self.out_dir) if self.out_dir else None)
+            model=self.model, formats=tuple(self.formats), language=self.language,
+            overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
+            quality=self.quality, prompt=self.prompt, task=self.task,
+            out_dir=Path(self.out_dir) if self.out_dir else None,
+            models_dir=Path(self.models_dir) if self.models_dir else None)

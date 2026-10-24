@@ -35,13 +35,13 @@ class GpuThatBreaks:
         self.device, self.gpu_note, self.on_gpu = "cuda/float16", "", True
         self.fail_after, self.starts = fail_after, []
 
-    def load(self, name):
+    def load(self, name, **options):
         pass
 
     def use_cpu(self):
         self.device, self.on_gpu = "cpu/int8", False
 
-    def transcribe(self, media, language, vad, start=0.0):
+    def transcribe(self, media, language, vad, start=0.0, **options):
         self.starts.append(start)
         segs = [SimpleNamespace(start=s, end=e, text=t) for s, e, t in FOUR if s >= start]
         info = SimpleNamespace(duration=12.0, language="en", language_probability=0.99)
@@ -91,7 +91,7 @@ def test_engine_falls_back_when_gpu_probe_fails(monkeypatch):
     eng = core.Engine()
     created = []
 
-    def fake_create(model_id, device, compute):
+    def fake_create(model_path, device, compute, threads=0):
         created.append(device)
         return SimpleNamespace(device=device)
 
@@ -99,6 +99,7 @@ def test_engine_falls_back_when_gpu_probe_fails(monkeypatch):
         raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
 
     monkeypatch.setattr(eng, "_gpu_present", lambda: True)
+    monkeypatch.setattr(eng, "_resolve", lambda *a: "/models/x")
     monkeypatch.setattr(eng, "_create", fake_create)
     monkeypatch.setattr(eng, "_probe", failing_probe)
     eng.load("turbo")
@@ -109,6 +110,7 @@ def test_engine_falls_back_when_gpu_probe_fails(monkeypatch):
 def test_engine_keeps_a_working_gpu(monkeypatch):
     eng = core.Engine()
     monkeypatch.setattr(eng, "_gpu_present", lambda: True)
+    monkeypatch.setattr(eng, "_resolve", lambda *a: "/models/x")
     monkeypatch.setattr(eng, "_create", lambda *a: SimpleNamespace())
     monkeypatch.setattr(eng, "_probe", lambda m: None)
     eng.load("small")
