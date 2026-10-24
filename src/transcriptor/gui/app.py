@@ -82,6 +82,9 @@ def install_crash_handler():
 
 def smoke_test() -> int:
     """Start the whole stack headlessly and exit; used by CI to vet the built .exe."""
+    import os
+    import tempfile
+    os.environ["TRANSCRIPTOR_CONFIG_DIR"] = tempfile.mkdtemp(prefix="transcriptor-smoke-")  # keep real settings
     try:
         import av  # noqa: F401
         import ctranslate2  # noqa: F401
