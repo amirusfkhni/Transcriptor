@@ -12,19 +12,22 @@ from PySide6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
     QProgressBar,
+    QStackedWidget,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
-from .. import APP_NAME, core
+from .. import APP_NAME, core, history
 from ..config import AppConfig
 from . import icons, winfx
+from .history_panel import HistoryPanel
 from .models_dialog import Downloads, ModelsDialog
 from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel, QueueView
 from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
@@ -109,6 +112,9 @@ class MainWindow(QMainWindow):
         self.t0 = self.file_t0 = 0.0
         self.last_out_dir = None
         self.paused = None             # item whose progress was saved by the last Stop
+        self.custom_names = {}         # media Path -> the user's own transcript name (shared with the worker)
+        self.redo = set()              # media to transcribe again although done ("Transcribe again")
+        self.file_lang = ""            # language of the file being transcribed
         self._status_idle = ""
 
         self._build()
@@ -130,6 +136,8 @@ class MainWindow(QMainWindow):
             self.add_paths(initial_paths)
         self._refresh_counts()
         self._idle_status()
+        self._update_save_button()
+        self.refresh_history()
 
     # ================================================================ layout == #
     def _card(self):
@@ -193,18 +201,28 @@ class MainWindow(QMainWindow):
 
     def _build_queue_card(self):
         card = self._card()
-        card.setMinimumWidth(340)
-        col = QVBoxLayout(card)
+        card.setMinimumWidth(360)
+        col = QVBoxLayout()
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
 
         head = QHBoxLayout()
-        head.setContentsMargins(20, 16, 12, 8)
-        head.setSpacing(10)
-        head.addWidget(label("Queue", "heading"))
-        self.count_label = label("", "muted")
-        head.addWidget(self.count_label)
+        head.setContentsMargins(12, 14, 12, 8)
+        head.setSpacing(8)
+        self.queue_tab = IconButton("Queue", variant="tab", tooltip="Files to transcribe")
+        self.history_tab = IconButton("History", variant="tab", tooltip="Files you transcribed  (Ctrl+H)")
+        for i, tab in enumerate((self.queue_tab, self.history_tab)):
+            tab.setCheckable(True)
+            tab.clicked.connect(lambda _=False, page=i: self.show_page(page))
+            head.addWidget(tab)
         head.addStretch()
+        self.history_search = QLineEdit()
+        self.history_search.setPlaceholderText("Search")
+        self.history_search.setClearButtonEnabled(True)
+        self.history_search.setMaximumWidth(190)
+        head.addWidget(self.history_search)
+        self.history_more = IconButton("", "more", variant="ghost", tooltip="More actions", color="text2", size=18)
+        head.addWidget(self.history_more)
         self.add_btn = IconButton("Add files", "plus", variant="primary", color="on_accent", size=16,
                                   tooltip="Add files  (Ctrl+O)")
         self.add_btn.setProperty("split", "left")
@@ -221,7 +239,6 @@ class MainWindow(QMainWindow):
         self.more_btn = IconButton("", "more", variant="ghost", tooltip="More actions", color="text2", size=18)
         self.more_btn.clicked.connect(self._show_more_menu)
         head.addWidget(self.more_btn)
-        col.addLayout(head)
 
         self.queue = QueueView()
         self.queue.setModel(self.model)
@@ -230,10 +247,28 @@ class MainWindow(QMainWindow):
         self.queue.doubleClicked.connect(lambda idx: self.open_transcript(self.model.items[idx.row()]))
         col.addWidget(self.queue, 1)
 
-        self.queue_hint = label("Drag to reorder  ·  right-click for more", "caption")
+        self.queue_hint = label("", "caption")
         self.queue_hint.setAlignment(Qt.AlignCenter)
         self.queue_hint.setContentsMargins(0, 4, 0, 12)
         col.addWidget(self.queue_hint)
+
+        # The queue and history pages share the card.
+        queue_page = QWidget()
+        queue_page.setLayout(col)
+        self.history = HistoryPanel()
+        self.history.requeue.connect(self._requeue)
+        self.history.message.connect(lambda text, kind: self.toast.show_message(text, kind))
+        self.history_search.textChanged.connect(self.history.model.set_query)
+        self.history_more.clicked.connect(self._show_history_menu)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(queue_page)
+        self.pages.addWidget(self.history)
+        card_col = QVBoxLayout(card)
+        card_col.setContentsMargins(0, 0, 0, 0)
+        card_col.setSpacing(0)
+        card_col.addLayout(head)
+        card_col.addWidget(self.pages, 1)
+        self.show_page(0)
         return card
 
     def _build_transcript_card(self):
@@ -317,9 +352,9 @@ class MainWindow(QMainWindow):
         info.addWidget(self.bar)
         row.addLayout(info, 1)
 
-        self.folder_btn = IconButton("Open folder", "folder", variant="ghost", color="text2",
-                                     tooltip="Open the output folder")
-        self.folder_btn.clicked.connect(self.open_output)
+        self.folder_btn = IconButton("", "folder", variant="ghost", color="text2", size=17)
+        self.folder_btn.clicked.connect(self._show_save_menu)
+        self.folder_btn.setMaximumWidth(260)
         row.addWidget(self.folder_btn)
         self.run_btn = IconButton("Start", "play", variant="primary", color="on_accent", size=16,
                                   tooltip="Start  (Ctrl+Enter)")
@@ -347,6 +382,7 @@ class MainWindow(QMainWindow):
         self.act_last = self.item_menu.add("Run last", lambda: self._move("bottom"), "to-bottom")
         self.item_menu.addSeparator()
         self.act_open = self.item_menu.add("Open transcript", lambda: self.open_transcript(), "external")
+        self.act_rename = self.item_menu.add("Rename output…", lambda: self.rename_selected(), "text-size")
         self.act_restart = self.item_menu.add("Restart from the beginning", self.restart_selected, "restart")
         self.item_menu.add("Show in folder", self.show_in_folder, "folder")
         self.item_menu.add("Remove", self.remove_selected, "trash", "Del")
@@ -370,6 +406,7 @@ class MainWindow(QMainWindow):
             sc(keys, lambda: self.transcript.zoom(1))
         sc("Ctrl+-", lambda: self.transcript.zoom(-1))
         sc("Ctrl+0", lambda: self.transcript.zoom(0))
+        sc("Ctrl+H", lambda: self.show_page(0 if self.pages.currentIndex() else 1))
 
     # ============================================================== theming == #
     def _on_theme(self):
@@ -436,6 +473,7 @@ class MainWindow(QMainWindow):
     def _on_settings_changed(self):
         self._attach_resume()
         self._update_summary()
+        self._update_save_button()
         self.cfg.save()
 
     def _update_summary(self):
@@ -504,6 +542,7 @@ class MainWindow(QMainWindow):
         dlg.model_chosen.connect(self._on_model_chosen)
         dlg.folder_changed.connect(self._on_models_folder_changed)
         dlg.exec()
+        dlg.deleteLater()
         self.settings_panel.refresh_hints()
         self._update_summary()
 
@@ -591,7 +630,8 @@ class MainWindow(QMainWindow):
             return
         out = Path(self.cfg.out_dir) if self.cfg.out_dir and Path(self.cfg.out_dir).is_dir() else None
         everything = core.find_media_files_recursive(Path(folder), out, skip_transcribed=False)
-        todo = core.find_media_files_recursive(Path(folder), out, skip_transcribed=True)
+        todo = core.find_media_files_recursive(Path(folder), out, skip_transcribed=True,
+                                               pattern=self.cfg.name_pattern)
         if not everything:
             self.toast.show_message("No supported media files found", "error")
         elif not todo:
@@ -611,7 +651,11 @@ class MainWindow(QMainWindow):
         for it in victims:
             if it.status == RUNNING and self.jobs is not None:
                 self.jobs.cancel(it.path)          # abort it; finished text stays in .partial
+        for it in victims:
+            self.custom_names.pop(it.path, None)
+            self.redo.discard(it.path)
         self.model.remove(victims)
+        self.refresh_history()
         if self.runner.is_running():
             self.transcript.add_meta(f"Removed {len(victims)} file(s)")
             self._update_overall()
@@ -656,6 +700,8 @@ class MainWindow(QMainWindow):
 
     def _show_item_menu(self, global_pos):
         selected = self.queue.selected_items()
+        one = selected[0] if len(selected) == 1 else None
+        self.act_rename.setEnabled(bool(one and (one.status == PENDING or (one.status == DONE and one.outputs))))
         self.act_open.setEnabled(bool(selected) and selected[0].status == DONE and bool(selected[0].outputs))
         pending = any(it.status == PENDING for it in self.queue.selected_items())
         for act in (self.act_next, self.act_up, self.act_down, self.act_last):
@@ -686,6 +732,125 @@ class MainWindow(QMainWindow):
             subprocess.Popen(["explorer", "/select,", str(path)])
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+
+    # -- queue / history pages -------------------------------------------------------- #
+    def show_page(self, page: int):
+        """0 = the queue, 1 = the history."""
+        self.pages.setCurrentIndex(page)
+        self.queue_tab.setChecked(page == 0)
+        self.history_tab.setChecked(page == 1)
+        on_queue = page == 0
+        for w in (self.add_btn, self.add_more, self.more_btn):
+            w.setVisible(on_queue)
+        self.history_search.setVisible(not on_queue)
+        self.history_more.setVisible(not on_queue)
+        if not on_queue:
+            self.refresh_history()
+
+    def refresh_history(self):
+        """Files finished in this run stay in the queue; History lists them once they leave it."""
+        in_queue = {it.history_id for it in self.model.items if it.status == DONE and it.history_id}
+        self.history.model.reload(hidden=in_queue)
+
+    def _show_history_menu(self):
+        menu = Menu(self)
+        menu.add("Clear history", self.history.clear, "trash", enabled=bool(self.history.model.entries))
+        menu.exec(self.history_more.mapToGlobal(QPoint(self.history_more.width() - 180,
+                                                       self.history_more.height() + 4)))
+        menu.deleteLater()
+
+    def _requeue(self, paths):
+        """"Transcribe again" from History: these run even though a transcript exists."""
+        self.redo.update(Path(p) for p in paths)
+        for it in self.model.items:
+            if it.path in self.redo and it.status in FINISHED and not self.runner.is_running():
+                it.reset()
+        self.model.refresh_all()
+        self.add_paths(paths)
+        self.show_page(0)
+
+    def _record_history(self, item, outputs):
+        entry = history.add(history.Entry(
+            media=str(item.path), outputs=[str(p) for p in outputs], duration=item.duration,
+            took=item.took, model=self.cfg.model, language=self.file_lang or (self.cfg.language or ""),
+            task=self.cfg.task))
+        item.history_id = entry.id
+
+    # -- naming ------------------------------------------------------------------------ #
+    def rename_selected(self, new_name=None):
+        """Give one file's transcript its own name (or rename a finished one on disk)."""
+        sel = self.queue.selected_items()
+        if len(sel) != 1:
+            return
+        it = sel[0]
+        if it.status == DONE and it.outputs:
+            current = Path(it.outputs[0]).stem
+        else:
+            current = it.custom_name or self.cfg.to_core().stem_for(it.path)
+        if new_name is None:
+            new_name, ok = QInputDialog.getText(
+                self, "Rename output", f"Name for the transcript of {it.path.name}:", text=current)
+            if not ok:
+                return
+        if it.status == DONE and it.outputs:
+            try:
+                renamed = core.rename_transcripts(it.outputs, new_name)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Rename output", str(exc))
+                return
+            it.outputs = [str(p) for p in renamed]
+            if it.history_id:
+                entry = next((e for e in history.load() if e.id == it.history_id), None)
+                if entry:
+                    entry.outputs = list(it.outputs)
+                    history.update(entry)
+            self.toast.show_message(f"Renamed to {Path(it.outputs[0]).name}", "ok")
+        elif it.status == PENDING:
+            name = core.clean_name(new_name)
+            default = core.output_stem(it.path, self.cfg.name_pattern, model=self.cfg.model)
+            it.custom_name = "" if name in ("", default) else name
+            if it.custom_name:
+                self.custom_names[it.path] = it.custom_name
+            else:
+                self.custom_names.pop(it.path, None)
+        self.model.touch(it)
+
+    # -- where transcripts go ------------------------------------------------------------ #
+    def _update_save_button(self):
+        out = self.cfg.out_dir
+        text = (Path(out).name or out) if out else "Next to originals"
+        self.folder_btn.setText(f"  {text}")
+        self.folder_btn.setToolTip(f"Transcripts are saved in {out}" if out else
+                                   "Transcripts are saved next to each original file. Click to change.")
+
+    def _show_save_menu(self):
+        menu = Menu(self)
+        menu.add("Open the output folder", self.open_output, "external")
+        menu.addSeparator()
+        running = self.runner.is_running()
+        here = menu.add("Next to each original file", lambda: self.set_out_dir(""), "file-audio",
+                        enabled=not running)
+        here.setCheckable(True)
+        here.setChecked(not self.cfg.out_dir)
+        for folder in self.cfg.recent_out_dirs:
+            act = menu.add(folder, lambda f=folder: self.set_out_dir(f), "folder",
+                           enabled=not running and Path(folder).is_dir())
+            act.setCheckable(True)
+            act.setChecked(folder == self.cfg.out_dir)
+        menu.add("Choose a folder…", self._choose_out_dir, "plus", enabled=not running)
+        menu.exec(self.folder_btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 6)))
+        menu.deleteLater()
+
+    def _choose_out_dir(self):
+        folder = QFileDialog.getExistingDirectory(self, "Choose where transcripts are saved", self.cfg.out_dir)
+        if folder:
+            self.set_out_dir(folder)
+
+    def set_out_dir(self, folder: str):
+        self.cfg.set_out_dir(folder)
+        self.settings_panel.refresh_out()
+        self._update_save_button()
+        self._on_settings_changed()
 
     # -- saved progress ------------------------------------------------------------ #
     def _out_dir(self):
@@ -746,13 +911,10 @@ class MainWindow(QMainWindow):
 
     def _refresh_counts(self):
         total, done, _ = self.model.counts()
-        if not total:
-            self.count_label.setText("")
-        elif done:
-            self.count_label.setText(f"{done} of {total} done")
-        else:
-            self.count_label.setText(f"{total} file{'s' if total != 1 else ''}")
-        self.queue_hint.setVisible(total > 1)
+        count = f"{done} of {total} done" if done else f"{total} file{'s' if total != 1 else ''}"
+        hints = "  ·  drag to reorder  ·  right-click for more" if total > 1 else "  ·  right-click for more"
+        self.queue_hint.setText(count + hints if total else "")
+        self.queue_hint.setVisible(bool(total))
         self._update_run_label()
 
     def copy_transcript(self):
@@ -810,7 +972,10 @@ class MainWindow(QMainWindow):
         self._update_overall()
         if self.cfg.keep_awake:
             winfx.keep_awake(True)
-        self.runner.start(self.cfg.to_core(), self.jobs)
+        settings = self.cfg.to_core()
+        settings.custom_names = self.custom_names           # renames made while it runs still apply
+        settings.redo = self.redo
+        self.runner.start(settings, self.jobs)
 
     def stop(self):
         self.runner.stop()
@@ -913,6 +1078,7 @@ class MainWindow(QMainWindow):
             self.transcript.add_meta(d["name"])
             self._update_overall()
         elif kind == "info":
+            self.file_lang = d["language"] or ""
             if self.running:
                 self.running.duration = d["duration"]
                 m.touch(self.running)
@@ -932,7 +1098,9 @@ class MainWindow(QMainWindow):
                 it.status, it.pct, it.took = DONE, 100.0, time.time() - self.file_t0
                 it.resume_at, it.resume_pct = None, 0.0
                 it.outputs = list(d.get("paths") or [d["path"]])
+                self._record_history(it, it.outputs)       # on disk now: survives even a crash
                 m.touch(it)
+            self.redo.discard(d["media"])
             names = ", ".join(Path(p).name for p in (d.get("paths") or [d["path"]]))
             self.transcript.add_result(f"Saved {names}", ok=True)
             self._update_overall()
@@ -1007,7 +1175,7 @@ class MainWindow(QMainWindow):
         tray.show()
         tray.showMessage(APP_NAME, f"Finished {count} file{'s' if count != 1 else ''} in {took}.",
                          QSystemTrayIcon.Information, 6000)
-        QTimer.singleShot(9000, tray.hide)
+        QTimer.singleShot(9000, tray.deleteLater)
 
     # ================================================================= close == #
     def closeEvent(self, e):

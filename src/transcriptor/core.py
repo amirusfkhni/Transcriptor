@@ -16,7 +16,7 @@ import shutil
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Tuple
 
@@ -85,6 +85,13 @@ class Settings:
     prompt: str = ''                    # names / jargon that help recognition
     task: str = 'transcribe'            # or 'translate' (into English)
     models_dir: Path | None = None   # None = default_models_dir()
+    name_pattern: str = '{name}'        # transcript file name, see output_stem()
+    custom_names: dict = field(default_factory=dict)   # media Path -> its own file name
+    redo: set = field(default_factory=set)              # media to re-transcribe even if done
+
+    def stem_for(self, media: Path, when: float | None = None) -> str:
+        """The transcript's file name (without extension) for *media*."""
+        return output_stem(media, self.name_pattern, self.custom_names.get(media), self.model, when)
 
     @property
     def all_formats(self) -> List[str]:
@@ -120,28 +127,31 @@ def find_media_in(paths) -> List[Path]:
     return found
 
 
-def has_any_transcript(media: Path, out_dir: Path | None = None) -> bool:
+def has_any_transcript(media: Path, out_dir: Path | None = None, pattern: str = '{name}') -> bool:
     """Return True if *media* already has a transcript file in any format.
 
     Checks for every known output suffix (.txt, .srt, .timestamps.txt) next to
     the media file **and** inside *out_dir* (if given).  Also considers
     ``.partial.*`` files as *not* transcribed (they are incomplete).
     """
+    stems = {media.stem}
+    if not any(t in pattern for t in ('{date}', '{time}')):   # names that change every run can't match
+        stems.add(output_stem(media, pattern))
     for _key, suffix, _desc in FORMATS:
-        candidate = (out_dir or media.parent) / (media.stem + suffix)
-        if candidate.is_file():
-            return True
-        # Also check next to the media file if out_dir differs
-        if out_dir and out_dir != media.parent:
-            local = media.parent / (media.stem + suffix)
-            if local.is_file():
+        for stem in stems:
+            candidate = (out_dir or media.parent) / (stem + suffix)
+            if candidate.is_file():
+                return True
+            # Also check next to the media file if out_dir differs
+            if out_dir and out_dir != media.parent and (media.parent / (stem + suffix)).is_file():
                 return True
     return False
 
 
 def find_media_files_recursive(directory: Path,
                                 out_dir: Path | None = None,
-                                skip_transcribed: bool = True) -> List[Path]:
+                                skip_transcribed: bool = True,
+                                pattern: str = '{name}') -> List[Path]:
     """Walk *directory* recursively and return all media files.
 
     When *skip_transcribed* is True (default) media files that already have a
@@ -154,15 +164,68 @@ def find_media_files_recursive(directory: Path,
             f = root_path / name
             if not is_media(f):
                 continue
-            if skip_transcribed and has_any_transcript(f, out_dir):
+            if skip_transcribed and has_any_transcript(f, out_dir, pattern):
                 continue
             found.append(f)
     found.sort(key=lambda f: str(f).lower())
     return found
 
 
-def output_path(media: Path, out_dir: Path | None, fmt: str) -> Path:
-    return (out_dir or media.parent) / (media.stem + _FORMAT_SUFFIX[fmt])
+NAME_TOKENS = ('{name}', '{date}', '{time}', '{model}')
+_BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))}
+
+
+def clean_name(text: str) -> str:
+    """Make *text* usable as a Windows file name (no extension): drop forbidden characters,
+    trailing dots and spaces, and names Windows reserves. Returns '' if nothing is left."""
+    name = _BAD_CHARS.sub('', text).strip().rstrip('. ')
+    if name.upper() in _RESERVED:
+        name += '_'
+    return name[:180]
+
+
+def output_stem(media: Path, pattern: str = '{name}', custom: str | None = None,
+                model: str = '', when: float | None = None) -> str:
+    """The transcript's file name without extension: *custom* if given, otherwise *pattern*
+    with {name} (the recording's name), {date} (2026-10-24), {time} (14-32) and {model}."""
+    if custom and clean_name(custom):
+        return clean_name(custom)
+    t = time.localtime(when if when is not None else time.time())
+    name = (pattern or '{name}').replace('{name}', media.stem).replace('{date}', time.strftime('%Y-%m-%d', t))
+    name = name.replace('{time}', time.strftime('%H-%M', t)).replace('{model}', model or 'whisper')
+    return clean_name(name) or media.stem
+
+
+def output_path(media: Path, out_dir: Path | None, fmt: str, stem: str | None = None) -> Path:
+    return (out_dir or media.parent) / ((stem or media.stem) + _FORMAT_SUFFIX[fmt])
+
+
+def format_suffix(path: Path) -> str:
+    """'.timestamps.txt' for 'Talk.timestamps.txt', '.srt' for 'Talk.srt' (longest match first)."""
+    name = path.name.lower()
+    return next((s for s in sorted(_FORMAT_SUFFIX.values(), key=len, reverse=True) if name.endswith(s)),
+                path.suffix)
+
+
+def rename_transcripts(paths, new_name: str) -> List[Path]:
+    """Rename finished transcript files to *new_name*, keeping each one's format suffix.
+    Nothing is renamed if any target already exists. Returns the new paths."""
+    stem = clean_name(new_name)
+    if not stem:
+        raise ValueError("Please enter a file name.")
+    moves = []
+    for p in map(Path, paths):
+        if not p.exists():
+            continue
+        target = p.with_name(stem + format_suffix(p))
+        if target != p and target.exists():
+            raise FileExistsError(f"'{target.name}' already exists in that folder.")
+        moves.append((p, target))
+    for src, dst in moves:
+        if src != dst:
+            os.replace(src, dst)
+    return [dst for _, dst in moves]
 
 
 def partial_path(out_path: Path) -> Path:
@@ -318,15 +381,18 @@ class TranscriptWriter:
 
     def __init__(self, out_path: Path, fmt: str, state_path: Path | None = None,
                  media: Path | None = None, duration: float | None = None,
-                 resume: Resume | None = None, extra=(), meta: dict | None = None):
-        """*extra*: further (path, format) pairs written by finish(); *meta* goes into JSON."""
+                 resume: Resume | None = None, extra=(), meta: dict | None = None,
+                 partial: Path | None = None):
+        """*extra*: further (path, format) pairs written by finish(); *meta* goes into JSON;
+        *partial*: where the in-progress copy goes (default: next to *out_path*)."""
         self.out_path, self.fmt = out_path, fmt
         self.extra = list(extra)
         self.meta = meta or {}
-        self.partial = partial_path(out_path)
+        self.partial = partial or partial_path(out_path)
         self.state_path = state_path
         self.segments: List[Segment] = list(resume.segments) if resume else []
         out_path.parent.mkdir(parents=True, exist_ok=True)
+        self.partial.parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.partial, 'w', encoding='utf-8')
         for i, (start, end, text) in enumerate(self.segments, 1):   # re-create the readable copy
             self._f.write(_line(i, start, end, text, fmt))
@@ -866,8 +932,10 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             break
         seen += 1
         total = seen + jobs.remaining()
-        wanted = [(output_path(media, settings.out_dir, f), f) for f in settings.all_formats]
-        todo = [(p, f) for p, f in wanted if settings.overwrite or not p.exists()]
+        stem = settings.stem_for(media)
+        wanted = [(output_path(media, settings.out_dir, f, stem), f) for f in settings.all_formats]
+        redo = settings.overwrite or media in settings.redo
+        todo = [(p, f) for p, f in wanted if redo or not p.exists()]
 
         if not media.exists():
             emit('file_skipped', media=media, reason="file no longer exists", total=total)
@@ -919,8 +987,11 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                      probability=info.language_probability, duration=info.duration)
                 meta = {'file': media.name, 'model': settings.model, 'task': settings.task,
                         'language': info.language, 'duration': round(info.duration, 3)}
+                # The in-progress copy keeps the recording's own name, so Stop/Resume and
+                # "Restart from the beginning" find it whatever the transcript is called.
                 writer = TranscriptWriter(out, fmt, state, media, info.duration, resume,
-                                          extra=todo[1:], meta=meta)
+                                          extra=todo[1:], meta=meta,
+                                          partial=partial_path(output_path(media, settings.out_dir, fmt)))
                 if resume:
                     emit('file_resume', media=media, at=resume.at, count=len(resume.segments),
                          tail=resume.segments[-3:])

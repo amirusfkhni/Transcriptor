@@ -55,6 +55,9 @@ def window(tmp_path, monkeypatch):
     yield win
     win.runner._thread = None
     win.close()
+    win.deleteLater()                      # or its theme connections pile up across tests
+    from PySide6.QtCore import QCoreApplication, QEvent
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 @pytest.fixture

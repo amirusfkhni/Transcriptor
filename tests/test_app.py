@@ -46,7 +46,7 @@ def test_gui_queue_management(window, media_dir):
     model.move([model.items[2]], 0)                         # move c to the front
     assert [it.path.name for it in model.items] == ["c.mp4", "a.mp3", "b.wav"]
     model.remove([model.items[0]])
-    assert len(model.items) == 2 and "2 files" in window.count_label.text()
+    assert len(model.items) == 2 and "2 files" in window.queue_hint.text()
 
 
 def test_gui_cannot_move_above_running_item(window, media_dir):

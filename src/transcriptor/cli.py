@@ -3,6 +3,7 @@
     transcriptor-cli recording.mp3 interview.mp4 --model small --lang en
     transcriptor-cli ./podcasts -r --format srt,vtt,txt
     transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
+    transcriptor-cli ./calls --name "{date} {name}"   # name the transcripts
     transcriptor-cli --models             # which models are downloaded
     transcriptor-cli --download turbo     # fetch a model ahead of time
     transcriptor-cli                      # no arguments: interactive menu
@@ -134,6 +135,9 @@ def build_parser():
                    help="txt (default), time (timestamps), srt, vtt or json. Several at once: -f txt,srt")
     p.add_argument("-l", "--lang", help="Language code such as en or fa. Omit to auto-detect.")
     p.add_argument("-o", "--out", type=Path, help="Output folder (default: next to each file).")
+    p.add_argument("-n", "--name", default="{name}", metavar="PATTERN",
+                   help='Transcript file name: {name}, {date}, {time} and {model} are filled in, '
+                        'e.g. "{date} {name}" (default: the recording\'s name).')
     p.add_argument("--translate", action="store_true", help="Translate the speech into English.")
     p.add_argument("--prompt", default="", help="Names or terms that help recognition.")
     p.add_argument("--quality", choices=list(core.QUALITY), default="accurate",
@@ -201,7 +205,7 @@ def main(argv=None):
                              overwrite=args.overwrite, vad=args.skip_silence,
                              task="translate" if args.translate else "transcribe", prompt=args.prompt,
                              quality=args.quality, device=args.device, threads=max(args.threads, 0),
-                             models_dir=args.models_dir)
+                             models_dir=args.models_dir, name_pattern=args.name)
     stop = threading.Event()
     try:
         core.run_batch(settings, core.JobQueue(files), Console(args.quiet), stop)

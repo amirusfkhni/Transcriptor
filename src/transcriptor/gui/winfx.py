@@ -55,3 +55,18 @@ def keep_awake(on: bool) -> None:
             ctypes.windll.kernel32.SetThreadExecutionState(flags)
         except (OSError, AttributeError):
             pass
+
+
+def reveal(path) -> None:
+    """Open the folder that holds *path* with the file selected (Explorer on Windows)."""
+    import subprocess
+    from pathlib import Path
+
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
+    path = Path(path)
+    if sys.platform == "win32" and path.exists():
+        subprocess.Popen(["explorer", "/select,", str(path)])
+    else:
+        folder = path if path.is_dir() else path.parent
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

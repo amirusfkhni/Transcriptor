@@ -24,6 +24,8 @@ Drop in recordings, get accurate transcripts and subtitles. Nothing ever leaves 
 - **Stop and resume.** Press Stop whenever you like. **Resume** continues from the exact second it stopped, even after you close the app or restart the computer.
 - **Nothing is lost.** Every sentence is written to disk the moment it is recognised. Stop, crash or power cut: the finished text is kept.
 - **Five output formats, as many as you like at once:** readable paragraphs (`.txt`), text with timestamps, SRT and WebVTT subtitles, and JSON.
+- **Your names, your folders.** Name transcripts with a pattern like `{date} {name}` or rename any single file, and save them next to the recordings or in a folder of your choice.
+- **A history of everything you transcribed**, newest first and searchable, with one click to open a transcript or show it, or the original recording, in File Explorer.
 - **Translate into English** from any language, and teach it **names and jargon** so they come out spelled right.
 - **Around 100 languages**, auto-detected, with right-to-left display for Persian, Arabic and Hebrew.
 - **Audio and video:** MP3, WAV, M4A, FLAC, OGG, OPUS, AAC, MP4, MKV, MOV, WEBM, AVI and more. No FFmpeg install needed.
@@ -31,7 +33,8 @@ Drop in recordings, get accurate transcripts and subtitles. Nothing ever leaves 
 - **Also a command-line tool** for scripts and batch jobs.
 
 <div align="center">
-<img src="docs/screenshot-dark.png" width="425" alt="Dark mode"> <img src="docs/screenshot-settings.png" width="425" alt="Settings panel">
+<img src="docs/screenshot-history.png" width="425" alt="The History tab"> <img src="docs/screenshot-settings.png" width="425" alt="Settings panel">
+<br><img src="docs/screenshot-dark.png" width="425" alt="Dark mode">
 </div>
 
 ## Download
@@ -60,8 +63,36 @@ progress, and you can manage models any time under *Settings → Manage models*.
 1. **Add files**: click **Add files**, press `Ctrl+O`, drag files or folders onto the window, or right-click
    files in Explorer and choose *Send to → Transcriptor*.
 2. Pick what you need in **Settings** (the pill at the top right shows the current choice).
-3. Press **Start**. Text appears live. Each finished file is saved next to the original, or in the folder you chose.
-   Double-click a finished file to open its transcript.
+3. Choose **where to save**: the folder button next to Start says *Next to originals* by default. Click it to pick
+   another folder or one you used before, or to open the output folder.
+4. Press **Start**. Text appears live. Double-click a finished file to open its transcript.
+
+### Naming transcripts
+
+By default a transcript gets the recording's name: `Interview.mp3` → `Interview.txt`. Two ways to change that:
+
+- **For every file:** *Settings → Output → File name* takes a pattern. `{name}` is the recording's name, `{date}`
+  today's date, `{time}` the time and `{model}` the model, so `{date} {name}` gives `2026-10-24 Interview.txt`.
+  The example under the field updates as you type.
+- **For one file:** right-click it in the queue and choose **Rename output…**. Before it is transcribed this sets
+  the name it will be saved under; once it is done it renames the transcript on disk.
+
+### History
+
+The **History** tab next to Queue lists every file you have transcribed, newest first and grouped by day. Search
+by name, and for any entry:
+
+- **Open** the transcript (or double-click it),
+- **Output folder**: show the transcript in File Explorer,
+- **Original**: show the original recording in File Explorer.
+
+Right-click for more: *Transcribe again*, *Rename transcript…* and *Remove from history*. A file whose transcript
+was moved or deleted is marked as such.
+
+Files finished in the current session stay in the queue with their *Done* status. They move to History once they
+leave the queue: when you remove or clear them, or when the app is closed. Each entry is saved the moment the
+file finishes, so the history is complete even if the app is closed unexpectedly. Clearing the history never
+deletes any transcripts.
 
 ### Settings at a glance
 
@@ -72,7 +103,8 @@ progress, and you can manage models any time under *Settings → Manage models*.
 | **Result** | *Same language*, or an *English translation* of speech in any language. |
 | **Names and terms** | Words the recordings contain that Whisper may not know, like people, places and jargon. |
 | **Save as** | Any combination of TXT, Timestamps, SRT, VTT and JSON. |
-| **Save to** | Next to each recording (default), or one folder for everything. |
+| **File name** | How transcripts are named, for example `{name}` (default) or `{date} {name}`. See [naming](#naming-transcripts). |
+| **Save to** | Next to each recording (default), or one folder for everything. Also on the main screen. |
 | **Speed or accuracy** | *Fastest*, *Balanced* or *Most accurate* (default). Fastest is roughly 2-3× quicker. |
 | **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. |
 | **Processor threads** | How many CPU cores to use. Automatic is right for almost everyone. |
@@ -98,6 +130,7 @@ becomes **Resume**. Press it and transcription picks up at that exact timestamp,
 | `Ctrl+Enter` | Start / Stop |
 | `Ctrl+↑` / `Ctrl+↓` | Move the selected files up / down |
 | `Delete` | Remove the selected files |
+| `Ctrl+H` | Switch between Queue and History |
 | `Ctrl+F`, `F3` / `Shift+F3` | Find in the transcript, next / previous match |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or `Ctrl`+wheel) | Larger / smaller / default transcript text |
 | `Ctrl+,` | Settings |
@@ -127,6 +160,7 @@ transcriptor-cli recording.mp3                            # one file
 transcriptor-cli ./interviews -r --format srt,vtt        # a folder, recursively, as two kinds of subtitles
 transcriptor-cli talk.mp4 --model turbo --lang en -o ./out
 transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
+transcriptor-cli ./calls --name "{date} {name}"           # name the transcripts with a pattern
 transcriptor-cli --models                                 # which models are downloaded, and where
 transcriptor-cli --download large                         # get a model ready for offline use
 transcriptor-cli                                          # no arguments: interactive menu
@@ -165,11 +199,11 @@ everything on Windows and publishes it on the Releases page.
 
 | What | Installed app | Portable app |
 | --- | --- | --- |
-| Settings and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
+| Settings, history and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
 | Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*) | `data\models\` |
 | Transcripts | next to each recording, or the folder you chose | same |
 
-The uninstaller offers to remove the models and settings too. Your transcripts are never touched.
+The uninstaller offers to remove the models, settings and history too. Your transcripts are never touched.
 
 ## Troubleshooting
 
@@ -186,7 +220,8 @@ src/transcriptor/
   core.py        transcription engine: models and downloads, queue, writers (no GUI dependency)
   cli.py         command-line interface
   config.py      saved preferences
-  gui/           PySide6 interface: theme, widgets, queue, transcript, settings, model manager
+  history.py     the list of transcribed files (history.jsonl)
+  gui/           PySide6 interface: theme, widgets, queue, history, transcript, settings, model manager
 tests/           pytest suite (fake engine and a local fake model server: fast, offline)
 scripts/         build script, PyInstaller spec, icon and screenshot generators
 installer/       Inno Setup script for the Windows installer

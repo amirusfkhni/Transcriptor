@@ -19,6 +19,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **An installer** (`Transcriptor-x.y.z-setup.exe`): installs without administrator rights, with a Start menu
   entry, an optional desktop icon, *Send to* and *Open with* entries, and a clean uninstall that offers to
   remove downloaded models. The zip is now a true **portable** version that keeps everything in its own folder.
+- **History** tab next to the queue: every transcribed file, newest first and grouped by day, with search and
+  buttons to open the transcript or show it, or the original recording, in File Explorer. Right-click to transcribe
+  again, rename the transcript or remove the entry. Files stay in the queue until they leave it, and each entry is
+  saved the moment a file finishes, so nothing is missing even if the app is closed unexpectedly.
+- **Name your transcripts**: a file name pattern in Settings (`{name}`, `{date}`, `{time}`, `{model}`, for example
+  `{date} {name}`) and **Rename output…** for a single file, before or after it is transcribed. Names are made
+  safe for Windows automatically.
+- **Choose where transcripts go from the main screen**: the folder button next to Start switches between "next to
+  the originals", recently used folders and any folder you pick, and opens the output folder.
 - **Model manager** (*Settings → Manage models*): see which models are on the computer and how much space they
   use, download them ahead of time, delete them, and choose where they are kept.
 - **Download progress** for models, with a working Stop. Interrupted downloads resume where they left off.
@@ -33,8 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **Keeps the computer awake** during long batches (can be turned off), and the completion notification can be
   turned off.
 - All 100 languages Whisper supports in the language list.
-- Command line: `--format` takes several formats, plus `--translate`, `--prompt`, `--quality`, `--device`,
-  `--threads`, `--models-dir`, `--models` and `--download`.
+- Command line: `--format` takes several formats (`-f txt,srt`), plus `--name`, `--translate`, `--prompt`,
+  `--quality`, `--device`, `--threads`, `--models-dir`, `--models` and `--download`.
 - Links to check for updates, report a problem and open the log folder, under *Settings → About*.
 
 ### Changed

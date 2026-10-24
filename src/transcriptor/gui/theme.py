@@ -163,6 +163,11 @@ QPushButton[variant="chip"] {{ background: {t.control}; border: 1px solid {t.con
 QPushButton[variant="chip"]:hover {{ background: {t.control_hover}; }}
 QPushButton[variant="chip"]:checked {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent};
                                       color: {t.text}; font-weight: 600; }}
+QPushButton[variant="tab"] {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
+                            padding: 4px 10px; min-height: 20px; font-size: 15px; font-weight: 600;
+                            color: {t.text3}; }}
+QPushButton[variant="tab"]:hover {{ color: {t.text2}; background: {css(t.row_hover)}; }}
+QPushButton[variant="tab"]:checked {{ color: {t.text}; background: {css(t.accent_soft)}; }}
 QPushButton[variant="toggle"] {{ background: transparent; border: 1px solid transparent; }}
 QPushButton[variant="toggle"]:hover {{ background: {css(t.row_hover)}; }}
 QPushButton[variant="toggle"]:checked {{ background: {css(t.accent_soft)}; }}

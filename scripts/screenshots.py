@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from PySide6.QtGui import QFont  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from transcriptor import config  # noqa: E402
+from transcriptor import config, core, history  # noqa: E402
 from transcriptor.gui import queue as Q  # noqa: E402
 from transcriptor.gui.app import create_app  # noqa: E402
 from transcriptor.gui.main_window import MainWindow  # noqa: E402
@@ -67,6 +67,28 @@ def build(app, mode: str) -> MainWindow:
     return win
 
 
+PAST = [  # (recording, hours ago, length, model, language, formats, saved as)
+    ("Board meeting October.m4a", 2, 3720, "turbo", "en", ["txt", "srt"], None),
+    ("Interview with Dr. Rahimi.mp3", 5, 1260, "medium", "fa", ["txt"], "Dr Rahimi interview"),
+    ("Lecture 02 - Fourier.mp4", 26, 3125, "medium", "en", ["srt"], None),
+    ("Customer call 0412.wav", 50, 1525, "small", "en", ["txt", "json"], None),
+    ("Podcast Episode 11.wav", 24 * 9, 2710, "large", "es", ["txt", "vtt"], None),
+]
+
+
+def seed_history(folder: Path):
+    """Fake entries from earlier runs, with real files so they don't show as missing."""
+    now = time.time()
+    for name, ago, length, model, lang, fmts, saved_as in PAST:
+        media = folder / name
+        media.write_bytes(b"")
+        outs = [core.output_path(media, None, f, saved_as) for f in fmts]
+        for o in outs:
+            o.write_text("")
+        history.add(history.Entry(media=str(media), outputs=[str(o) for o in outs], finished=now - ago * 3600,
+                                  duration=length, model=model, language=lang, session="earlier"))
+
+
 def pump(app, ms):
     end = time.time() + ms / 1000
     while time.time() < end:
@@ -83,6 +105,9 @@ def main():
     scratch = Path(tempfile.mkdtemp())
     config.config_dir = lambda: scratch                        # never touch the real settings
     os.environ["TRANSCRIPTOR_DATA_DIR"] = str(scratch)
+    media = scratch / "Media"
+    media.mkdir()
+    seed_history(media)
     app = create_app([])
     out = ROOT / "docs"
     out.mkdir(exist_ok=True)
@@ -90,6 +115,12 @@ def main():
         win = build(app, mode)
         pump(app, 700)
         snap(win, out / f"screenshot-{mode}.png")
+        if mode == "light":
+            win.show_page(1)
+            win.history.view.setCurrentIndex(win.history.model.index(2))
+            pump(app, 300)
+            snap(win, out / "screenshot-history.png")
+            win.show_page(0)
         if mode == "dark":
             win.runner._thread = None
             win.settings_panel.set_locked(False)

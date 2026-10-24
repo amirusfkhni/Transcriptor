@@ -130,7 +130,7 @@ begin
     Models := ExpandConstant('{localappdata}\Transcriptor');
     Settings := ExpandConstant('{userappdata}\Transcriptor');
     if (DirExists(Models) or DirExists(Settings)) and not UninstallSilent then
-      if MsgBox('Also delete the downloaded speech models and your Transcriptor settings?' #13#10#13#10 +
+      if MsgBox('Also delete the downloaded speech models and your Transcriptor settings and history?' #13#10#13#10 +
                 'Your transcripts are not affected.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
         DelTree(Models, True, True, True);

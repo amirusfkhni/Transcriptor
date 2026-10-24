@@ -147,8 +147,30 @@ class SettingsPanel(QFrame):
         col.addWidget(label("Save as", "label"))
         self.formats = ChipGroup([(k, FORMAT_SHORT[k], FORMAT_TIPS[k]) for k in core.FORMAT_KEYS])
         col.addWidget(self.formats)
+
+        col.addSpacing(8)
+        col.addWidget(label("File name", "label"))
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("{name}")
+        self.name_edit.setToolTip("How transcripts are named. {name} is the recording's own name.")
+        col.addWidget(self.name_edit)
+        tokens = QHBoxLayout()
+        tokens.setSpacing(2)
+        tokens.addWidget(label("Insert:", "caption"))
+        self._token_buttons = []
+        for token, tip in (("{name}", "The recording's name"), ("{date}", "Today's date, e.g. 2026-10-24"),
+                           ("{time}", "The time, e.g. 14-32"), ("{model}", "The model used, e.g. medium")):
+            b = IconButton(token, variant="link", tooltip=tip)
+            b.clicked.connect(lambda _=False, t=token: self._insert_token(t))
+            tokens.addWidget(b)
+            self._token_buttons.append(b)
+        tokens.addStretch()
+        col.addLayout(tokens)
         self.formats_hint = label("", "caption", wrap=True)
         col.addWidget(self.formats_hint)
+        self.name_reset = IconButton("Use the recording's name", variant="link")
+        self.name_reset.clicked.connect(lambda: self._set_pattern("{name}"))
+        col.addWidget(self.name_reset, 0, Qt.AlignLeft)
 
         col.addSpacing(8)
         col.addWidget(label("Save to", "label"))
@@ -255,6 +277,8 @@ class SettingsPanel(QFrame):
         self.quality.changed.connect(lambda *_: self._emit())
         self.formats.changed.connect(lambda *_: self._emit())
         self.prompt.editingFinished.connect(self._emit)
+        self.name_edit.textEdited.connect(lambda *_: self._refresh_names())
+        self.name_edit.editingFinished.connect(lambda: self._set_pattern(self.name_edit.text()))
         self.appearance.changed.connect(self._on_theme)
         self.accent.changed.connect(self._on_accent)
         self.text_size.changed.connect(self._on_text_size)
@@ -292,7 +316,8 @@ class SettingsPanel(QFrame):
     # -- state <-> widgets ------------------------------------------------------ #
     def _inputs(self):
         return (self.model, self.language, self.device, self.threads, self.overwrite, self.vad,
-                self.keep_awake, self.notify, self.task, self.quality, self.formats, self.prompt)
+                self.keep_awake, self.notify, self.task, self.quality, self.formats, self.prompt,
+                self.name_edit)
 
     def load(self, cfg: AppConfig):
         self.cfg = cfg
@@ -314,6 +339,7 @@ class SettingsPanel(QFrame):
         self.quality.set_value(cfg.quality)
         self.formats.set_values(cfg.formats)
         self.prompt.setText(cfg.prompt)
+        self.name_edit.setText(cfg.name_pattern)
         self.out.setText(cfg.out_dir)
         for w in self._inputs():
             w.blockSignals(False)
@@ -354,9 +380,32 @@ class SettingsPanel(QFrame):
             self.task_hint.show()
         else:
             self.task_hint.hide()
-        names = [core.output_path(Path("recording.mp3"), None, f).name for f in c.formats]
-        self.formats_hint.setText("Creates  " + ",  ".join(names))
+        self._refresh_names()
+        self.out_reset.setVisible(bool(c.out_dir))
         self._refresh_device_hint()
+
+    def _refresh_names(self):
+        """Live example of the file names, as the pattern is typed."""
+        c = self.cfg
+        pattern = self.name_edit.text() or "{name}"
+        stem = core.output_stem(Path("Interview.mp3"), pattern, model=c.model)
+        names = [core.output_path(Path("Interview.mp3"), None, f, stem).name for f in c.formats]
+        self.formats_hint.setText("Interview.mp3  →  " + ",  ".join(names))
+        self.name_reset.setVisible(pattern.strip() != "{name}")
+
+    def _insert_token(self, token):
+        self.name_edit.insert(token)
+        self.name_edit.setFocus()
+        self._set_pattern(self.name_edit.text())
+
+    def _set_pattern(self, text):
+        text = text.strip() or "{name}"
+        if self.name_edit.text() != text:
+            self.name_edit.setText(text)
+        if text != self.cfg.name_pattern:
+            self.cfg.name_pattern = text
+            self.changed.emit()
+        self._refresh_names()
 
     def _refresh_device_hint(self):
         c = self.cfg
@@ -400,15 +449,20 @@ class SettingsPanel(QFrame):
             self._set_out(folder)
 
     def _set_out(self, folder):
-        self.cfg.out_dir = folder
-        self.out.setText(folder)
+        self.cfg.set_out_dir(folder)
+        self.refresh_out()
         self.changed.emit()
+
+    def refresh_out(self):
+        """Show the current output folder (it can also be changed from the main window)."""
+        self.out.setText(self.cfg.out_dir)
+        self.out_reset.setVisible(bool(self.cfg.out_dir))
 
     def set_locked(self, locked: bool):
         """While transcribing, everything except the look and feel is read-only."""
         for w in (self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
                   self.vad, self.task, self.quality, self.formats, self.prompt, self.device,
-                  self.threads, self.manage):
+                  self.threads, self.manage, self.name_edit, self.name_reset, *self._token_buttons):
             w.setEnabled(not locked)
         self.lock_note.setVisible(locked)
 

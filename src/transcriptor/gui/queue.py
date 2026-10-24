@@ -40,10 +40,12 @@ class Item:
     resume_at: float | None = None        # seconds: where a stopped run left off
     resume_pct: float = 0.0
     outputs: list = field(default_factory=list)   # transcript files written for this item
+    custom_name: str = ""                 # the user's own name for the transcript ("" = the pattern)
+    history_id: str = ""                  # its History entry once finished
 
     def reset(self):
         """Back to waiting. Saved progress (resume_at) is kept: Start continues from it."""
-        self.status, self.took, self.note, self.outputs = PENDING, None, "", []
+        self.status, self.took, self.note, self.outputs, self.history_id = PENDING, None, "", [], ""
         self.pct = self.resume_pct if self.resume_at else 0.0
 
 
@@ -214,10 +216,11 @@ class QueueDelegate(QStyledItemDelegate):
             pct = f" ({it.resume_pct:.0f}%)" if it.resume_pct else ""
             return f"Paused at {core.format_clock(it.resume_at)}{pct}  ·  will resume there", t.warning
         if it.status == PENDING:
-            return "Waiting", t.text3
+            return (f"Waiting  ·  saves as \u201c{it.custom_name}\u201d" if it.custom_name else "Waiting"), t.text3
         if it.status == DONE:
             took = f"  ·  {core.format_duration(it.took)}" if it.took else ""
-            return f"Done{took}", t.success
+            saved = f"  ·  {Path(it.outputs[0]).name}" if it.outputs else ""
+            return f"Done{took}{saved}", t.success
         if it.status == SKIPPED:
             return (it.note or "Skipped").capitalize(), t.text3
         if it.status == ERROR:

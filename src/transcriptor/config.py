@@ -8,6 +8,7 @@ from pathlib import Path
 from . import APP_NAME, core
 
 THEMES = ("system", "light", "dark")
+RECENT_DIRS = 5
 
 
 def config_dir() -> Path:
@@ -38,6 +39,8 @@ class AppConfig:
     # output
     formats: list = field(default_factory=lambda: ["txt"])
     out_dir: str = ""
+    recent_out_dirs: list = field(default_factory=list)   # last few "Save to" folders
+    name_pattern: str = "{name}"      # transcript file name, see core.output_stem
     overwrite: bool = False
     # performance
     quality: str = "accurate"         # fast / balanced / accurate
@@ -93,9 +96,14 @@ class AppConfig:
             self.threads = d.threads
         if not isinstance(self.font_size, int) or not 11 <= self.font_size <= 28:
             self.font_size = d.font_size
-        for name in ("prompt", "out_dir", "models_dir"):
+        for name in ("prompt", "out_dir", "models_dir", "name_pattern"):
             if not isinstance(getattr(self, name), str):
                 setattr(self, name, "")
+        if not self.name_pattern.strip():
+            self.name_pattern = d.name_pattern
+        if not isinstance(self.recent_out_dirs, list):
+            self.recent_out_dirs = []
+        self.recent_out_dirs = [p for p in self.recent_out_dirs if isinstance(p, str) and p][:RECENT_DIRS]
 
     def save(self) -> None:
         try:
@@ -106,6 +114,14 @@ class AppConfig:
         except OSError:
             pass
 
+    def set_out_dir(self, folder: str) -> None:
+        """Choose where transcripts go ("" = next to each recording) and remember it."""
+        self.out_dir = folder
+        if folder:
+            norm = os.path.normcase(os.path.abspath(folder))
+            rest = [p for p in self.recent_out_dirs if os.path.normcase(os.path.abspath(p)) != norm]
+            self.recent_out_dirs = [folder] + rest[:RECENT_DIRS - 1]
+
     @property
     def models_path(self) -> Path:
         return Path(self.models_dir) if self.models_dir else core.default_models_dir()
@@ -114,6 +130,6 @@ class AppConfig:
         return core.Settings(
             model=self.model, formats=tuple(self.formats), language=self.language,
             overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
-            quality=self.quality, prompt=self.prompt, task=self.task,
+            quality=self.quality, prompt=self.prompt, task=self.task, name_pattern=self.name_pattern,
             out_dir=Path(self.out_dir) if self.out_dir else None,
             models_dir=Path(self.models_dir) if self.models_dir else None)
