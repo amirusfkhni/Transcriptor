@@ -242,3 +242,11 @@ def test_engine_hands_decoded_audio_to_the_model(tmp_path):
     assert isinstance(seen["audio"], np.ndarray) and len(seen["audio"]) == 32000
     assert seen["kw"] == {"language": "en", "beam_size": 3, "vad_filter": False, "task": "translate",
                           "clip_timestamps": [1.0], "initial_prompt": "Rahimi"}
+
+
+def test_installer_open_with_list_matches_the_app():
+    import re
+    from pathlib import Path
+    iss = (Path(__file__).parent.parent / "installer" / "transcriptor.iss").read_text(encoding="utf-8")
+    listed = {"." + e for e in re.findall(r'SupportedTypes"; ValueType: string; ValueName: "\.(\w+)"', iss)}
+    assert listed == core.SUPPORTED_EXTENSIONS - {".alac"}       # ALAC lives in .m4a files
