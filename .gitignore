@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Local files
+legacy_backup/
+transcriber_error.log
+*.partial.txt
+*.partial.srt
+*.resume.jsonl
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

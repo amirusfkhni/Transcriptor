@@ -1,0 +1,49 @@
+name: Release
+
+# Push a tag like v1.0.0 to build the Windows app and publish it on the Releases page.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+      - name: Build
+        run: pyinstaller scripts/transcriptor.spec --noconfirm --clean
+      - name: Smoke-test the built app
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/Transcriptor/Transcriptor.exe -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Smoke test failed (exit code $($p.ExitCode))" }
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "Transcriptor-${{ github.ref_name }}-windows-x64.zip"
+          Compress-Archive -Path dist/Transcriptor -DestinationPath $name
+          "ASSET=$name" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ASSET }}
+          generate_release_notes: true

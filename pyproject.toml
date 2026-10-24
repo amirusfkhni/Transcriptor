@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "transcriptor"
+dynamic = ["version"]
+description = "Fast, private, offline speech-to-text for audio and video, powered by Whisper."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "amirusfkhni" }]
+keywords = ["whisper", "transcription", "speech-to-text", "subtitles", "srt", "faster-whisper", "offline"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+dependencies = [
+    "faster-whisper>=1.0.0",
+    "PySide6-Essentials>=6.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "pyinstaller>=6.6", "pillow>=10"]
+
+[project.urls]
+Homepage = "https://github.com/amirusfkhni/Transcriptor"
+Issues = "https://github.com/amirusfkhni/Transcriptor/issues"
+Changelog = "https://github.com/amirusfkhni/Transcriptor/blob/main/CHANGELOG.md"
+
+[project.scripts]
+transcriptor-cli = "transcriptor.cli:main"
+
+[project.gui-scripts]
+transcriptor = "transcriptor.gui.app:main"
+
+[tool.hatch.version]
+path = "src/transcriptor/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/transcriptor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E501", "UP006", "UP007", "UP035", "B008"]

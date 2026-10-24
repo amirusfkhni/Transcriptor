@@ -1,0 +1,140 @@
+"""Vector icons drawn as SVG on a 24x24 grid (one stroke weight, rounded caps).
+
+Everything is rendered through QtSvg and recoloured on demand, so icons stay
+crisp at any DPI and follow the light/dark theme.
+"""
+
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtGui import QGuiApplication, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+
+_STROKE = 'fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"'
+_FILL = 'fill="{c}" stroke="none"'
+
+# name -> (style, svg shapes)
+_ICONS = {
+    "plus":        (_STROKE, '<path d="M12 5v14M5 12h14"/>'),
+    "close":       (_STROKE, '<path d="M6 6l12 12M18 6L6 18"/>'),
+    "check":       (_STROKE, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+    "chevron-down": (_STROKE, '<path d="M6 9.5l6 6 6-6"/>'),
+    "folder":      (_STROKE, '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5'
+                              'a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>'),
+    "folder-tree": (_STROKE, '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H8l1.5 2H13a1.5 1.5 0 0 1 1.5 1.5V10"/>'
+                             '<path d="M3 6.5V16a1.5 1.5 0 0 0 1.5 1.5H8M8 11h4.5M8 17.5h4.5"/>'
+                             '<rect x="12.5" y="8.5" width="8.5" height="5" rx="1.5"/>'
+                             '<rect x="12.5" y="15" width="8.5" height="5" rx="1.5"/>'),
+    "file-audio":  (_STROKE, '<path d="M6.5 3h7L19 8.5V19a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>'
+                             '<path d="M13.5 3v5.5H19M9 17v-4M12 18v-6M15 16.5v-3"/>'),
+    "sliders":     (_STROKE, '<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/>'
+                             '<circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/>'),
+    "play":        (_FILL,   '<path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z"/>'),
+    "pause":       (_FILL,   '<rect x="6.5" y="5.5" width="4" height="13" rx="1.6"/>'
+                             '<rect x="13.5" y="5.5" width="4" height="13" rx="1.6"/>'),
+    "restart":     (_STROKE, '<path d="M4 12a8 8 0 1 1 2.6 5.9"/><path d="M4 19v-5.2h5.2"/>'),
+    "stop":        (_FILL,   '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/>'),
+    "trash":       (_STROKE, '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 11.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7"/>'
+                             '<path d="M10 11v5M14 11v5"/>'),
+    "copy":        (_STROKE, '<rect x="9" y="9" width="11" height="11" rx="2.2"/>'
+                             '<path d="M5.5 15H5a2 2 0 0 1-2-2V5.5a2 2 0 0 1 2-2H12.5a2 2 0 0 1 2 2V6"/>'),
+    "more":        (_FILL,   '<circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/>'
+                             '<circle cx="18.5" cy="12" r="1.8"/>'),
+    "arrow-up":    (_STROKE, '<path d="M12 19V5M6 11l6-6 6 6"/>'),
+    "arrow-down":  (_STROKE, '<path d="M12 5v14M6 13l6 6 6-6"/>'),
+    "to-top":      (_STROKE, '<path d="M5 4.5h14M12 20V9M6.5 14.5L12 9l5.5 5.5"/>'),
+    "to-bottom":   (_STROKE, '<path d="M5 19.5h14M12 4v11M6.5 9.5L12 15l5.5-5.5"/>'),
+    "upload":      (_STROKE, '<path d="M12 15.5V4.5M7 9.5l5-5 5 5M4.5 15v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V15"/>'),
+    "info":        (_STROKE, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.8v.01"/>'),
+    "alert":       (_STROKE, '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.2v.01"/>'),
+    "minus":       (_STROKE, '<path d="M6 12h12"/>'),
+    "circle":      (_STROKE, '<circle cx="12" cy="12" r="8"/>'),
+    "clock":       (_STROKE, '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>'),
+    "sun":         (_STROKE, '<circle cx="12" cy="12" r="4"/>'
+                             '<path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4'
+                             'M18.5 5.5l-1.4 1.4M6.9 17.1l-1.4 1.4"/>'),
+    "moon":        (_STROKE, '<path d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/>'),
+    "monitor":     (_STROKE, '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/>'),
+    "github":      (_STROKE, '<path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.2a2.8 2.8 0 0 0-.8-2.2c2.700-.3 5.500-1.300 '
+                             '5.500-6a4.600 4.600 0 0 0-1.300-3.200 4.300 4.300 0 0 0-.1-3.200s-1-.3-3.300 1.300a11.300 11.300 0 0 0-6 '
+                             '0C6.700 4.300 5.700 4.600 5.700 4.600a4.300 4.300 0 0 0-.1 3.200A4.600 4.600 0 0 0 4.300 11c0 4.600 2.800 '
+                             '5.600 5.500 6a2.800 2.800 0 0 0-.8 2.200V21"/>'),
+}
+
+# The app logo: gradient tile, waveform above three lines of text.
+APP_LOGO_SVG = """
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#3B82F6"/><stop offset="1" stop-color="#7C4DFF"/>
+  </linearGradient></defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#g)"/>
+  <g fill="#FFFFFF">
+    <rect x="52"  y="78" width="16" height="44" rx="8"/>
+    <rect x="82"  y="58" width="16" height="84" rx="8"/>
+    <rect x="112" y="40" width="16" height="120" rx="8"/>
+    <rect x="142" y="62" width="16" height="76" rx="8"/>
+    <rect x="172" y="76" width="16" height="48" rx="8"/>
+    <rect x="202" y="90" width="16" height="20" rx="8"/>
+  </g>
+  <g fill="#FFFFFF">
+    <rect x="52" y="172" width="152" height="12" rx="6" opacity="0.95"/>
+    <rect x="52" y="196" width="108" height="12" rx="6" opacity="0.7"/>
+  </g>
+</svg>
+"""
+
+_cache = {}
+
+
+def _dpr() -> float:
+    screen = QGuiApplication.primaryScreen()
+    return max(2.0, screen.devicePixelRatio() if screen else 2.0)
+
+
+def svg(name: str, color: str, stroke: float = 1.8) -> bytes:
+    style, shapes = _ICONS[name]
+    attrs = style.format(c=color, w=stroke)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" {attrs}>'
+            f'{shapes}</svg>').encode()
+
+
+def _render(data: bytes, size: int) -> QPixmap:
+    dpr = _dpr()
+    px = QPixmap(int(size * dpr), int(size * dpr))
+    px.setDevicePixelRatio(dpr)
+    px.fill(Qt.transparent)
+    painter = QPainter(px)
+    painter.setRenderHint(QPainter.Antialiasing)
+    QSvgRenderer(QByteArray(data)).render(painter, QRectF(0, 0, size, size))
+    painter.end()
+    return px
+
+
+def pixmap(name: str, color: str, size: int = 18, stroke: float = 1.8) -> QPixmap:
+    key = ("px", name, color, size, stroke)
+    if key not in _cache:
+        _cache[key] = _render(svg(name, color, stroke), size)
+    return _cache[key]
+
+
+def icon(name: str, color: str, size: int = 18, stroke: float = 1.8) -> QIcon:
+    return QIcon(pixmap(name, color, size, stroke))
+
+
+def app_icon() -> QIcon:
+    ic = QIcon()
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        ic.addPixmap(_render(APP_LOGO_SVG.encode(), size))
+    return ic
+
+
+def write_support_icons(folder: Path, color: str) -> None:
+    """PNGs that the stylesheet references by file path (e.g. combo arrows)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    img = QImage(48, 48, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    painter = QPainter(img)
+    painter.setRenderHint(QPainter.Antialiasing)
+    QSvgRenderer(QByteArray(svg("chevron-down", color, 2.2))).render(painter, QRectF(0, 0, 48, 48))
+    painter.end()
+    img.save(str(folder / "chevron-down.png"))

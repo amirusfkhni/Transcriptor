@@ -1,0 +1,277 @@
+"""Design system: Fluent-style colour tokens, light/dark handling, one stylesheet.
+
+Colours derive from the Windows accent colour, so the app matches the user's
+system. ``theme`` is a process-wide singleton; widgets that custom-paint read
+``theme.t`` and redraw on ``theme.changed``.
+"""
+
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QPalette
+
+from . import icons
+
+DEFAULT_ACCENT = "#0067C0"
+FONT_CANDIDATES = ("Segoe UI Variable Text", "Segoe UI", "Inter", "Helvetica Neue", "Arial")
+
+
+def system_accent() -> QColor:
+    """The user's Windows accent colour. Near-grey accents look disabled on
+    buttons, so those fall back to Fluent blue (pick a colour in Settings to override)."""
+    if sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\DWM") as key:
+                abgr, _ = winreg.QueryValueEx(key, "AccentColor")
+            color = QColor(abgr & 0xFF, (abgr >> 8) & 0xFF, (abgr >> 16) & 0xFF)
+            if color.toHsl().hslSaturationF() >= 0.30:
+                return color
+        except OSError:
+            pass
+    return QColor(DEFAULT_ACCENT)
+
+
+def _alpha(c: QColor, a: float) -> QColor:
+    out = QColor(c)
+    out.setAlphaF(a)
+    return out
+
+
+def _luminance(c: QColor) -> float:
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    return 0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue())
+
+
+def make_tokens(dark: bool, accent: QColor) -> SimpleNamespace:
+    """All colours the UI uses, for one appearance."""
+    a = accent.toHsl()
+    # Keep the accent readable: darker on light surfaces, lighter on dark ones.
+    a.setHslF(a.hslHueF() if a.hslHueF() >= 0 else 0.6, min(a.hslSaturationF(), 0.95),
+              max(a.lightnessF(), 0.64) if dark else min(a.lightnessF(), 0.40))
+    accent = a.toRgb()
+    hover = accent.lighter(112) if dark else accent.darker(112)
+    pressed = accent.lighter(125) if dark else accent.darker(128)
+    on_accent = "#FFFFFF" if _luminance(accent) < 0.40 else "#1A1A1A"
+
+    if dark:
+        base = dict(
+            window="#202020", surface="#2B2B2B", surface_alt="#323232",
+            border="#3B3B3B", divider="#363636",
+            control="#363636", control_hover="#3D3D3D", control_pressed="#2F2F2F",
+            control_border="#454545", control_disabled="#2C2C2C",
+            text="#F5F5F5", text2="#C9C9C9", text3="#9A9A9A", text_disabled="#6E6E6E",
+            track="#474747", success="#6CCB5F", error="#FF99A4", warning="#FCE100",
+            danger="#C42B1C", danger_hover="#D8483A", danger_pressed="#A8271A",
+            row_hover=QColor(255, 255, 255, 14), sel_alpha=0.22)
+    else:
+        base = dict(
+            window="#F3F3F3", surface="#FFFFFF", surface_alt="#F9F9F9",
+            border="#E5E5E5", divider="#EBEBEB",
+            control="#FFFFFF", control_hover="#F6F6F6", control_pressed="#EEEEEE",
+            control_border="#D9D9D9", control_disabled="#F5F5F5",
+            text="#1A1A1A", text2="#5E5E5E", text3="#8A8A8A", text_disabled="#B5B5B5",
+            track="#E1E1E1", success="#107C10", error="#C42B1C", warning="#9D5D00",
+            danger="#C42B1C", danger_hover="#B02418", danger_pressed="#962015",
+            row_hover=QColor(0, 0, 0, 10), sel_alpha=0.12)
+    base.update(
+        dark=dark,
+        accent=accent.name(), accent_hover=hover.name(), accent_pressed=pressed.name(),
+        on_accent=on_accent, accent_qcolor=accent,
+        accent_soft=_alpha(accent, base["sel_alpha"]),
+        accent_ring=_alpha(accent, 0.55))
+    return SimpleNamespace(**base)
+
+
+def css(c) -> str:
+    """A QColor as a stylesheet colour (stylesheets can't take QColor objects)."""
+    return f"rgba({c.red()},{c.green()},{c.blue()},{c.alphaF():.3f})"
+
+
+def pick_font_family() -> str:
+    have = set(QFontDatabase.families())
+    return next((f for f in FONT_CANDIDATES if f in have), "Sans Serif")
+
+
+def build_qss(t, font: str, assets: Path) -> str:
+    arrow = (assets / "chevron-down.png").as_posix()
+    return f"""
+* {{ font-family: "{font}"; font-size: 14px; color: {t.text}; outline: 0; }}
+QMainWindow, #Root {{ background: {t.window}; }}
+QToolTip {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.control_border};
+           border-radius: 6px; padding: 5px 8px; font-size: 12px; }}
+
+#Card {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px; }}
+#Footer {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px; }}
+#Flyout {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 12px; }}
+#Divider {{ background: {t.divider}; max-height: 1px; min-height: 1px; border: 0; }}
+
+QLabel {{ background: transparent; }}
+QLabel[role="title"]   {{ font-size: 20px; font-weight: 600; }}
+QLabel[role="heading"] {{ font-size: 15px; font-weight: 600; }}
+QLabel[role="label"]   {{ font-size: 13px; font-weight: 600; color: {t.text2}; }}
+QLabel[role="muted"]   {{ font-size: 13px; color: {t.text3}; }}
+QLabel[role="caption"] {{ font-size: 12px; color: {t.text3}; }}
+QLabel[role="status"]  {{ font-size: 14px; font-weight: 600; }}
+
+QPushButton {{ background: {t.control}; border: 1px solid {t.control_border}; border-radius: 6px;
+              padding: 6px 14px; min-height: 22px; color: {t.text}; }}
+QPushButton:hover {{ background: {t.control_hover}; }}
+QPushButton:pressed {{ background: {t.control_pressed}; color: {t.text2}; }}
+QPushButton:focus {{ border: 1px solid {t.accent}; }}
+QPushButton:disabled {{ background: {t.control_disabled}; color: {t.text_disabled};
+                        border-color: {t.divider}; }}
+QPushButton[variant="primary"] {{ background: {t.accent}; border: 1px solid {t.accent};
+                                 color: {t.on_accent}; font-weight: 600; }}
+QPushButton[variant="primary"]:hover {{ background: {t.accent_hover}; border-color: {t.accent_hover}; }}
+QPushButton[variant="primary"]:pressed {{ background: {t.accent_pressed}; border-color: {t.accent_pressed};
+                                         color: {t.on_accent}; }}
+QPushButton[variant="primary"]:disabled {{ background: {t.control_disabled}; color: {t.text_disabled};
+                                          border-color: {t.divider}; }}
+QPushButton[variant="danger"] {{ background: {t.danger}; border: 1px solid {t.danger};
+                                color: #FFFFFF; font-weight: 600; }}
+QPushButton[variant="danger"]:hover {{ background: {t.danger_hover}; border-color: {t.danger_hover}; }}
+QPushButton[variant="danger"]:pressed {{ background: {t.danger_pressed}; border-color: {t.danger_pressed};
+                                        color: #FFFFFF; }}
+QPushButton[variant="danger"]:disabled {{ background: {t.control_disabled}; color: {t.text_disabled};
+                                         border-color: {t.divider}; }}
+QPushButton[variant="ghost"] {{ background: transparent; border: 1px solid transparent; }}
+QPushButton[variant="ghost"]:hover {{ background: {css(t.row_hover)}; }}
+QPushButton[variant="ghost"]:pressed {{ background: {t.control_pressed}; }}
+QPushButton[variant="link"] {{ background: transparent; border: 1px solid transparent;
+                              color: {t.accent}; padding: 2px 4px; min-height: 18px; font-size: 13px; }}
+QPushButton[variant="link"]:hover {{ text-decoration: underline; }}
+QPushButton[variant="pill"] {{ border-radius: 17px; padding: 6px 16px 6px 12px; color: {t.text2}; }}
+QPushButton[split="left"]  {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
+QPushButton[split="right"] {{ border-top-left-radius: 0; border-bottom-left-radius: 0;
+                              padding: 6px 8px; min-width: 18px; }}
+QPushButton[variant="segment"] {{ background: {t.control}; border: 1px solid {t.control_border};
+                                 border-radius: 6px; padding: 6px 10px; color: {t.text2}; }}
+QPushButton[variant="segment"]:checked {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent};
+                                         color: {t.text}; font-weight: 600; }}
+
+QLineEdit {{ background: {t.control}; border: 1px solid {t.control_border};
+            border-bottom: 1px solid {t.text3}; border-radius: 6px; padding: 6px 10px;
+            selection-background-color: {t.accent}; selection-color: {t.on_accent}; }}
+QLineEdit:focus {{ border: 1px solid {t.control_border}; border-bottom: 2px solid {t.accent}; }}
+QLineEdit:disabled {{ background: {t.control_disabled}; color: {t.text_disabled};
+                      border-bottom: 1px solid {t.divider}; }}
+
+QComboBox {{ background: {t.control}; border: 1px solid {t.control_border}; border-radius: 6px;
+            padding: 6px 12px; min-height: 22px; }}
+QComboBox:hover {{ background: {t.control_hover}; }}
+QComboBox:focus, QComboBox:on {{ border: 1px solid {t.accent}; }}
+QComboBox:disabled {{ background: {t.control_disabled}; color: {t.text_disabled};
+                      border-color: {t.divider}; }}
+QComboBox::drop-down {{ border: 0; width: 30px; }}
+QComboBox::down-arrow {{ image: url({arrow}); width: 12px; height: 12px; }}
+QComboBox QAbstractItemView {{ background: {t.surface}; border: 1px solid {t.control_border};
+                              border-radius: 8px; padding: 4px; selection-background-color: transparent;
+                              selection-color: {t.text}; }}
+QComboBox QAbstractItemView::item {{ padding: 7px 10px; border-radius: 5px; min-height: 22px; }}
+QComboBox QAbstractItemView::item:hover {{ background: {css(t.row_hover)}; }}
+QComboBox QAbstractItemView::item:selected {{ background: {css(t.accent_soft)}; color: {t.text}; }}
+
+QMenu {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 8px; padding: 4px; }}
+QMenu::item {{ padding: 7px 28px 7px 12px; border-radius: 5px; margin: 1px 2px; }}
+QMenu::item:selected {{ background: {css(t.row_hover)}; }}
+QMenu::item:disabled {{ color: {t.text_disabled}; }}
+QMenu::icon {{ padding-left: 8px; }}
+QMenu::separator {{ height: 1px; background: {t.divider}; margin: 4px 8px; }}
+
+QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: 0; }}
+QScrollBar:vertical {{ background: transparent; width: 12px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {t.text3}; border-radius: 3px; min-height: 36px;
+                              margin: 0 3px; }}
+QScrollBar::handle:vertical:hover {{ background: {t.text2}; margin: 0 2px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+QScrollBar:horizontal {{ height: 0; }}
+
+QProgressBar {{ background: {t.track}; border: 0; border-radius: 3px; max-height: 6px; min-height: 6px; }}
+QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
+
+QTextEdit {{ background: transparent; border: 0; selection-background-color: {t.accent};
+            selection-color: {t.on_accent}; }}
+QListView {{ background: transparent; border: 0; }}
+
+#Toast {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 10px; }}
+#Toast QLabel {{ font-size: 14px; }}
+
+QDialog, QMessageBox {{ background: {t.surface}; }}
+QMessageBox QLabel {{ font-size: 14px; }}
+"""
+
+
+class ThemeManager(QObject):
+    """Holds the current appearance and applies it to the whole application."""
+
+    changed = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.mode = "system"
+        self.dark = False
+        self.accent = QColor(DEFAULT_ACCENT)
+        self.t = make_tokens(False, self.accent)
+        self.font_family = "Segoe UI"
+        self._asset_dir = Path(tempfile.gettempdir()) / "transcriptor-assets"
+
+    def set_accent(self, choice: str):
+        """'system' or a '#rrggbb' colour."""
+        self.accent_choice = choice
+        self.accent = system_accent() if choice == "system" else QColor(choice)
+        self.apply()
+
+    def start(self, app, mode: str, accent: str = "system"):
+        self.font_family = pick_font_family()
+        self.accent_choice = accent
+        self.accent = system_accent() if accent == "system" else QColor(accent)
+        app.styleHints().colorSchemeChanged.connect(lambda *_: self._on_system_change())
+        self.set_mode(mode)
+
+    def _on_system_change(self):
+        if self.mode == "system":
+            self.apply()
+
+    def set_mode(self, mode: str):
+        self.mode = mode if mode in ("system", "light", "dark") else "system"
+        hints = QGuiApplication.styleHints()
+        if hasattr(hints, "setColorScheme"):           # Qt >= 6.8: also fixes native bits
+            hints.setColorScheme({"light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark
+                                  }.get(self.mode, Qt.ColorScheme.Unknown))
+        self.apply()
+
+    def apply(self):
+        app = QGuiApplication.instance()
+        if self.mode == "system":
+            self.dark = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        else:
+            self.dark = self.mode == "dark"
+        self.t = make_tokens(self.dark, self.accent)
+        icons.write_support_icons(self._asset_dir, self.t.text2)
+        app.setStyleSheet(build_qss(self.t, self.font_family, self._asset_dir))
+        self._apply_palette(app)
+        self.changed.emit()
+
+    def _apply_palette(self, app):
+        t, pal = self.t, QPalette()
+        for role, color in (
+            (QPalette.Window, t.window), (QPalette.WindowText, t.text), (QPalette.Base, t.surface),
+            (QPalette.AlternateBase, t.surface_alt), (QPalette.Text, t.text),
+            (QPalette.Button, t.control), (QPalette.ButtonText, t.text),
+            (QPalette.ToolTipBase, t.surface), (QPalette.ToolTipText, t.text),
+            (QPalette.Highlight, t.accent), (QPalette.HighlightedText, t.on_accent),
+            (QPalette.PlaceholderText, t.text3), (QPalette.Link, t.accent),
+        ):
+            pal.setColor(role, QColor(color))
+        app.setPalette(pal)
+
+
+theme = ThemeManager()

@@ -1,0 +1,63 @@
+import os
+from types import SimpleNamespace
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")     # GUI tests need no display
+
+
+class FakeEngine:
+    """Stands in for the Whisper model: yields canned segments instantly."""
+
+    def __init__(self, segments=None, duration=10.0, fail_on=()):
+        self.segments = segments or [(0.0, 3.0, " Hello there. "), (3.5, 6.0, " This is a test. ")]
+        self.duration = duration
+        self.fail_on = set(fail_on)
+        self.loaded = None
+        self.seen = []
+        self.device, self.gpu_note, self.on_gpu = "cpu/int8", "", False
+
+    def load(self, name):
+        self.loaded = name
+
+    def use_cpu(self):
+        self.on_gpu, self.device = False, "cpu/int8"
+
+    def transcribe(self, media, language, vad, start=0.0):
+        self.seen.append(media.name)
+        self.starts = getattr(self, "starts", []) + [start]
+        if media.name in self.fail_on:
+            raise RuntimeError("boom")
+        segs = [SimpleNamespace(start=s, end=e, text=t) for s, e, t in self.segments if s >= start]
+        info = SimpleNamespace(duration=self.duration, language=language or "en", language_probability=0.99)
+        return iter(segs), info
+
+
+@pytest.fixture
+def fake_engine():
+    return FakeEngine
+
+
+@pytest.fixture
+def window(tmp_path, monkeypatch):
+    """A real MainWindow on Qt's offscreen platform, with settings redirected to a temp folder."""
+    pytest.importorskip("PySide6")
+    from transcriptor import config
+    from transcriptor.gui.app import create_app
+    from transcriptor.gui.main_window import MainWindow
+    from transcriptor.gui.theme import theme
+    monkeypatch.setattr(config, "config_dir", lambda: tmp_path)
+    app = create_app([])
+    theme.start(app, "light", "system")
+    win = MainWindow(config.AppConfig())
+    yield win
+    win.runner._thread = None
+    win.close()
+
+
+@pytest.fixture
+def media_dir(tmp_path):
+    for name in ("a.mp3", "b.wav", "c.mp4"):
+        (tmp_path / name).write_bytes(b"x")
+    (tmp_path / "notes.txt").write_text("not media")
+    return tmp_path

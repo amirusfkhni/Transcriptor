@@ -1,0 +1,305 @@
+"""Small reusable widgets that give the app its Fluent feel."""
+
+from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QComboBox,
+    QFrame,
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QStyledItemDelegate,
+    QWidget,
+)
+
+from . import icons
+from .theme import system_accent, theme
+
+
+def _color(spec: str) -> str:
+    """'#rrggbb' passes through; anything else is a theme token name."""
+    return spec if spec.startswith("#") else getattr(theme.t, spec)
+
+
+class IconButton(QPushButton):
+    """A button whose icon is recoloured automatically when the theme changes."""
+
+    def __init__(self, text="", icon="", variant="", tooltip="", color="text",
+                 size=18, parent=None):
+        super().__init__(text, parent)
+        self._icon_name, self._color, self._size = icon, color, size
+        if variant:
+            self.setProperty("variant", variant)
+        if tooltip:
+            self.setToolTip(tooltip)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)           # no focus ring after mouse clicks
+        self.setIconSize(QSize(size, size))
+        theme.changed.connect(self.refresh_icon)
+        self.refresh_icon()
+
+    def set_icon_name(self, name: str, color: str = ""):
+        self._icon_name = name
+        if color:
+            self._color = color
+        self.refresh_icon()
+
+    def refresh_icon(self):
+        if not self._icon_name:
+            return
+        ic = QIcon()
+        ic.addPixmap(icons.pixmap(self._icon_name, _color(self._color), self._size), QIcon.Normal)
+        ic.addPixmap(icons.pixmap(self._icon_name, theme.t.text_disabled, self._size), QIcon.Disabled)
+        self.setIcon(ic)
+
+
+class Menu(QMenu):
+    """A QMenu with rounded corners and no stock Windows chrome."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+
+    def add(self, text, callback, icon="", shortcut="", enabled=True):
+        act = self.addAction(f"{text}\t{shortcut}" if shortcut else text)
+        if icon:
+            act.setIcon(icons.icon(icon, theme.t.text2, 16))
+        act.setEnabled(enabled)
+        act.triggered.connect(lambda *_: callback())
+        return act
+
+
+class ComboBox(QComboBox):
+    """A QComboBox whose drop-down list is styled (rounded) like the rest of the UI."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setItemDelegate(QStyledItemDelegate(self))
+        self.setMaxVisibleItems(9)
+        self.setCursor(Qt.PointingHandCursor)
+        popup = self.view().window()
+        popup.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        popup.setAttribute(Qt.WA_TranslucentBackground)
+
+    def wheelEvent(self, event):          # don't change values while scrolling a form
+        event.ignore()
+
+
+class ToggleSwitch(QAbstractButton):
+    """Fluent on/off switch with an animated thumb."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(44, 24)
+        self._t = 0.0
+        self._anim = QPropertyAnimation(self, b"thumb", self)
+        self._anim.setDuration(140)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.toggled.connect(self._animate)
+
+    def _animate(self, on):
+        self._anim.stop()
+        self._anim.setEndValue(1.0 if on else 0.0)
+        self._anim.start()
+
+    def setChecked(self, on):             # no animation for programmatic changes
+        super().setChecked(on)
+        self._anim.stop()
+        self._t = 1.0 if on else 0.0
+        self.update()
+
+    def _get(self):
+        return self._t
+
+    def _set(self, v):
+        self._t = v
+        self.update()
+
+    thumb = Property(float, _get, _set)
+
+    def paintEvent(self, _):
+        t = theme.t
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setOpacity(1.0 if self.isEnabled() else 0.4)
+        track = QRectF(1, 2, self.width() - 2, self.height() - 4)
+        r = track.height() / 2
+        if self._t > 0.5:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(t.accent))
+        else:
+            p.setPen(QPen(QColor(t.text2), 1.2))
+            p.setBrush(Qt.NoBrush if t.dark else QColor(t.control))
+        p.drawRoundedRect(track, r, r)
+        radius = 5.5 + 1.0 * self._t
+        x0, x1 = track.left() + r, track.right() - r
+        cx = x0 + (x1 - x0) * self._t
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(t.on_accent) if self._t > 0.5 else QColor(t.text2))
+        p.drawEllipse(QRectF(cx - radius, track.center().y() - radius, radius * 2, radius * 2))
+        if self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(t.accent_ring, 2))
+            p.drawRoundedRect(track.adjusted(-2, -2, 2, 2), r + 2, r + 2)
+
+
+class Segmented(QWidget):
+    """A row of mutually exclusive buttons (e.g. System / Light / Dark)."""
+
+    changed = Signal(str)
+
+    def __init__(self, options, parent=None):
+        """options: list of (value, label, icon_name)."""
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        self._buttons = {}
+        for value, label, icon in options:
+            b = IconButton(label, icon, variant="segment", color="text2", size=16)
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, v=value: self.set_value(v, emit=True))
+            lay.addWidget(b, 1)
+            self._buttons[value] = b
+
+    def set_value(self, value, emit=False):
+        for v, b in self._buttons.items():
+            b.setChecked(v == value)
+        if emit:
+            self.changed.emit(value)
+
+    def value(self):
+        return next((v for v, b in self._buttons.items() if b.isChecked()), None)
+
+
+ACCENT_CHOICES = [("system", "System accent"), ("#0067C0", "Blue"), ("#7C4DFF", "Violet"),
+                  ("#0E9F8E", "Teal"), ("#2E9E4F", "Green"), ("#E8590C", "Orange"),
+                  ("#D6336C", "Pink")]
+
+
+class AccentSwatches(QWidget):
+    """A row of colour dots for choosing the accent colour."""
+
+    changed = Signal(str)
+    STEP, RADIUS = 38, 12
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.value = "system"
+        self.setFixedHeight(36)
+        self.setMouseTracking(True)
+        self.setCursor(Qt.PointingHandCursor)
+        theme.changed.connect(self.update)
+
+    def set_value(self, value):
+        self.value = value
+        self.update()
+
+    def _index_at(self, x):
+        i = int((x - 4) // self.STEP)
+        return i if 0 <= i < len(ACCENT_CHOICES) else None
+
+    def mouseMoveEvent(self, e):
+        i = self._index_at(e.position().x())
+        self.setToolTip(ACCENT_CHOICES[i][1] if i is not None else "")
+
+    def mousePressEvent(self, e):
+        i = self._index_at(e.position().x())
+        if i is not None:
+            self.value = ACCENT_CHOICES[i][0]
+            self.update()
+            self.changed.emit(self.value)
+
+    def paintEvent(self, _):
+        t = theme.t
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for i, (val, _name) in enumerate(ACCENT_CHOICES):
+            cx, cy = 4 + self.RADIUS + 3 + i * self.STEP, self.height() / 2
+            color = system_accent() if val == "system" else QColor(val)
+            p.setPen(Qt.NoPen)
+            p.setBrush(color)
+            p.drawEllipse(QRectF(cx - self.RADIUS, cy - self.RADIUS, self.RADIUS * 2, self.RADIUS * 2))
+            if val == "system":
+                p.drawPixmap(int(cx - 8), int(cy - 8), icons.pixmap("monitor", "#FFFFFF", 16, 1.8))
+            if val == self.value:
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(t.text), 2))
+                r = self.RADIUS + 4
+                p.drawEllipse(QRectF(cx - r, cy - r, r * 2, r * 2))
+                if val != "system":
+                    p.drawPixmap(int(cx - 8), int(cy - 8), icons.pixmap("check", "#FFFFFF", 16, 2.4))
+
+
+class Divider(QFrame):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Divider")
+        self.setFixedHeight(1)
+
+
+def label(text="", role="", wrap=False, parent=None) -> QLabel:
+    lb = QLabel(text, parent)
+    if role:
+        lb.setProperty("role", role)
+    lb.setWordWrap(wrap)
+    return lb
+
+
+class Toast(QFrame):
+    """A transient message that fades in over the window, then disappears."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName("Toast")
+        self.hide()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(14, 10, 18, 10)
+        lay.setSpacing(10)
+        self._icon = QLabel()
+        self._text = QLabel()
+        lay.addWidget(self._icon)
+        lay.addWidget(self._text)
+        self._fx = QGraphicsOpacityEffect(self)
+        self.setGraphicsEffect(self._fx)
+        self._fade = QPropertyAnimation(self._fx, b"opacity", self)
+        self._fade.finished.connect(self._on_fade_done)
+        self._hiding = False
+        self._timer = QTimer(self, singleShot=True)
+        self._timer.timeout.connect(self._fade_out)
+
+    def show_message(self, text: str, kind: str = "info", ms: int = 2600):
+        color = {"info": theme.t.accent, "ok": theme.t.success, "error": theme.t.error}[kind]
+        glyph = {"info": "info", "ok": "check", "error": "alert"}[kind]
+        self._icon.setPixmap(icons.pixmap(glyph, color, 18, 2.0))
+        self._text.setText(text)
+        self.adjustSize()
+        p = self.parentWidget()
+        self.move((p.width() - self.width()) // 2, p.height() - self.height() - 118)
+        self.raise_()
+        self.show()
+        self._fade.stop()
+        self._fade.setDuration(160)
+        self._fade.setStartValue(self._fx.opacity())
+        self._fade.setEndValue(1.0)
+        self._hiding = False
+        self._fade.start()
+        self._timer.start(ms)
+
+    def _fade_out(self):
+        self._hiding = True
+        self._fade.stop()
+        self._fade.setDuration(260)
+        self._fade.setStartValue(1.0)
+        self._fade.setEndValue(0.0)
+        self._fade.start()
+
+    def _on_fade_done(self):
+        if self._hiding:
+            self.hide()

@@ -1,0 +1,454 @@
+"""The file queue: model, painted row delegate and the list view."""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import List
+
+from PySide6.QtCore import (
+    QAbstractListModel,
+    QMimeData,
+    QModelIndex,
+    QPoint,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
+
+from .. import core
+from . import icons
+from .theme import theme
+
+PENDING, RUNNING, DONE, ERROR, SKIPPED = "pending", "running", "done", "error", "skipped"
+FINISHED = {DONE, ERROR, SKIPPED}
+ITEM_ROLE = Qt.UserRole
+MIME = "application/x-transcriptor-rows"
+
+
+@dataclass(eq=False)
+class Item:
+    path: Path
+    status: str = PENDING
+    pct: float = 0.0
+    duration: float | None = None      # media length in seconds, once known
+    took: float | None = None          # wall time spent transcribing
+    note: str = ""                        # skip reason / error text
+    resume_at: float | None = None        # seconds: where a stopped run left off
+    resume_pct: float = 0.0
+
+    def reset(self):
+        """Back to waiting. Saved progress (resume_at) is kept: Start continues from it."""
+        self.status, self.took, self.note = PENDING, None, ""
+        self.pct = self.resume_pct if self.resume_at else 0.0
+
+
+def human_size(path: Path) -> str:
+    try:
+        n = float(path.stat().st_size)
+    except OSError:
+        return ""
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return ""
+
+
+class QueueModel(QAbstractListModel):
+    """Owns the ordered list of items. ``edited`` fires when the *set or order*
+    of files changes (not on progress ticks), so the worker queue can re-sync."""
+
+    edited = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.items: List[Item] = []
+
+    # -- Qt model API ----------------------------------------------------- #
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.items)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid():
+            return None
+        item = self.items[index.row()]
+        if role == ITEM_ROLE:
+            return item
+        if role == Qt.DisplayRole:
+            return item.path.name
+        if role == Qt.ToolTipRole:
+            return f"{item.path}\n{human_size(item.path)}"
+        return None
+
+    def flags(self, index):
+        base = Qt.ItemIsEnabled | Qt.ItemIsSelectable
+        if index.isValid() and self.items[index.row()].status == PENDING:
+            base |= Qt.ItemIsDragEnabled
+        return base
+
+    def mimeTypes(self):
+        return [MIME]
+
+    def mimeData(self, indexes):
+        data = QMimeData()
+        data.setData(MIME, b"rows")
+        return data
+
+    def supportedDragActions(self):
+        return Qt.CopyAction
+
+    # -- queries ----------------------------------------------------------- #
+    def find(self, path: Path) -> Item | None:
+        return next((it for it in self.items if it.path == path), None)
+
+    def index_of(self, item: Item) -> QModelIndex:
+        return self.index(self.items.index(item)) if item in self.items else QModelIndex()
+
+    def pending_paths(self) -> List[Path]:
+        return [it.path for it in self.items if it.status == PENDING]
+
+    def counts(self):
+        done = sum(1 for it in self.items if it.status == DONE)
+        finished = sum(1 for it in self.items if it.status in FINISHED)
+        return len(self.items), done, finished
+
+    def first_pending_row(self, items=None) -> int:
+        items = self.items if items is None else items
+        return next((i for i, it in enumerate(items) if it.status == PENDING), len(items))
+
+    # -- mutations --------------------------------------------------------- #
+    def add_paths(self, paths) -> int:
+        known = {it.path for it in self.items}
+        fresh = []
+        for p in map(Path, paths):
+            if p not in known:
+                known.add(p)
+                fresh.append(Item(p))
+        if fresh:
+            self.beginInsertRows(QModelIndex(), len(self.items), len(self.items) + len(fresh) - 1)
+            self.items.extend(fresh)
+            self.endInsertRows()
+            self.edited.emit()
+        return len(fresh)
+
+    def remove(self, victims) -> None:
+        victims = set(victims)
+        if not victims:
+            return
+        self.beginResetModel()
+        self.items = [it for it in self.items if it not in victims]
+        self.endResetModel()
+        self.edited.emit()
+
+    def move(self, chosen, before_row: int) -> None:
+        """Put the waiting items in *chosen* before row *before_row* (never above
+        a running or finished item)."""
+        chosen = [it for it in self.items if it in set(chosen) and it.status == PENDING]
+        if not chosen:
+            return
+        picked = set(chosen)
+        before = sum(1 for i, it in enumerate(self.items) if i < before_row and it not in picked)
+        rest = [it for it in self.items if it not in picked]
+        at = max(before, self.first_pending_row(rest))
+        new = rest[:at] + chosen + rest[at:]
+        if new != self.items:
+            self.beginResetModel()
+            self.items = new
+            self.endResetModel()
+            self.edited.emit()
+
+    def shift(self, chosen, step: int) -> None:
+        """Move waiting items one place up (-1) or down (+1)."""
+        picked = {it for it in chosen if it.status == PENDING}
+        items = self.items[:]
+        rng = range(1, len(items)) if step < 0 else range(len(items) - 2, -1, -1)
+        for i in rng:
+            j = i + step
+            if items[i] in picked and items[j] not in picked and items[j].status == PENDING:
+                items[i], items[j] = items[j], items[i]
+        if items != self.items:
+            self.beginResetModel()
+            self.items = items
+            self.endResetModel()
+            self.edited.emit()
+
+    def reset_all(self) -> None:
+        for it in self.items:
+            it.reset()
+        self.refresh_all()
+
+    def touch(self, item: Item) -> None:
+        idx = self.index_of(item)
+        if idx.isValid():
+            self.dataChanged.emit(idx, idx)
+
+    def refresh_all(self) -> None:
+        if self.items:
+            self.dataChanged.emit(self.index(0), self.index(len(self.items) - 1))
+
+
+class QueueDelegate(QStyledItemDelegate):
+    ROW_H = 60
+
+    def sizeHint(self, option, index):
+        return QSize(option.rect.width(), self.ROW_H)
+
+    @staticmethod
+    def _font(base: QFont, px: int, weight=QFont.Normal) -> QFont:
+        f = QFont(base)
+        f.setPixelSize(px)
+        f.setWeight(weight)
+        return f
+
+    def _status_text(self, it: Item):
+        t = theme.t
+        if it.status == PENDING and it.resume_at:
+            pct = f" ({it.resume_pct:.0f}%)" if it.resume_pct else ""
+            return f"Paused at {core.format_clock(it.resume_at)}{pct}  ·  will resume there", t.warning
+        if it.status == PENDING:
+            return "Waiting", t.text3
+        if it.status == DONE:
+            took = f"  ·  {core.format_duration(it.took)}" if it.took else ""
+            return f"Done{took}", t.success
+        if it.status == SKIPPED:
+            return (it.note or "Skipped").capitalize(), t.text3
+        if it.status == ERROR:
+            return f"Failed  ·  {it.note}" if it.note else "Failed", t.error
+        return "", t.text2
+
+    def paint(self, p: QPainter, option, index):
+        it: Item = index.data(ITEM_ROLE)
+        t = theme.t
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(option.rect).adjusted(8, 2, -8, -2)
+        selected = bool(option.state & QStyle.State_Selected)
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        if selected or hovered:
+            p.setPen(Qt.NoPen)
+            p.setBrush(t.accent_soft if selected else t.row_hover)
+            p.drawRoundedRect(r, 8, 8)
+        if selected:                                # Fluent selection pill
+            p.setBrush(QColor(t.accent))
+            p.drawRoundedRect(QRectF(r.left() + 1, r.center().y() - 9, 3, 18), 1.5, 1.5)
+
+        # status glyph
+        c = QPointF(r.left() + 26, r.center().y())
+        self._glyph(p, it, c, option.widget)
+
+        left = r.left() + 48
+        right = r.right() - 14
+        base = option.font
+        # right-hand meta (length, else size)
+        meta = core.format_duration(it.duration) if it.duration else human_size(it.path)
+        meta_font = self._font(base, 12)
+        meta_w = QFontMetrics(meta_font).horizontalAdvance(meta) + 4
+        p.setFont(meta_font)
+        p.setPen(QColor(t.text3))
+        p.drawText(QRectF(right - meta_w, r.top() + 9, meta_w, 20),
+                   Qt.AlignRight | Qt.AlignVCenter, meta)
+        # name
+        weight = QFont.DemiBold if it.status == RUNNING else QFont.Normal
+        name_font = self._font(base, 14, weight)
+        p.setFont(name_font)
+        p.setPen(QColor(t.text if it.status != SKIPPED else t.text2))
+        name = QFontMetrics(name_font).elidedText(it.path.name, Qt.ElideMiddle,
+                                                  int(right - meta_w - left - 10))
+        p.drawText(QRectF(left, r.top() + 9, right - meta_w - left - 6, 20),
+                   Qt.AlignLeft | Qt.AlignVCenter, name)
+
+        # second line
+        y2 = r.top() + 33
+        if it.status == RUNNING:
+            pct_font = self._font(base, 12)
+            p.setFont(pct_font)
+            p.setPen(QColor(t.text2))
+            pct_txt = f"{it.pct:.0f}%" if it.pct > 0 else "Starting…"
+            pw = QFontMetrics(pct_font).horizontalAdvance(pct_txt) + 4
+            p.drawText(QRectF(right - pw, y2 - 4, pw, 16), Qt.AlignRight | Qt.AlignVCenter, pct_txt)
+            bar = QRectF(left, y2 + 3, right - pw - left - 10, 4)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(t.track))
+            p.drawRoundedRect(bar, 2, 2)
+            if it.pct > 0:
+                p.setBrush(QColor(t.accent))
+                p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4, bar.width() * it.pct / 100), 4), 2, 2)
+        else:
+            text, color = self._status_text(it)
+            f = self._font(base, 12)
+            p.setFont(f)
+            p.setPen(QColor(color))
+            p.drawText(QRectF(left, y2 - 4, right - left, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                       QFontMetrics(f).elidedText(text, Qt.ElideRight, int(right - left)))
+        p.restore()
+
+    def _glyph(self, p: QPainter, it: Item, c: QPointF, view):
+        t, rad = theme.t, 10.0
+        circle = QRectF(c.x() - rad, c.y() - rad, rad * 2, rad * 2)
+        p.setBrush(Qt.NoBrush)
+        if it.status == PENDING and it.resume_at:        # paused: amber disc with a pause mark
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(t.warning))
+            p.drawEllipse(circle)
+            px = icons.pixmap("pause", "#1A1A1A" if t.dark else "#FFFFFF", 12, 1.8)
+            p.drawPixmap(int(c.x() - 6), int(c.y() - 6), px)
+        elif it.status == PENDING:
+            p.setPen(QPen(QColor(t.text3), 1.6))
+            p.drawEllipse(circle.adjusted(1, 1, -1, -1))
+        elif it.status == RUNNING:                     # spinning arc
+            p.setPen(QPen(QColor(t.track), 2.4))
+            p.drawEllipse(circle.adjusted(1.5, 1.5, -1.5, -1.5))
+            pen = QPen(QColor(t.accent), 2.4)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            angle = getattr(view, "spin_angle", 0)
+            p.drawArc(circle.adjusted(1.5, 1.5, -1.5, -1.5), int(-angle * 16), 100 * 16)
+        else:
+            fill, glyph = {DONE: (t.success, "check"), ERROR: (t.error, "alert"),
+                           SKIPPED: (t.text3, "minus")}[it.status]
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(fill))
+            p.drawEllipse(circle)
+            px = icons.pixmap(glyph, "#FFFFFF" if not t.dark or it.status != DONE else "#10210E",
+                              14, 2.6)
+            p.drawPixmap(int(c.x() - 7), int(c.y() - 7), px)
+
+
+class QueueView(QListView):
+    contextRequested = Signal(QPoint)
+    deleteRequested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setItemDelegate(QueueDelegate(self))
+        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setUniformItemSizes(True)
+        self.setMouseTracking(True)
+        self.setFrameShape(QListView.NoFrame)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(False)
+        self.setDragDropMode(QAbstractItemView.DragDrop)
+        self.setDefaultDropAction(Qt.CopyAction)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.spin_angle = 0
+        self._drop_row: int | None = None
+        self._spin = QTimer(self, interval=33)
+        self._spin.timeout.connect(self._tick)
+        theme.changed.connect(self.viewport().update)
+
+    # -- spinner ------------------------------------------------------------ #
+    def set_spinning(self, on: bool):
+        self._spin.start() if on else self._spin.stop()
+
+    def _tick(self):
+        self.spin_angle = (self.spin_angle + 14) % 360
+        model = self.model()
+        for i, it in enumerate(model.items):
+            if it.status == RUNNING:
+                self.viewport().update(self.visualRect(model.index(i)))
+
+    # -- selection helpers --------------------------------------------------- #
+    def selected_items(self) -> List[Item]:
+        rows = sorted(i.row() for i in self.selectionModel().selectedRows())
+        return [self.model().items[r] for r in rows]
+
+    def scroll_to_item(self, item: Item):
+        idx = self.model().index_of(item)
+        if idx.isValid():
+            self.scrollTo(idx, QAbstractItemView.EnsureVisible)
+
+    # -- events --------------------------------------------------------------- #
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Delete:
+            self.deleteRequested.emit()
+        else:
+            super().keyPressEvent(e)
+
+    def contextMenuEvent(self, e):
+        idx = self.indexAt(e.pos())
+        if idx.isValid() and not self.selectionModel().isSelected(idx):
+            self.setCurrentIndex(idx)
+        self.contextRequested.emit(e.globalPos())
+
+    def _row_at(self, pos) -> int:
+        model = self.model()
+        idx = self.indexAt(pos)
+        if not idx.isValid():
+            return model.rowCount()
+        rect = self.visualRect(idx)
+        return idx.row() + (1 if pos.y() > rect.center().y() else 0)
+
+    def dragEnterEvent(self, e):
+        if e.source() is self:
+            e.accept()
+        else:
+            e.ignore()                    # files from Explorer: let the window handle them
+
+    def dragMoveEvent(self, e):
+        if e.source() is not self:
+            e.ignore()
+            return
+        model = self.model()
+        row = max(self._row_at(e.position().toPoint()), model.first_pending_row())
+        if row != self._drop_row:
+            self._drop_row = row
+            self.viewport().update()
+        e.accept()
+
+    def dragLeaveEvent(self, e):
+        self._drop_row = None
+        self.viewport().update()
+        super().dragLeaveEvent(e)
+
+    def dropEvent(self, e):
+        if e.source() is self:
+            self.finish_drop()
+            e.setDropAction(Qt.CopyAction)       # we moved items ourselves
+            e.accept()
+        self._drop_row = None
+        self.viewport().update()
+
+    def finish_drop(self):
+        """Move the selected waiting items to where the drop indicator is."""
+        if self._drop_row is not None:
+            self.model().move(self.selected_items(), self._drop_row)
+            self._drop_row = None
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        model, t = self.model(), theme.t
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.viewport().width(), self.viewport().height()
+        if model.rowCount() == 0:
+            p.drawPixmap(int(w / 2 - 22), int(h / 2 - 74), icons.pixmap("upload", t.text3, 44, 1.5))
+            f = self.font()
+            f.setPixelSize(16)
+            f.setWeight(QFont.DemiBold)
+            p.setFont(f)
+            p.setPen(QColor(t.text2))
+            p.drawText(QRectF(0, h / 2 - 16, w, 26), Qt.AlignCenter, "Drop audio or video files here")
+            f.setPixelSize(13)
+            f.setWeight(QFont.Normal)
+            p.setFont(f)
+            p.setPen(QColor(t.text3))
+            p.drawText(QRectF(0, h / 2 + 12, w, 22), Qt.AlignCenter, "or click  Add files  ·  Ctrl+O")
+        if self._drop_row is not None:
+            if self._drop_row < model.rowCount():
+                y = self.visualRect(model.index(self._drop_row)).top()
+            elif model.rowCount():
+                y = self.visualRect(model.index(model.rowCount() - 1)).bottom()
+            else:
+                y = 0
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(t.accent))
+            p.drawRoundedRect(QRectF(16, y - 1, w - 32, 3), 1.5, 1.5)
+            p.drawEllipse(QPointF(16, y + 0.5), 4, 4)
+        p.end()
