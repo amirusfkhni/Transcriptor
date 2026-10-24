@@ -1,7 +1,7 @@
 """Command line interface.
 
     transcriptor-cli recording.mp3 interview.mp4 --model small --lang en
-    transcriptor-cli ./podcasts -r --format srt vtt txt
+    transcriptor-cli ./podcasts -r --format srt,vtt,txt
     transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
     transcriptor-cli --models             # which models are downloaded
     transcriptor-cli --download turbo     # fetch a model ahead of time
@@ -114,6 +114,15 @@ class Console:
                       f"in {core.format_duration(d['elapsed'])}.")
 
 
+def _formats(text):
+    """'-f srt,vtt' (or a repeated -f) -> ['srt', 'vtt']"""
+    chosen = [f.strip().lower() for f in text.split(",") if f.strip()]
+    bad = [f for f in chosen if f not in core.FORMAT_KEYS]
+    if bad:
+        raise argparse.ArgumentTypeError(f"unknown format {bad[0]!r} (choose from {', '.join(core.FORMAT_KEYS)})")
+    return chosen
+
+
 def build_parser():
     p = argparse.ArgumentParser(
         prog="transcriptor-cli",
@@ -121,8 +130,8 @@ def build_parser():
     p.add_argument("paths", nargs="*", help="Files or folders (default: current folder).")
     p.add_argument("-r", "--recursive", action="store_true", help="Scan folders recursively.")
     p.add_argument("-m", "--model", choices=core.MODEL_NAMES, help="Model (default: medium).")
-    p.add_argument("-f", "--format", nargs="+", choices=core.FORMAT_KEYS, metavar="FORMAT",
-                   help="One or more of: txt (default), time (timestamps), srt, vtt, json.")
+    p.add_argument("-f", "--format", type=_formats, action="extend", metavar="FORMATS",
+                   help="txt (default), time (timestamps), srt, vtt or json. Several at once: -f txt,srt")
     p.add_argument("-l", "--lang", help="Language code such as en or fa. Omit to auto-detect.")
     p.add_argument("-o", "--out", type=Path, help="Output folder (default: next to each file).")
     p.add_argument("--translate", action="store_true", help="Translate the speech into English.")
@@ -181,7 +190,7 @@ def main(argv=None):
 
     interactive = (not args.paths and not (args.model or args.format or args.lang)
                    and sys.stdin.isatty())
-    model, formats, lang = args.model or "medium", args.format or ["txt"], args.lang
+    model, formats, lang = args.model or "medium", list(dict.fromkeys(args.format or ["txt"])), args.lang
     if interactive:
         print(f"Found {len(files)} media file(s) in the current folder.")
         model = _choose("Model:", core.MODELS, "medium")

@@ -177,3 +177,19 @@ def test_portable_and_data_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "executable", str(tmp_path / "Transcriptor.exe"))
     (tmp_path / "portable.txt").write_text("")
     assert core.app_data_dir() == tmp_path / "data"
+
+
+def test_cli_takes_several_formats(media_dir, monkeypatch, fake_engine):
+    from transcriptor import cli
+    monkeypatch.setattr(core, "Engine", fake_engine)
+    assert cli.main(["-f", "srt,vtt", "-f", "json", str(media_dir / "a.mp3"), "-q"]) == 0
+    assert all(core.output_path(media_dir / "a.mp3", None, f).exists() for f in ("srt", "vtt", "json"))
+    with pytest.raises(SystemExit):
+        cli.main(["-f", "docx", str(media_dir)])
+
+
+def test_cli_lists_models(tmp_path, capsys):
+    from transcriptor import cli
+    assert cli.main(["--models", "--models-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert str(tmp_path) in out and "turbo" in out and "1,620 MB" in out

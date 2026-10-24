@@ -124,7 +124,7 @@ through a file it carries on from the same point on the processor.
 
 ```bash
 transcriptor-cli recording.mp3                            # one file
-transcriptor-cli ./interviews -r --format srt vtt         # a folder, recursively, as two kinds of subtitles
+transcriptor-cli ./interviews -r --format srt,vtt        # a folder, recursively, as two kinds of subtitles
 transcriptor-cli talk.mp4 --model turbo --lang en -o ./out
 transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
 transcriptor-cli --models                                 # which models are downloaded, and where
