@@ -179,3 +179,12 @@ def test_language_list_matches_whisper():
     codes = [c for _, c in LANGUAGES if c]
     assert set(codes) == set(_LANGUAGE_CODES) and len(codes) == len(set(codes))
     assert LANGUAGES[0] == ("Auto-detect", None) and LANGUAGES[TOP_LANGUAGES - 1][1] == "tr"
+
+
+def test_stopping_a_download_says_so(window):
+    window.runner._thread = type("T", (), {"is_alive": lambda s: True})()
+    window.on_event("loading", {"model": "small"})
+    window.on_event("download", {"model": "small", "done": 1 << 20, "total": 200 << 20})
+    window.on_event("done", {"succeeded": 0, "total": 1, "elapsed": 1.0, "stopped": True})
+    assert "Download paused" in window.status_label.text()
+    window.runner._thread = None

@@ -989,6 +989,9 @@ class MainWindow(QMainWindow):
                 if p is not None and p.resume_at is not None:
                     self.status_label.setText(f"Paused at {core.format_clock(p.resume_at)} in "
                                               f"{p.path.name}. Press Resume to continue from there.")
+                elif self.downloading:
+                    self.status_label.setText("Download paused. Press Start to continue it from where it stopped.")
+                    self.bar.setValue(0)
                 else:
                     self.status_label.setText("Stopped. Finished text was saved; press Start to continue.")
             else:
