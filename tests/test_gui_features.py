@@ -208,7 +208,16 @@ def test_bold_selected_labels_fit_their_buttons(window):
     window.open_settings()
     QApplication.processEvents()
     viewport = panel.content.parentWidget()
-    assert panel.content.width() <= viewport.width(), "the settings are wider than the panel"
+    if panel.content.width() > viewport.width():
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QWidget
+        wide = sorted({(w.metaObject().className(), getattr(w, "text", lambda: "")(),
+                        w.mapTo(panel.content, QPoint(w.width(), 0)).x(), w.minimumSizeHint().width())
+                       for w in panel.content.findChildren(QWidget)
+                       if w.isVisible() and w.mapTo(panel.content, QPoint(w.width(), 0)).x() > viewport.width()},
+                      key=lambda t: -t[2])
+        raise AssertionError(f"settings {panel.content.width()} px wide in a {viewport.width()} px panel; "
+                             f"font {panel.font().family()}; sticking out: {wide[:12]}")
     buttons = [b for b in panel.findChildren(IconButton) if b.property("variant") in BOLD_WHEN_CHECKED]
     assert len(buttons) >= 5 + 3 + 3 + 2 + 4                  # formats, theme, quality, result, text size
     for b in buttons:
