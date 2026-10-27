@@ -107,6 +107,11 @@ class ComboBox(QComboBox):
         super().__init__(parent)
         self.setItemDelegate(QStyledItemDelegate(self))
         self.setMaxVisibleItems(9)
+        # Size from the layout, not from the longest entry ("Norwegian Nynorsk" ...): the
+        # drop-down list itself still opens wide enough to show every entry in full.
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(10)
+        self.view().setTextElideMode(Qt.ElideNone)
         self.setCursor(Qt.PointingHandCursor)
         popup = self.view().window()
         popup.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)

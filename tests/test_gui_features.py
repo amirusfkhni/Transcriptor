@@ -223,7 +223,7 @@ def _check_settings_fit(window):
                         w.mapTo(panel.content, QPoint(w.width(), 0)).x(), w.minimumSizeHint().width())
                        for w in panel.content.findChildren(QWidget)
                        if w.isVisible() and w.mapTo(panel.content, QPoint(w.width(), 0)).x() > viewport.width()},
-                      key=lambda t: -t[2])
+                      key=lambda t: -t[3])
         raise AssertionError(f"settings {panel.content.width()} px wide in a {viewport.width()} px panel; "
                              f"font {panel.font().family()}; sticking out: {wide[:12]}")
     buttons = [b for b in panel.findChildren(IconButton) if b.property("variant") in BOLD_WHEN_CHECKED]
