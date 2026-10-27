@@ -70,6 +70,8 @@ class Console:
     def __call__(self, kind, **d):
         if kind == "loading":
             self._say(f"Loading the {core.model_label(d['model'])} model...")
+        elif kind == "checking":
+            self._say(f"Checking the {core.model_label(d['model'])} model...")
         elif kind == "download":
             mb, total = d["done"] / 1048576, d["total"] / 1048576
             if sys.stdout.isatty():

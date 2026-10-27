@@ -83,6 +83,8 @@ class FakeHub(BaseHTTPRequestHandler):
     requests: list = []
     delay = 0.0
     drops = 0                 # cut the connection this many times part-way through model.bin
+    corrupt = 0               # send model.bin with wrong bytes (right length) this many times
+    bad_resume = 0            # answer a ranged request from the wrong position this many times
 
     def log_message(self, *a):
         pass
@@ -90,8 +92,14 @@ class FakeHub(BaseHTTPRequestHandler):
     def do_GET(self):
         FakeHub.requests.append((self.path, self.headers.get("Range")))
         if self.path.endswith("/tree/main"):
-            body = json.dumps([{"type": "file", "path": n, "size": len(b)} for n, b in self.files.items()]
-                              + [{"type": "directory", "path": "sub"}]).encode()
+            import hashlib
+            entries = []
+            for n, b in self.files.items():
+                entry = {"type": "file", "path": n, "size": len(b)}
+                if n == "model.bin":                     # LFS files carry their SHA-256, like the hub
+                    entry["lfs"] = {"oid": hashlib.sha256(b).hexdigest(), "size": len(b)}
+                entries.append(entry)
+            body = json.dumps(entries + [{"type": "directory", "path": "sub"}]).encode()
             self.send_response(200)
             self.end_headers()
             self.wfile.write(body)
@@ -99,6 +107,17 @@ class FakeHub(BaseHTTPRequestHandler):
         name = self.path.rsplit("/", 1)[-1]
         data = self.files[name]
         start = int(self.headers["Range"].split("=")[1].rstrip("-")) if self.headers.get("Range") else 0
+        if name == "model.bin" and FakeHub.corrupt > 0 and not start:
+            FakeHub.corrupt -= 1
+            data = bytes(len(data))                      # right length, wrong bytes
+        if start and FakeHub.bad_resume > 0:             # claims a resume but starts elsewhere
+            FakeHub.bad_resume -= 1
+            self.send_response(206)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Range", f"bytes 0-{len(data) - 1}/{len(data)}")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         self.send_response(206 if start else 200)
         self.send_header("Content-Length", str(len(data) - start))
         if start:
@@ -123,6 +142,7 @@ def hub(monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("HF_ENDPOINT", f"http://127.0.0.1:{server.server_port}")
     FakeHub.requests, FakeHub.delay, FakeHub.drops = [], 0.0, 0
+    FakeHub.corrupt = FakeHub.bad_resume = 0
     yield FakeHub
     server.shutdown()
 
@@ -391,3 +411,63 @@ def test_a_damaged_copy_falls_back_to_a_good_shared_one(tmp_path, monkeypatch):
     monkeypatch.setattr(eng, "_create", create)
     eng.load("turbo", models_dir=tmp_path / "models")
     assert used == [mine, good]
+
+
+def test_a_damaged_download_is_caught_by_its_checksum(tmp_path, hub):
+    """Right length, wrong bytes: only the SHA-256 notices. Reported as
+    "Variable 'decoder/embeddings/weight' has an invalid payload size"."""
+    hub.corrupt = 1
+    checks = []
+    core.download_model("turbo", tmp_path, on_check=lambda: checks.append(1))
+    assert (tmp_path / "turbo" / "model.bin").read_bytes() == hub.files["model.bin"]
+    assert len(checks) == 2                              # the bad copy and the good one were checked
+    import json as _json
+    manifest = _json.loads((tmp_path / "turbo" / core.MANIFEST).read_text())
+    assert len(manifest["sha256"]["model.bin"]) == 64
+
+
+def test_a_resume_at_the_wrong_position_starts_the_file_again(tmp_path, hub):
+    hub.drops, hub.bad_resume = 1, 1
+    core.download_model("turbo", tmp_path)
+    assert (tmp_path / "turbo" / "model.bin").read_bytes() == hub.files["model.bin"]
+
+
+def test_engine_repairs_a_corrupt_model_of_the_right_size(tmp_path, hub, monkeypatch):
+    folder = tmp_path / "turbo"
+    _damaged_copy(folder, hub)
+    (folder / "model.bin").write_bytes(b"\1" * len(hub.files["model.bin"]))     # same size, garbage
+    loads = []
+
+    def create(path, device, compute, threads=0):
+        data = (Path(path) / "model.bin").read_bytes()
+        loads.append(data == hub.files["model.bin"])
+        if data != hub.files["model.bin"]:
+            raise RuntimeError("Variable 'decoder/embeddings/weight' has an invalid payload size")
+        return object()
+
+    eng = core.Engine()
+    monkeypatch.setattr(eng, "_gpu_present", lambda: False)
+    monkeypatch.setattr(eng, "_create", create)
+    eng.load("turbo", models_dir=tmp_path)
+    assert loads == [False, True] and core.is_downloaded("turbo", tmp_path)
+
+
+def test_a_good_copy_that_fails_for_another_reason_is_not_downloaded_again(tmp_path, hub, monkeypatch):
+    core.download_model("base", tmp_path)
+    hub.requests.clear()
+    eng = core.Engine()
+    monkeypatch.setattr(eng, "_gpu_present", lambda: False)
+
+    def create(path, device, compute, threads=0):
+        raise RuntimeError("failed to load model.bin: not enough memory")
+
+    monkeypatch.setattr(eng, "_create", create)
+    with pytest.raises(RuntimeError, match="not enough memory"):
+        eng.load("base", models_dir=tmp_path)
+    assert not [p for p, _ in hub.requests if p.endswith("model.bin")]     # checksum matched: kept
+
+
+def test_gpu_library_errors_are_not_mistaken_for_a_damaged_model():
+    exc = RuntimeError("Failed to load library cublas64_12.dll")
+    assert core.looks_like_gpu_error(exc)
+    assert core.looks_like_damaged_model(RuntimeError("Variable 'x' has an invalid payload size"))

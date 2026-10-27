@@ -1049,6 +1049,9 @@ class MainWindow(QMainWindow):
             self.downloading = False
             self.transcript.add_meta(f"Loading the {core.model_label(d['model'])} model…")
             self._update_overall()
+        elif kind == "checking":
+            self.status_label.setText(f"Checking the {core.model_label(d['model'])} model…")
+            self.stats_label.setText("")
         elif kind == "download_retry":
             self.status_label.setText(f"Connection lost. Trying again in {d['delay']} s…  "
                                       "(the download continues where it stopped)")

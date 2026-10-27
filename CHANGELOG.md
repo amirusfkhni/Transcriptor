@@ -3,7 +3,20 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [1.1.0] - 2026-10-24
+## [1.1.1] - 2026-10-27
+
+### Fixed
+- **"Could not load the Turbo model: Variable 'decoder/embeddings/weight' has an invalid payload size".** A model file
+  could be the right size yet contain the wrong bytes, for example when a download resumed at the wrong position,
+  and only its size was checked. Now:
+  - `model.bin` is verified against the SHA-256 checksum published by Hugging Face, and fetched again if it does
+    not match;
+  - a resumed download must continue at exactly the right byte, otherwise that file starts over;
+  - a model that fails to load is checked and repaired automatically, whatever the error says, as long as the
+    graphics card is not the cause. A copy that is fine is never downloaded again.
+- The app shows "Checking the model…" while it verifies a download.
+
+## [1.1.0] - 2026-10-27
 
 ### Fixed
 - **The Windows app could fail as soon as it started transcribing.** A windowed `.exe` has no console, so any
@@ -86,5 +99,6 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.1.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.1.1
 [1.1.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/amirusfkhni/Transcriptor/commits/v1.0.0

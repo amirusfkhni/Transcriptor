@@ -642,8 +642,9 @@ def _open(url: str, headers: dict | None = None, timeout: float = 30):
                    context=_ssl_context() if url.startswith("https") else None)
 
 
-def _model_files(repo: str) -> List[Tuple[str, int | None]]:
-    """(file name, size in bytes) of the files a model needs, from the hub's file listing."""
+def _model_files(repo: str) -> List[Tuple[str, int | None, str | None]]:
+    """(file name, size in bytes, SHA-256 or None) of the files a model needs, from the hub's
+    file listing. Large files (model.bin) are stored with Git LFS, whose id is their SHA-256."""
     from fnmatch import fnmatch
     with _open(f"{_hub()}/api/models/{repo}/tree/main") as r:
         listing = json.loads(r.read().decode("utf-8"))
@@ -651,10 +652,26 @@ def _model_files(repo: str) -> List[Tuple[str, int | None]]:
     for entry in listing:
         name = entry.get("path", "")
         if entry.get("type") == "file" and any(fnmatch(name, p) for p in _MODEL_PATTERNS):
-            files.append((name, (entry.get("lfs") or {}).get("size") or entry.get("size")))
-    if not any(n == "model.bin" for n, _ in files):
+            lfs = entry.get("lfs") or {}
+            sha = lfs.get("oid") or lfs.get("sha256")
+            sha = sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) else None
+            files.append((name, lfs.get("size") or entry.get("size"), sha))
+    if not any(n == "model.bin" for n, _, _ in files):
         raise RuntimeError(f"{repo} does not look like a Whisper model")
     return files
+
+
+def sha256_of(path: Path, cancel: threading.Event | None = None) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise DownloadCancelled
+            block = f.read(8 << 20)
+            if not block:
+                return h.hexdigest()
+            h.update(block)
 
 
 class IncompleteDownload(ConnectionError):
@@ -662,13 +679,15 @@ class IncompleteDownload(ConnectionError):
 
 
 def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: threading.Event | None,
-           expected: int | None = None) -> None:
+           expected: int | None = None, sha256: str | None = None, on_check=None) -> None:
     """Download *url* to *dest* through a resumable '.part' file.
 
     The file only gets its real name once its size matches what the server announced (and
     *expected*, the size in the hub's listing). A dropped connection can look like a normal
     end of data -- urllib's read1() just returns b"" -- so the size check is what keeps a
-    half-downloaded file from ever being taken for a complete one."""
+    half-downloaded file from ever being taken for a complete one. A resumed download must
+    continue at exactly the right byte, and with *sha256* the finished file must match it:
+    a file of the right length with the wrong bytes is thrown away and fetched again."""
     from urllib.error import HTTPError
     part = dest.with_name(dest.name + ".part")
     have = part.stat().st_size if part.exists() else 0
@@ -686,7 +705,13 @@ def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: thread
     with resp:
         total = expected
         if resp.status == 206:                    # "Content-Range: bytes 1000-1999/2000"
-            m = re.search(r"/(\d+)\s*$", resp.headers.get("Content-Range", ""))
+            rng = resp.headers.get("Content-Range", "")
+            start = re.match(r"\s*bytes\s+(\d+)-", rng)
+            if start and int(start.group(1)) != have:     # resumed in the wrong place
+                part.unlink(missing_ok=True)
+                on_bytes(-have)
+                raise IncompleteDownload(f"{dest.name}: the server resumed at the wrong position")
+            m = re.search(r"/(\d+)\s*$", rng)
             total = int(m.group(1)) if m else total
         else:
             if have:                              # the server ignored the range: start over
@@ -710,6 +735,13 @@ def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: thread
         part.unlink()
         on_bytes(-size)
         raise IncompleteDownload(f"{dest.name}: unexpected size {size:,} (should be {expected:,})")
+    if sha256:
+        if on_check:
+            on_check()
+        if sha256_of(part, cancel) != sha256:
+            part.unlink()
+            on_bytes(-size)
+            raise IncompleteDownload(f"{dest.name} arrived damaged; downloading it again")
     os.replace(part, dest)
 
 
@@ -763,14 +795,15 @@ def _friendly_download_error(name: str, exc: BaseException) -> str:
 def download_model(name: str, models_dir: Path | None = None,
                    progress: Callable[[int, int], None] | None = None,
                    cancel: threading.Event | None = None, repair: bool = False,
-                   on_retry=None) -> Path:
+                   on_retry=None, on_check=None) -> Path:
     """Make sure model *name* is on disk and return its folder.
 
     The few files a model consists of are fetched straight from the Hugging Face hub into
     '.part' files: progress is exact, Stop takes effect within a second, and an interrupted
     download continues where it left off. Network errors are retried with growing pauses.
-    Every file is checked against the hub's listing; only then is the completion record
-    written. *repair*: the copy on disk failed to load, so re-check and replace what is wrong.
+    Every file is checked against the hub's listing (size, and SHA-256 for model.bin); only
+    then is the completion record written. *repair*: the copy on disk failed to load, so
+    re-check it and replace what is wrong. *on_check* is called before a checksum is computed.
     If the same model is already downloading (say, from the model manager), this waits for
     that download instead of starting another."""
     target = model_dir(name, models_dir)
@@ -797,7 +830,7 @@ def download_model(name: str, models_dir: Path | None = None,
                 if _has_files(target) and not repair:    # offline, but an older complete-looking copy
                     return target
                 raise
-            for fname, size in files:                    # check what is already there
+            for fname, size, sha in files:               # check what is already there
                 path, part = target / fname, target / (fname + ".part")
                 if path.exists() and size and path.stat().st_size != size:
                     if path.stat().st_size < size and not part.exists():
@@ -805,10 +838,17 @@ def download_model(name: str, models_dir: Path | None = None,
                     else:
                         path.unlink()
                 elif path.exists() and repair and fname == "model.bin":
-                    path.unlink()                        # right size but unreadable: fetch it again
-            total = sum(size or 0 for _, size in files) or size_mb << 20
-            done = [sum((target / n).stat().st_size for n, _ in files if (target / n).exists())
-                    + sum((target / (n + ".part")).stat().st_size for n, _ in files
+                    # Right size but it would not load: keep it only if its checksum is right.
+                    if sha:
+                        if on_check:
+                            on_check()
+                        if sha256_of(path, cancel) != sha:
+                            path.unlink()
+                    else:
+                        path.unlink()
+            total = sum(size or 0 for _, size, _ in files) or size_mb << 20
+            done = [sum((target / n).stat().st_size for n, _, _ in files if (target / n).exists())
+                    + sum((target / (n + ".part")).stat().st_size for n, _, _ in files
                           if (target / (n + ".part")).exists())]
 
             def on_bytes(n):
@@ -817,13 +857,15 @@ def download_model(name: str, models_dir: Path | None = None,
                     progress(min(done[0], total), total)
 
             on_bytes(0)
-            for fname, size in sorted(files, key=lambda f: f[0] == "model.bin"):
+            for fname, size, sha in sorted(files, key=lambda f: f[0] == "model.bin"):
                 if not (target / fname).exists():
                     url = f"{_hub()}/{repo}/resolve/main/{fname}"
-                    _with_retries(lambda u=url, f=fname, sz=size: _fetch(u, target / f, on_bytes, cancel, sz),
+                    _with_retries(lambda u=url, f=fname, sz=size, h=sha:
+                                  _fetch(u, target / f, on_bytes, cancel, sz, h, on_check),
                                   cancel, on_retry)
             (target / MANIFEST).write_text(json.dumps(
-                {"repo": repo, "files": {f: s for f, s in files}}, indent=1), encoding="utf-8")
+                {"repo": repo, "files": {f: s for f, s, _ in files},
+                 "sha256": {f: h for f, _, h in files if h}}, indent=1), encoding="utf-8")
         except StopTranscription:
             raise
         except Exception as exc:
@@ -911,7 +953,10 @@ def looks_like_damaged_model(exc: BaseException) -> bool:
     "File model.bin is incomplete: failed to read a buffer of size ..."."""
     low = str(exc).lower()
     return any(w in low for w in ("is incomplete", "failed to read", "corrupt", "unable to open file",
-                                  "unexpected end of file", "invalid model"))
+                                  "unexpected end of file", "invalid model", "payload size",
+                                  "invalid payload", "variable '", "unsupported model",
+                                  "failed to load", "unable to load", "model.bin", "vocabulary",
+                                  "tokenizer.json", "config.json", "unexpected eof"))
 
 
 def looks_like_gpu_error(exc: BaseException) -> bool:
@@ -949,17 +994,17 @@ class Engine:
         return self._key[0] if self._model is not None and self._key else None
 
     def load(self, name: str, device: str = 'auto', threads: int = 0, models_dir: Path | None = None,
-             progress=None, cancel=None, on_retry=None) -> None:
+             progress=None, cancel=None, on_retry=None, on_check=None) -> None:
         key = (name, device, threads, str(models_dir or ''))
         if self._key == key and self._model is not None:
             return
         self.unload()
-        path = self._resolve(name, models_dir, progress, cancel, on_retry)
+        path = self._resolve(name, models_dir, progress, cancel, on_retry, on_check)
         threads = threads or auto_threads()
         try:
             self._load_from(path, key, device, threads)
         except Exception as exc:
-            if not looks_like_damaged_model(exc):
+            if not looks_like_damaged_model(exc) or looks_like_gpu_error(exc):
                 raise
             # A cut-off or corrupt copy (say, a download interrupted by an older version).
             # Use a good copy from the shared Hugging Face cache if there is one; otherwise
@@ -972,7 +1017,8 @@ class Engine:
                 except Exception as again:
                     if not looks_like_damaged_model(again):
                         raise
-            path = str(download_model(name, models_dir, progress, cancel, repair=True, on_retry=on_retry))
+            path = str(download_model(name, models_dir, progress, cancel, repair=True, on_retry=on_retry,
+                                      on_check=on_check))
             self._load_from(path, key, device, threads)
 
     def _load_from(self, path, key, device, threads) -> None:
@@ -984,7 +1030,7 @@ class Engine:
                 self._set(model, key, 'cuda/float16')
                 return
             except Exception as exc:
-                if looks_like_damaged_model(exc):
+                if looks_like_damaged_model(exc) and not looks_like_gpu_error(exc):
                     raise                                # not the graphics card's fault
                 self.gpu_note = str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__
         elif device == 'cuda':
@@ -1005,11 +1051,11 @@ class Engine:
             self.load(name, 'cpu', threads, Path(models_dir) if models_dir else None)
 
     @staticmethod
-    def _resolve(name, models_dir, progress, cancel, on_retry=None) -> str:
+    def _resolve(name, models_dir, progress, cancel, on_retry=None, on_check=None) -> str:
         """A copy already on this computer (ours or the shared Hugging Face cache), or a fresh download."""
         found = locate_model(name, models_dir)
         return str(found) if found else str(download_model(name, models_dir, progress, cancel,
-                                                           on_retry=on_retry))
+                                                           on_retry=on_retry, on_check=on_check))
 
     @staticmethod
     def _gpu_present() -> bool:
@@ -1107,7 +1153,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     """Work through *jobs* until it is empty (including files added meanwhile).
 
     Events sent through *emit* (``media`` is always the source Path):
-    loading(model) · download(model,done,total) · download_retry(model,attempt,delay)
+    loading(model) · download(model,done,total) · download_retry(model,attempt,delay) · checking(model)
     fatal(message) · nothing()
     file_start(media,name,index,total) · info(language,probability,duration)
     segment(start,end,text,pct) · file_done(media,path,paths)
@@ -1155,7 +1201,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 engine.load(settings.model, device=settings.device, threads=settings.threads,
                             models_dir=settings.models_dir, progress=on_download, cancel=stop,
                             on_retry=lambda n, delay, exc: emit('download_retry', model=settings.model,
-                                                               attempt=n, delay=delay))
+                                                               attempt=n, delay=delay),
+                            on_check=lambda: emit('checking', model=settings.model))
             except StopTranscription:
                 stopped = True
                 break
