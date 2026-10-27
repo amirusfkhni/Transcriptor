@@ -4,6 +4,7 @@
     transcriptor-cli ./podcasts -r --format srt,vtt,txt
     transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
     transcriptor-cli ./calls --name "{date} {name}"   # name the transcripts
+    transcriptor-cli interview.m4a --speakers --people 2 -f docx
     transcriptor-cli --models             # which models are downloaded
     transcriptor-cli --download turbo     # fetch a model ahead of time
     transcriptor-cli                      # no arguments: interactive menu
@@ -145,6 +146,9 @@ def build_parser():
     p.add_argument("--prompt", default="", help="Names or terms that help recognition.")
     p.add_argument("--quality", choices=list(core.QUALITY), default="balanced",
                    help="Search width: fast, balanced (default) or accurate.")
+    p.add_argument("--speakers", action="store_true", help="Label who is talking: Speaker 1, Speaker 2...")
+    p.add_argument("--people", type=int, default=0, metavar="N",
+                   help="With --speakers: how many people speak (default: work it out).")
     p.add_argument("--keep-all", action="store_true",
                    help="Keep everything Whisper writes, even lines it may have made up over silence.")
     p.add_argument("--device", choices=core.DEVICES, default="auto",
@@ -210,7 +214,8 @@ def main(argv=None):
                              overwrite=args.overwrite, vad=args.skip_silence,
                              task="translate" if args.translate else "transcribe", prompt=args.prompt,
                              quality=args.quality, device=args.device, threads=max(args.threads, 0),
-                             models_dir=args.models_dir, name_pattern=args.name, guard=not args.keep_all)
+                             models_dir=args.models_dir, name_pattern=args.name, guard=not args.keep_all,
+                             speakers=max(args.people, 0) if args.speakers else -1)
     stop = threading.Event()
     try:
         core.run_batch(settings, core.JobQueue(files), Console(args.quiet), stop)

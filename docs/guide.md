@@ -1,0 +1,237 @@
+# Transcriptor user guide
+
+[← Back to the README](../README.md)
+
+- [Adding recordings](#adding-recordings)
+- [Settings](#settings)
+- [Quality and models](#quality-and-models)
+- [Output formats](#output-formats)
+- [Naming and saving transcripts](#naming-and-saving-transcripts)
+- [Reading and correcting a transcript](#reading-and-correcting-a-transcript)
+- [Speaker labels](#speaker-labels)
+- [Video links](#video-links)
+- [Watching a folder](#watching-a-folder)
+- [Stop and resume](#stop-and-resume)
+- [History](#history)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Graphics cards](#graphics-cards)
+- [Installing, updating and uninstalling](#installing-updating-and-uninstalling)
+- [Where things are kept](#where-things-are-kept)
+- [Troubleshooting](#troubleshooting)
+
+## Adding recordings
+
+- Click **Add files** or press `Ctrl+O`. The arrow next to it adds a whole folder (`Ctrl+Shift+O`), a folder with
+  all its subfolders (`Ctrl+Shift+S`) or a [video link](#video-links) (`Ctrl+L`).
+- Drag files, folders or a link from your browser onto the window.
+- In File Explorer, right-click recordings and choose *Send to → Transcriptor* or *Open with → Transcriptor*.
+
+Supported: MP3, WAV, M4A, FLAC, OGG, OPUS, AAC, WMA, AIFF, AMR and video files (MP4, MKV, MOV, WEBM, AVI, WMV and
+more). No extra software is needed.
+
+The queue is live: add, remove and drag files into a new order while it works. The next file is always taken from
+the list as it is at that moment. Right-click a file for more: run it next or last, rename its transcript, restart it
+from the beginning, show it in File Explorer.
+
+## Settings
+
+Open Settings with the button at the top right (`Ctrl+,`). It also shows your current choice at a glance.
+
+| Setting | What it does |
+| --- | --- |
+| **Quality** | *Fast*, *Balanced* (recommended) or *Best*. See [quality and models](#quality-and-models). *Custom* lets you pick the model and the speed yourself. |
+| **Spoken language** | *Auto-detect*, or the language of your recordings for slightly better results on short or noisy clips. |
+| **Result** | *Same language*, or speech in any language written in *English*. |
+| **Names and terms** | Words Whisper may not know, such as people, places and jargon, so they come out spelled right. |
+| **Remove made-up text** | Leaves out lines Whisper invents over silence or music, like "Thanks for watching", and stops it repeating itself. On by default. |
+| **Label speakers** | Marks who is talking. See [speaker labels](#speaker-labels). Off by default. |
+| **Save as** | Any mix of TXT, Word, PDF, Timestamps, SRT, VTT and JSON. See [output formats](#output-formats). |
+| **File name** | How transcripts are named. See [naming](#naming-and-saving-transcripts). |
+| **Save to** | Next to each recording (default), or one folder for everything. Also on the main screen. |
+| **Re-transcribe existing** | Replace transcripts that already exist instead of skipping those recordings. |
+| **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. |
+| **Processor threads** | How many CPU cores to use. Automatic is right for almost everyone. |
+| **Skip silence** | Faster on recordings with long pauses, but may drop very quiet speech. Off by default. |
+| **Keep the computer awake** | Stops Windows from going to sleep in the middle of a long batch. |
+| **Notify me when done** | A desktop notification when a batch finishes while the window is in the background. |
+| **Watch a folder** | See [watching a folder](#watching-a-folder). |
+| **Appearance** | Light, dark or follow Windows; your accent colour; the size of the transcript text. |
+
+Transcription settings are locked while a batch runs. Press Stop to change them.
+
+## Quality and models
+
+| Quality | Model | Download | Good for |
+| --- | --- | --- | --- |
+| **Fast** | Small | 484 MB | quick results on any computer, clear speech |
+| **Balanced** (recommended) | Turbo | 1.6 GB | accurate and fast: right for most recordings |
+| **Best** | Large | 3.0 GB | difficult audio: strong accents, noise, several people talking at once. Much slower |
+
+With *Custom* you can also choose Tiny (75 MB), Base (145 MB) or Medium (1.5 GB), and how hard it searches for the
+best wording (*Fastest*, *Balanced* or *Accurate*).
+
+Turbo can't translate, so when *Result* is set to *English*, the Large model is used instead.
+
+A model is downloaded once, the first time you use it. *Settings → Manage models* shows which ones you have, lets you
+download or delete them, and lets you keep them in another folder. Models you already have from another
+faster-whisper app, in the shared Hugging Face folder (`%USERPROFILE%\.cache\huggingface\hub`), are used from there
+without downloading them again.
+
+## Output formats
+
+| Format | What you get |
+| --- | --- |
+| **TXT** | The transcript in readable paragraphs. |
+| **Word** | A `.docx` document: the recording's name, its language, length and date, then the transcript. |
+| **PDF** | The same as a PDF, with page numbers. |
+| **Timestamps** | Every line with its start and end time: `[01:15.20 --> 01:18.90] …` |
+| **SRT** and **VTT** | Subtitles for video players and editors. Each subtitle keeps to two lines of 42 characters and up to 7 seconds on screen, follows sentences and breaks at commas and pauses. |
+| **JSON** | Every line with its timing, and each word's timing when known: for other programs. |
+
+Persian, Arabic and Hebrew are laid out right to left in Word and PDF.
+
+## Naming and saving transcripts
+
+By default a transcript gets the recording's name: `Interview.mp3` → `Interview.txt`. To change that:
+
+- **For every file:** *Settings → File name* takes a pattern. `{name}` is the recording's name, `{date}` today's
+  date, `{time}` the time and `{model}` the model, so `{date} {name}` gives `2026-10-24 Interview.txt`. The example
+  under the field updates as you type.
+- **For one file:** right-click it in the queue and choose **Rename output…**. Before it is transcribed this sets
+  the name it will be saved under; once it is done it renames the transcript on disk.
+
+The folder button next to Start says where transcripts go (*Next to originals* by default). Click it to choose
+another folder, pick one you used recently, or open the output folder.
+
+## Reading and correcting a transcript
+
+Click a finished file, in the queue or in History, to read its transcript in the right-hand pane. **Back to live**
+(or `Esc`) returns to the file being transcribed. **Copy** copies the transcript text only.
+
+Press **Edit** to check and correct it:
+
+- Click a **time** to hear that line. The line being played is highlighted, and the list follows along.
+  **Play/Pause** or `Ctrl+Space` starts and stops.
+- **Double-click** a line (or select it and press `F2`) to change the wording. Press `Enter` to keep the change.
+- **Save** (`Ctrl+S`) writes the corrections into every format the transcript was saved as: TXT, Word, PDF,
+  subtitles and so on. **Cancel** (`Esc`) asks before throwing corrections away.
+
+The audio plays inside the app. Transcripts saved only as TXT or Word have no timings, so they can be corrected but
+not played line by line.
+
+## Speaker labels
+
+Turn on *Settings → Label speakers* to mark who is talking as Speaker 1, Speaker 2 and so on. Choose how many people
+speak, or leave it on *Work it out*.
+
+After a recording is transcribed, its voices are told apart and each line goes to whoever talks most during it. In
+TXT, Word and PDF every change of speaker starts a new paragraph with their name, SRT names each turn, WebVTT uses
+standard voice tags, and JSON stores the speaker of every line.
+
+Two small models (35 MB together) are downloaded the first time. It works best with clear recordings where people
+take turns. If labelling fails for any reason, the transcript is still saved, just without labels.
+
+## Video links
+
+Press `Ctrl+L` (or *Add files → Video link…*), paste a link to a video on YouTube or most other video sites, and press
+**Add**. You can also drag a link from your browser onto the window. Only the audio is downloaded. It goes to the
+folder you chose for transcripts, or to your Downloads folder, and is then added to the queue under the video's
+title.
+
+The first time, a small helper program that reads video links ([yt-dlp](https://github.com/yt-dlp/yt-dlp)) is
+downloaded. It keeps itself up to date, so links keep working when sites change. Videos that need a sign-in can't be
+downloaded.
+
+## Watching a folder
+
+Turn on *Settings → Watch a folder* and choose a folder, such as the one your recorder or phone app saves to. While
+Transcriptor is open, every new recording saved there is added to the queue and transcribed by itself. Recordings
+that arrived while the app was closed are picked up when you open it.
+
+A file is only added once it has finished being written, so a recording still being copied is left alone.
+Recordings that already have a transcript are skipped.
+
+## Stop and resume
+
+Press **Stop** at any time. The file that was running shows *Paused at 12:34*, and the main button becomes
+**Resume**: it picks up at that exact second, keeping everything already done.
+
+- It also works after closing the app or restarting the computer: add the same file again and it is recognised.
+- Every line is written to disk the moment it is recognised, so a crash or power cut loses nothing finished.
+- Progress is kept next to the transcript as `<name>.resume.jsonl` and a readable `<name>.partial.*`. Both are
+  removed when the file finishes.
+- Changed your mind? Right-click the file and choose **Restart from the beginning**.
+
+## History
+
+The **History** tab (`Ctrl+H`) lists everything you have transcribed, newest first and grouped by day. Search by
+name, and for any entry open the transcript, show it in File Explorer, or show the original recording. Right-click
+for *Transcribe again*, *Rename transcript…* and *Remove from history*.
+
+Finished files stay in the queue while the app is open, and move to History once they leave it: when you remove
+or clear them, or when the app closes. Clearing the history never deletes transcripts.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+O` / `Ctrl+Shift+O` / `Ctrl+Shift+S` | Add files / a folder / a folder with subfolders |
+| `Ctrl+L` | Add a video link |
+| `Ctrl+Enter` | Start / Stop |
+| `Ctrl+↑` / `Ctrl+↓` | Move the selected files up / down |
+| `Delete` | Remove the selected files |
+| `Ctrl+H` | Switch between Queue and History |
+| `Ctrl+F`, `F3` / `Shift+F3` | Find in the transcript, next / previous match |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or `Ctrl`+wheel) | Larger / smaller / default transcript text |
+| `Ctrl+,` | Settings |
+| `Esc` | Close Settings or Find, leave a finished transcript, or cancel editing |
+| `Ctrl+Space` / `Ctrl+S` | While editing: play or pause / save |
+
+## Graphics cards
+
+With *Run on: Automatic*, Transcriptor tries an NVIDIA graphics card first and keeps it only if a quick test run
+works. That needs the CUDA 12 libraries (`cublas`, `cudnn`) and enough video memory for the model. If anything is
+missing it quietly uses the processor and says so, and if the card fails part-way through a file it carries on from
+the same point on the processor.
+
+## Installing, updating and uninstalling
+
+- **Installer:** installs for your user account only, without administrator rights. It adds a Start menu entry and,
+  if you like, a desktop icon plus *Send to* and *Open with* entries. Uninstall from *Settings → Apps* in Windows.
+- **Portable:** unzip anywhere (a USB stick works). Settings and models stay in a `data` folder next to the `.exe`.
+
+**Updating:** run the new installer over the old version. For the portable version, unzip the new one over the old
+folder. Either way your settings, history and models are kept.
+
+**Windows warnings:** the app isn't code-signed yet.
+
+- *SmartScreen* says "Windows protected your PC": click **More info → Run anyway**.
+- *Smart App Control*, on some new Windows 11 PCs, blocks unsigned apps without a "run anyway" button. Either
+  [run from source](development.md), which uses your signed Python, or turn Smart App Control off in *Windows
+  Security → App & browser control*.
+
+Every release is built by the public CI workflow, and each one lists SHA-256 checksums.
+
+## Where things are kept
+
+| What | Installed app | Portable app |
+| --- | --- | --- |
+| Settings, history and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
+| Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*) | `data\models\` |
+| Speaker models and the link helper | `%LOCALAPPDATA%\Transcriptor\speakers` and `…\tools` | `data\speakers\`, `data\tools\` |
+| Transcripts | next to each recording, or the folder you chose | same |
+
+The uninstaller offers to remove models, settings and history too. Your transcripts are never touched.
+
+## Troubleshooting
+
+- **A model download fails.** Check your internet connection and any firewall or proxy. A dropped connection is
+  retried automatically, and an interrupted download continues where it stopped, so just press Start again. Every
+  file is checked when it arrives, and a damaged model is repaired the next time it is used.
+- **A video link doesn't work.** Open it in your browser to check it plays without signing in. If it does, try again
+  later: the link helper updates itself once a day.
+- **The transcript has odd repeated lines or text during music.** Make sure *Remove made-up text* is on. For
+  difficult audio, try *Best* quality.
+- **Something else went wrong.** Details are saved to `error.log` and `transcriptor.log` in the settings folder
+  (*Settings → Open the settings and log folder*). Please attach them when you
+  [report a problem](https://github.com/amirusfkhni/Transcriptor/issues/new/choose).

@@ -18,9 +18,9 @@ ruff check src tests     # lint (use --fix for the easy ones)
 pytest                   # fake engine and a local fake model server: fast, offline
 ```
 
-To try a change in the real Windows app, build it with `scripts\build.ps1` (see the README). CI builds every
-push the same way and runs a real transcription with the finished `.exe`; the installer and portable zip are
-attached to each CI run as artifacts.
+To try a change in the real Windows app, build it with `scripts\build.ps1` (see
+[docs/development.md](docs/development.md)). CI builds every push the same way and runs a real transcription with
+the finished `.exe`; the installer and portable zip are attached to each CI run as artifacts.
 
 Please add or update tests for behaviour changes. `src/transcriptor/core.py` has no GUI dependency, so engine
 changes are easy to test headlessly.
@@ -35,11 +35,7 @@ changes are easy to test headlessly.
 
 ## Releasing
 
-1. Update the version in `src/transcriptor/__init__.py` and add a section to `CHANGELOG.md`, and merge to `main`.
-2. On GitHub open **Actions → CI → Run workflow**, choose `main`, tick **Publish a release** and run it.
-   (Pushing a tag such as `v1.2.0` does the same.)
-3. CI builds and tests everything, creates the tag and publishes the release with the installer, the portable
-   zip and checksums, with notes taken from the changelog.
+See [docs/development.md](docs/development.md#releasing).
 
 ## Reporting bugs
 

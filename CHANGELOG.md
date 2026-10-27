@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] - 2026-10-27
 
 ### Added
 - **One Quality choice: Fast, Balanced or Best.** It picks the model and the speed together (Small, Turbo or
@@ -142,6 +142,7 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.2.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.2.0
 [1.1.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.1.1
 [1.1.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.1.0
 [1.0.0]: https://github.com/amirusfkhni/Transcriptor/commits/v1.0.0

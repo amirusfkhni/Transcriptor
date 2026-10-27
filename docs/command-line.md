@@ -1,0 +1,46 @@
+# Command line
+
+[← Back to the README](../README.md)
+
+Transcriptor also comes as a command-line tool, `transcriptor-cli`, for scripts and batch jobs. It is installed
+with the Python package (see [run from source](development.md)) and uses the same engine, models and settings
+as the app.
+
+```bash
+transcriptor-cli recording.mp3                          # one file, next to the recording as .txt
+transcriptor-cli ./interviews -r -f srt,vtt             # a folder and its subfolders, as two kinds of subtitles
+transcriptor-cli talk.mp4 --model large --lang en -o ./out
+transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
+transcriptor-cli meeting.m4a --speakers --people 3 -f docx,pdf
+transcriptor-cli ./calls --name "{date} {name}"         # name the transcripts with a pattern
+transcriptor-cli --models                               # which models are downloaded, and where
+transcriptor-cli --download turbo                       # get a model ready for offline use
+transcriptor-cli                                        # no arguments: a short interactive menu
+```
+
+## Options
+
+| Option | Meaning |
+| --- | --- |
+| `paths` | Files or folders. Default: the current folder. |
+| `-r`, `--recursive` | Include subfolders. |
+| `-m`, `--model` | `tiny`, `base`, `small`, `medium`, `turbo` (default) or `large`. Translation uses `large` instead of `turbo`. |
+| `-f`, `--format` | `txt` (default), `docx`, `pdf`, `time`, `srt`, `vtt`, `json`. Several at once: `-f txt,srt` or `-f txt -f srt`. |
+| `-l`, `--lang` | The spoken language, such as `en`, `fr` or `fa`. Default: detect it. |
+| `-o`, `--out` | Output folder. Default: next to each recording. |
+| `-n`, `--name` | File name pattern: `{name}`, `{date}`, `{time}` and `{model}` are filled in. |
+| `--translate` | Write speech in any language in English. |
+| `--prompt` | Names and terms that help recognition. |
+| `--quality` | Search width: `fast`, `balanced` (default) or `accurate`. |
+| `--speakers` | Label who is talking. Add `--people N` if you know how many people speak. |
+| `--keep-all` | Keep lines that may have been made up over silence (they are left out by default). |
+| `--device` | `auto` (default), `cpu` or `cuda`. |
+| `--threads` | Processor threads. Default: automatic. |
+| `--models-dir` | Where models are stored. |
+| `--overwrite` | Transcribe again even when a transcript exists. |
+| `--skip-silence` | Skip silent parts: faster, but may drop very quiet speech. |
+| `-q`, `--quiet` | Don't print the text as it is recognised. |
+| `--models` | List the models and whether they are downloaded. |
+| `--download MODEL` | Download a model now. |
+
+Stopping with `Ctrl+C` keeps what was finished; running the same command again continues where it stopped.

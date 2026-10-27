@@ -64,3 +64,13 @@ def test_batch_labels_speakers_and_never_loses_text(media_dir, fake_engine, monk
     text = core.output_path(media2, None, "txt").read_text(encoding="utf-8")
     assert "Speaker" not in text and "Hello, thanks for coming." in text            # the transcript is kept
     assert any(k == "file_note" and "skipped" in d["text"] for k, d in events)
+
+
+def test_command_line_asks_for_speaker_labels(media_dir, monkeypatch):
+    from transcriptor import cli
+    seen = []
+    monkeypatch.setattr(core, "run_batch", lambda settings, *a, **k: seen.append(settings.speakers))
+    cli.main([str(media_dir / "a.mp3"), "-q"])
+    cli.main([str(media_dir / "a.mp3"), "--speakers", "-q"])
+    cli.main(["--speakers", "--people", "2", str(media_dir / "a.mp3"), "-q"])
+    assert seen == [-1, 0, 2]
