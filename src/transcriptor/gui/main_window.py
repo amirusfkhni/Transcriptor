@@ -502,11 +502,12 @@ class MainWindow(QMainWindow):
     def _update_summary(self):
         self.settings_btn.setText(self.settings_panel.summary)
         c = self.cfg
-        if core.model_on_disk(c.model, c.models_path):
+        model = c.run_model
+        if core.model_on_disk(model, c.models_path):
             self.transcript.empty_hint = "Add files, then press Start"
         else:
             self.transcript.empty_hint = (f"Add files, then press Start. The first run downloads the "
-                                          f"{core.model_label(c.model)} model ({human_mb(core.model_size_mb(c.model))}) once.")
+                                          f"{core.model_label(model)} model ({human_mb(core.model_size_mb(model))}) once.")
         self.transcript.viewport().update()
 
     # -- transcript view ------------------------------------------------------- #
@@ -600,7 +601,7 @@ class MainWindow(QMainWindow):
 
     # -- models ---------------------------------------------------------------- #
     def open_models(self):
-        busy = self.cfg.model if self.runner.is_running() else None
+        busy = self.cfg.run_model if self.runner.is_running() else None
         dlg = ModelsDialog(self.cfg, self.downloads, busy, self)
         dlg.model_chosen.connect(self._on_model_chosen)
         dlg.folder_changed.connect(self._on_models_folder_changed)
@@ -835,7 +836,7 @@ class MainWindow(QMainWindow):
     def _record_history(self, item, outputs):
         entry = history.add(history.Entry(
             media=str(item.path), outputs=[str(p) for p in outputs], duration=item.duration,
-            took=item.took, model=self.cfg.model, language=self.file_lang or (self.cfg.language or ""),
+            took=item.took, model=self.cfg.run_model, language=self.file_lang or (self.cfg.language or ""),
             task=self.cfg.task))
         item.history_id = entry.id
 
@@ -870,7 +871,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(f"Renamed to {Path(it.outputs[0]).name}", "ok")
         elif it.status == PENDING:
             name = core.clean_name(new_name)
-            default = core.output_stem(it.path, self.cfg.name_pattern, model=self.cfg.model)
+            default = core.output_stem(it.path, self.cfg.name_pattern, model=self.cfg.run_model)
             it.custom_name = "" if name in ("", default) else name
             if it.custom_name:
                 self.custom_names[it.path] = it.custom_name

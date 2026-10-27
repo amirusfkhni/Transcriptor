@@ -132,7 +132,7 @@ def build_parser():
         description="Transcribe audio and video files offline with Whisper.")
     p.add_argument("paths", nargs="*", help="Files or folders (default: current folder).")
     p.add_argument("-r", "--recursive", action="store_true", help="Scan folders recursively.")
-    p.add_argument("-m", "--model", choices=core.MODEL_NAMES, help="Model (default: medium).")
+    p.add_argument("-m", "--model", choices=core.MODEL_NAMES, help="Model (default: turbo; translation uses large).")
     p.add_argument("-f", "--format", type=_formats, action="extend", metavar="FORMATS",
                    help="txt (default), time (timestamps), srt, vtt or json. Several at once: -f txt,srt")
     p.add_argument("-l", "--lang", help="Language code such as en or fa. Omit to auto-detect.")
@@ -142,8 +142,10 @@ def build_parser():
                         'e.g. "{date} {name}" (default: the recording\'s name).')
     p.add_argument("--translate", action="store_true", help="Translate the speech into English.")
     p.add_argument("--prompt", default="", help="Names or terms that help recognition.")
-    p.add_argument("--quality", choices=list(core.QUALITY), default="accurate",
-                   help="fast, balanced or accurate (default).")
+    p.add_argument("--quality", choices=list(core.QUALITY), default="balanced",
+                   help="Search width: fast, balanced (default) or accurate.")
+    p.add_argument("--keep-all", action="store_true",
+                   help="Keep everything Whisper writes, even lines it may have made up over silence.")
     p.add_argument("--device", choices=core.DEVICES, default="auto",
                    help="auto (default: the graphics card if it works), cpu or cuda.")
     p.add_argument("--threads", type=int, default=0, help="CPU threads (default: automatic).")
@@ -196,10 +198,10 @@ def main(argv=None):
 
     interactive = (not args.paths and not (args.model or args.format or args.lang)
                    and sys.stdin.isatty())
-    model, formats, lang = args.model or "medium", list(dict.fromkeys(args.format or ["txt"])), args.lang
+    model, formats, lang = args.model or "turbo", list(dict.fromkeys(args.format or ["txt"])), args.lang
     if interactive:
         print(f"Found {len(files)} media file(s) in the current folder.")
-        model = _choose("Model:", core.MODELS, "medium")
+        model = _choose("Model:", core.MODELS, "turbo")
         formats = [_choose("Output format:", [(k, d) for k, _, d in core.FORMATS], "txt")]
         lang = _ask("\nLanguage code (e.g. en, fa) or blank to auto-detect") or None
 
@@ -207,7 +209,7 @@ def main(argv=None):
                              overwrite=args.overwrite, vad=args.skip_silence,
                              task="translate" if args.translate else "transcribe", prompt=args.prompt,
                              quality=args.quality, device=args.device, threads=max(args.threads, 0),
-                             models_dir=args.models_dir, name_pattern=args.name)
+                             models_dir=args.models_dir, name_pattern=args.name, guard=not args.keep_all)
     stop = threading.Event()
     try:
         core.run_batch(settings, core.JobQueue(files), Console(args.quiet), stop)

@@ -30,7 +30,10 @@ class FakeEngine:
         self.starts = getattr(self, "starts", []) + [start]
         if media.name in self.fail_on:
             raise RuntimeError("boom")
-        segs = [SimpleNamespace(start=s, end=e, text=t) for s, e, t in self.segments if s >= start]
+        segs = [SimpleNamespace(start=seg[0], end=seg[1], text=seg[2], no_speech_prob=0.0, avg_logprob=-0.2,
+                                words=[SimpleNamespace(start=a, end=b, word=w) for a, b, w in seg[3]]
+                                if len(seg) > 3 else None)
+                for seg in self.segments if seg[0] >= start]
         info = SimpleNamespace(duration=self.duration, language=language or "en", language_probability=0.99)
         return iter(segs), info
 

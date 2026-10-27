@@ -1,3 +1,4 @@
+import json
 import threading
 
 from transcriptor import core
@@ -29,10 +30,10 @@ def test_format_duration():
 
 
 def test_render_srt_and_timestamps():
-    segs = [(0.0, 2.5, "Hello"), (2.5, 5.0, "World")]
+    segs = [(0.0, 2.5, "Hello."), (4.0, 5.0, "World.")]
     srt = core.render(segs, "srt")
-    assert srt.startswith("1\n00:00:00,000 --> 00:00:02,500\nHello\n\n2\n")
-    assert core.render(segs, "time").splitlines()[1] == "[00:02.50 --> 00:05.00] World"
+    assert srt.startswith("1\n00:00:00,000 --> 00:00:02,500\nHello.\n\n2\n00:00:04,000")
+    assert core.render(segs, "time").splitlines()[1] == "[00:04.00 --> 00:05.00] World."
 
 
 def test_paragraphs_split_on_pause_and_keep_all_text():
@@ -201,3 +202,60 @@ def test_run_batch_stop_keeps_partial_and_halts(media_dir, fake_engine):
     core.run_batch(core.Settings(), core.JobQueue(files), emit, stop, fake_engine())
     assert events[-1] == "done" and "file_partial" in events
     assert not (media_dir / "b.txt").exists()
+
+
+# --------------------------------------------------------------------------- #
+# Made-up text and readable subtitles
+# --------------------------------------------------------------------------- #
+def test_guard_drops_credits_signoffs_and_loops():
+    g = core.Guard()
+    assert g.clean("Subtitles by the Amara.org community") == ""
+    assert g.clean("Sous-titres réalisés par la communauté d'Amara.org") == ""
+    assert g.clean("Thank you.", no_speech=0.7) == ""             # said over silence
+    assert g.clean("Thank you.", no_speech=0.05) == "Thank you."  # really said
+    assert g.clean("We talked about the subtitles by the river for an hour, then we went home "
+                   "and talked some more about everything.")      # long, real speech stays
+    lines = [g.clean("Let's begin.") for _ in range(5)]
+    assert lines == ["Let's begin.", "Let's begin.", "", "", ""]  # a line twice is fine, not five times
+    assert g.clean("Next topic.") == "Next topic."
+
+
+def test_repeated_phrases_collapse():
+    assert core.collapse_loops("I see. I see. I see. I see. I see. Right.") == "I see. Right."
+    assert core.collapse_loops("no, no, no. Fine") == "no, no, no. Fine"   # three times is speech
+    assert core.collapse_loops("one two") == "one two"
+
+
+def test_subtitles_follow_sentences_and_fit_two_lines():
+    segs = [(0, 3, "Hello everyone and welcome to this lecture about the history of art in Paris."),
+            (3.2, 8, "Today we will talk about Monet, Renoir and the other impressionists who changed "
+                     "painting forever."),
+            (8.2, 9, "Ready?"), (9.1, 10, "Let us go."), (12, 12.3, "Yes.")]
+    cues = core.subtitle_cues(segs)
+    for _, _, text in cues:
+        lines = text.split("\n")
+        assert len(lines) <= 2 and all(len(line) <= core.SUB_LINE for line in lines), text
+        assert lines[0].split()[-1].lower() not in ("the", "and", "of")    # no dangling little words
+    texts = [t.replace("\n", " ") for _, _, t in cues]
+    assert texts[1].endswith("Monet,")                                     # long sentence: split at the comma
+    assert "Ready? Let us go." in texts                                    # short ones share a cue
+    assert cues[-1][1] - cues[-1][0] >= core.SUB_MIN_SECONDS               # short cues stay readable
+    assert " ".join(texts) == " ".join(t for _, _, t in segs)              # nothing lost
+
+
+def test_subtitles_use_word_timings_when_there_are_some():
+    segs = [(0.0, 10.0, "Short one. And then a long silence before this.")]
+    words = [[(0.0, 0.4, " Short"), (0.4, 0.9, " one."), (6.0, 6.3, " And"), (6.3, 6.6, " then"),
+              (6.6, 6.7, " a"), (6.7, 7.0, " long"), (7.0, 7.4, " silence"), (7.4, 7.8, " before"),
+              (7.8, 8.2, " this.")]]
+    cues = core.subtitle_cues(segs, words)
+    assert [(c[0], c[2]) for c in cues] == [(0.0, "Short one."), (6.0, "And then a long silence before this.")]
+    doc = json.loads(core.render(segs, "json", words=words))
+    assert doc["segments"][0]["words"][0] == {"start": 0.0, "end": 0.4, "word": "Short"}
+
+
+def test_long_cues_wrap_into_balanced_lines():
+    text = core.wrap_cue("Today we will talk about Monet, Renoir and the other painters")
+    top, bottom = text.split("\n")
+    assert top.endswith("Monet,") or abs(len(top) - len(bottom)) <= 12
+    assert core.wrap_cue("Short line.") == "Short line."

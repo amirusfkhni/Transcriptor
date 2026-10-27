@@ -24,9 +24,30 @@ def test_bad_values_fall_back_to_defaults(tmp_path, monkeypatch):
         {"formats": ["nope"], "quality": "x", "device": "tpu", "threads": -3, "font_size": 99, "prompt": 5}))
     cfg = config.AppConfig.load()
     assert (cfg.formats, cfg.quality, cfg.device, cfg.threads, cfg.font_size, cfg.prompt) == \
-        (["txt"], "accurate", "auto", 0, 15, "")
+        (["txt"], "balanced", "auto", 0, 15, "")
     (tmp_path / "settings.json").write_text("[1, 2]")
-    assert config.AppConfig.load().model == "medium"
+    assert config.AppConfig.load().model == "turbo"
+
+
+def test_quality_presets_and_upgrades(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "config_dir", lambda: tmp_path)
+    fresh = config.AppConfig.load()
+    assert (fresh.preset, fresh.model, fresh.quality, fresh.guard) == ("balanced", "turbo", "balanced", True)
+    # Settings from 1.1 keep the model and speed they had: the preset follows them.
+    (tmp_path / "settings.json").write_text(json.dumps({"model": "large", "quality": "accurate"}))
+    assert config.AppConfig.load().preset == "best"
+    (tmp_path / "settings.json").write_text(json.dumps({"model": "medium"}))
+    old = config.AppConfig.load()
+    assert (old.preset, old.model, old.quality) == ("custom", "medium", "accurate")
+    # Picking a model by hand keeps a preset only while it still matches.
+    old.choose_model("small")
+    assert old.preset == "custom"
+    old.quality = "fast"
+    old.choose_model("small")
+    assert old.preset == "fast"
+    # Translation runs on Large when Turbo is chosen.
+    fresh.task = "translate"
+    assert fresh.run_model == "large" and fresh.to_core().model == "large"
 
 
 def test_settings_panel_updates_the_config(window):
@@ -36,12 +57,21 @@ def test_settings_panel_updates_the_config(window):
     assert window.cfg.formats == ["srt"]
     panel.formats._buttons["srt"].click()                  # the last format can't be switched off
     assert window.cfg.formats == ["srt"]
+    assert panel.custom_box.isHidden()
+    panel.preset.set_value("fast", emit=True)
+    assert (window.cfg.model, window.cfg.quality) == ("small", "fast")
+    assert panel.model.currentData() == "small"
+    panel.preset.set_value("custom", emit=True)
+    assert not panel.custom_box.isHidden() and window.cfg.model == "small"
+    panel.model.setCurrentIndex(panel.model.findData("medium"))
+    assert (window.cfg.preset, window.cfg.model) == ("custom", "medium")
     panel.task.set_value("translate", emit=True)
     panel.quality.set_value("fast", emit=True)
     panel.prompt.setText("Lucía")
     panel.prompt.editingFinished.emit()
+    panel.guard.setChecked(False)
     s = window.cfg.to_core()
-    assert (s.task, s.beam_size, s.prompt) == ("translate", 1, "Lucía")
+    assert (s.task, s.beam_size, s.prompt, s.model, s.guard) == ("translate", 1, "Lucía", "medium", False)
     assert "English" in window.settings_btn.text() and "SRT" in window.settings_btn.text()
     saved = json.loads((config.config_dir() / "settings.json").read_text())
     assert saved["formats"] == ["srt"] and saved["task"] == "translate"
@@ -249,7 +279,9 @@ def test_model_names_are_capitalized(window):
     panel = window.settings_panel
     assert [panel.model.itemText(i) for i in range(panel.model.count())] == \
         ["Tiny", "Base", "Small", "Medium", "Turbo", "Large"]
-    assert window.settings_btn.text().startswith("Medium")
+    assert window.settings_btn.text().startswith("Balanced")
+    window.settings_panel.preset.set_value("custom", emit=True)
+    assert window.settings_btn.text().startswith("Turbo")
     assert core.output_stem(core.Path("a.mp3"), "{name} {model}", model="turbo") == "a Turbo"
 
 

@@ -52,7 +52,9 @@ def test_resume_can_change_output_format(media_dir, fake_engine):
     run_until(media, fake_engine, fmt="txt", stop_after=2)
     run_until(media, fake_engine, fmt="srt")
     srt = core.output_path(media, None, "srt").read_text(encoding="utf-8")
-    assert srt.count(" --> ") == 4 and "00:00:06,000 --> 00:00:09,000\nC three." in srt
+    # Short sentences share cues, across the point where it was resumed.
+    assert srt.count(" --> ") == 2 and "00:00:00,000 --> 00:00:06,000\nA one. B two." in srt
+    assert "C three. D four." in srt
 
 
 def test_stopping_again_after_resume_keeps_all_progress(media_dir, fake_engine):
@@ -177,3 +179,24 @@ def test_gui_restart_from_beginning_clears_saved_progress(window, media_dir, fak
 def test_gui_button_says_start_when_nothing_is_paused(window, media_dir):
     window.add_paths(core.find_media_files(media_dir))
     assert window.run_btn.text() == "Start"
+
+
+def test_word_timings_survive_a_stop_and_shape_the_subtitles(media_dir):
+    from conftest import FakeEngine
+    media = media_dir / "a.mp3"
+    words = [(0.0, 0.5, " Short"), (0.5, 1.0, " one."), (8.0, 8.5, " Later"), (8.5, 9.0, " on.")]
+    segs = [(0.0, 9.0, " Short one. Later on.", words),
+            (9.5, 10.0, " Subtitles by the Amara.org community"),       # made up: dropped
+            (10.0, 12.0, " The end.", [(10.0, 11.0, " The"), (11.0, 12.0, " end.")])]
+
+    class Engine(FakeEngine):
+        def __init__(self, **_):
+            super().__init__(segments=segs, duration=12.0)
+
+    run_until(media, Engine, fmt="srt", stop_after=1)
+    saved = core.load_resume(media)
+    assert saved.words[0][2] == (8.0, 8.5, " Later")                    # kept with the progress
+    run_until(media, Engine, fmt="srt")
+    srt = core.output_path(media, None, "srt").read_text(encoding="utf-8")
+    assert "Amara" not in srt
+    assert "00:00:08,000 --> " in srt and "\nLater on." in srt          # cue starts when the words do

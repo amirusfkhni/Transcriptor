@@ -197,7 +197,7 @@ class Segmented(QWidget):
         super().__init__(parent)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
+        lay.setSpacing(6 if len(options) < 4 else 4)
         self._buttons = {}
         for value, label, icon in options:
             b = IconButton(label, icon, variant="segment", color="text2", size=16)

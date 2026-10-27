@@ -32,10 +32,12 @@ def config_dir() -> Path:
 @dataclass
 class AppConfig:
     # transcription
-    model: str = "medium"
+    preset: str = "balanced"          # fast / balanced / best set model + speed; "custom" leaves them
+    model: str = "turbo"
     language: str | None = None
     task: str = "transcribe"          # or "translate" (into English)
     prompt: str = ""                  # names and terms that help recognition
+    guard: bool = True                # drop text Whisper makes up over silence and noise
     # output
     formats: list = field(default_factory=lambda: ["txt"])
     out_dir: str = ""
@@ -43,7 +45,7 @@ class AppConfig:
     name_pattern: str = "{name}"      # transcript file name, see core.output_stem
     overwrite: bool = False
     # performance
-    quality: str = "accurate"         # fast / balanced / accurate
+    quality: str = "balanced"         # fast / balanced / accurate (beam size)
     device: str = "auto"              # auto / cpu / cuda
     threads: int = 0                  # 0 = automatic
     vad: bool = False
@@ -70,6 +72,9 @@ class AppConfig:
             return cfg
         if "format" in raw and "formats" not in raw:      # settings from 1.0
             raw["formats"] = [raw["format"]]
+        if "preset" not in raw and "model" in raw:        # settings from 1.1: keep their choice
+            raw["preset"] = core.preset_for(raw.get("model"), raw.get("quality", "accurate"))
+            raw.setdefault("quality", "accurate")
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
             if key in known:
@@ -91,6 +96,10 @@ class AppConfig:
             self.task = d.task
         if self.quality not in core.QUALITY:
             self.quality = d.quality
+        if self.preset != "custom":           # hand-edited or old files: the model and speed win
+            self.preset = core.preset_for(self.model, self.quality)
+        if not isinstance(self.guard, bool):
+            self.guard = d.guard
         if self.device not in core.DEVICES:
             self.device = d.device
         if not isinstance(self.threads, int) or not 0 <= self.threads <= 64:
@@ -107,6 +116,21 @@ class AppConfig:
         if not isinstance(self.recent_out_dirs, list):
             self.recent_out_dirs = []
         self.recent_out_dirs = [p for p in self.recent_out_dirs if isinstance(p, str) and p][:RECENT_DIRS]
+
+    def apply_preset(self) -> None:
+        """Fast, Balanced and Best each stand for a model and a speed."""
+        if self.preset in core.PRESETS:
+            self.model, self.quality = core.PRESETS[self.preset]
+
+    def choose_model(self, name: str) -> None:
+        """A model picked by hand (in Manage models): keep the preset only if it still fits."""
+        self.model = name
+        self.preset = core.preset_for(name, self.quality)
+
+    @property
+    def run_model(self) -> str:
+        """The model that will actually run (translation needs Large rather than Turbo)."""
+        return core.model_for(self.model, self.task)
 
     def save(self) -> None:
         try:
@@ -134,5 +158,6 @@ class AppConfig:
             model=self.model, formats=tuple(self.formats), language=self.language,
             overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
             quality=self.quality, prompt=self.prompt, task=self.task, name_pattern=self.name_pattern,
+            guard=self.guard,
             out_dir=Path(self.out_dir) if self.out_dir else None,
             models_dir=Path(self.models_dir) if self.models_dir else None)

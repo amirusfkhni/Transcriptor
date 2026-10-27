@@ -14,13 +14,13 @@ def test_config_roundtrip_and_validation(tmp_path, monkeypatch):
 
     (tmp_path / "settings.json").write_text('{"model": "nope", "theme": "neon", "junk": 1}')
     bad = config.AppConfig.load()
-    assert bad.model == "medium" and bad.theme == "system"
+    assert bad.model == "turbo" and bad.theme == "system"
 
 
 def test_config_survives_corrupt_file(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "config_dir", lambda: tmp_path)
     (tmp_path / "settings.json").write_text("{not json")
-    assert config.AppConfig.load().model == "medium"
+    assert config.AppConfig.load().model == "turbo"
 
 
 def test_cli_collects_files_and_folders(media_dir):

@@ -3,6 +3,33 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **One Quality choice: Fast, Balanced or Best.** It picks the model and the speed together (Small, Turbo or
+  Large). Custom still lets you choose both yourself.
+- **Remove made-up text** (on by default). Whisper sometimes writes subtitle credits or "Thanks for watching" over
+  silence or music, or gets stuck repeating a line. Those lines are now left out, and each part of the recording is
+  decoded afresh so one slip can't start a loop. Names and terms still apply to the whole recording.
+- **Read finished transcripts in the app.** Click a finished file in the queue or in History to read it; "Back to
+  live" returns to the file being transcribed.
+- **Resizable panes.** Drag the gap between the queue and the transcript; double-click it to reset. The width is
+  remembered.
+- **Progress on the Windows taskbar button.**
+
+### Changed
+- **Subtitles are easier to read.** SRT and WebVTT cues now follow the words' own timings, keep to two lines of at
+  most 42 characters and 7 seconds on screen, follow sentences, and break at commas and pauses rather than in the
+  middle of a phrase.
+- **New installs start on Balanced (the Turbo model)** instead of Medium: about as accurate, and much faster.
+  Existing settings are kept as they were.
+- **Translating into English uses the Large model** when Turbo is chosen, since Turbo can't translate.
+- **Copy copies only the transcript**, without status lines.
+- JSON transcripts include each word's timing when it is known.
+
+### Fixed
+- Timestamps beyond 100 minutes showed wrongly in the live transcript.
+
 ## [1.1.1] - 2026-10-27
 
 ### Fixed

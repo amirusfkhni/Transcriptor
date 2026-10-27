@@ -31,7 +31,7 @@ MODELS = [
     ('base',   'Very fast, basic accuracy'),
     ('small',  'Fast, decent accuracy'),
     ('medium', 'Slower, good accuracy'),
-    ('turbo',  'Near-large quality, much faster than large'),
+    ('turbo',  'Close to Large, and much faster'),
     ('large',  'Slowest, best accuracy'),
 ]
 MODEL_NAMES = [name for name, _ in MODELS]
@@ -67,8 +67,26 @@ DEVICES = ('auto', 'cpu', 'cuda')
 # Speed vs accuracy: the beam search width handed to Whisper.
 QUALITY = {'fast': 1, 'balanced': 3, 'accurate': 5}
 TASKS = ('transcribe', 'translate')
+# The one choice most people make: preset -> (model, QUALITY key). "custom" leaves both as chosen.
+PRESETS = {
+    'fast':     ('small', 'fast'),
+    'balanced': ('turbo', 'balanced'),
+    'best':     ('large', 'accurate'),
+}
+PRESET_LABELS = {'fast': 'Fast', 'balanced': 'Balanced', 'best': 'Best', 'custom': 'Custom'}
+
+
+def preset_for(model: str, quality: str) -> str:
+    """The preset a model + speed pair corresponds to, or 'custom'."""
+    return next((k for k, v in PRESETS.items() if v == (model, quality)), 'custom')
+
+
+def model_for(model: str, task: str) -> str:
+    """The model that actually runs: Turbo was trained without translation, so Large translates."""
+    return 'large' if task == 'translate' and model == 'turbo' else model
 
 Segment = Tuple[float, float, str]   # (start, end, text)
+Word = Tuple[float, float, str]      # (start, end, word); the word keeps its leading space
 
 
 class StopTranscription(Exception):
@@ -77,7 +95,7 @@ class StopTranscription(Exception):
 
 @dataclass
 class Settings:
-    model: str = 'medium'
+    model: str = 'turbo'
     format: str = 'txt'
     formats: tuple = ()                 # several formats at once; overrides `format` when set
     language: str | None = None      # None = auto-detect
@@ -86,13 +104,21 @@ class Settings:
     vad: bool = False                   # skip silence: faster, but may drop quiet speech
     device: str = 'auto'                # auto / cpu / cuda
     threads: int = 0                    # CPU threads, 0 = automatic
-    quality: str = 'accurate'           # a QUALITY key
+    quality: str = 'balanced'           # a QUALITY key
     prompt: str = ''                    # names / jargon that help recognition
     task: str = 'transcribe'            # or 'translate' (into English)
     models_dir: Path | None = None   # None = default_models_dir()
     name_pattern: str = '{name}'        # transcript file name, see output_stem()
     custom_names: dict = field(default_factory=dict)   # media Path -> its own file name
     redo: set = field(default_factory=set)              # media to re-transcribe even if done
+    guard: bool = True                  # drop text Whisper invents from silence and noise
+
+    def __post_init__(self):
+        self.model = model_for(self.model, self.task)
+
+    @property
+    def subtitles(self) -> bool:
+        return bool({'srt', 'vtt'} & set(self.all_formats))
 
     def stem_for(self, media: Path, when: float | None = None) -> str:
         """The transcript's file name (without extension) for *media*."""
@@ -248,6 +274,7 @@ class Resume:
     at: float                          # seconds into the media where transcription stopped
     segments: List[Segment]            # everything transcribed so far
     duration: float | None = None      # media length, if it was known
+    words: list = field(default_factory=list)   # per segment: its words, or None
 
 
 def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume | None]:
@@ -271,15 +298,22 @@ def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume |
     if head.get('size') is not None and head['size'] != size:
         return 'stale', None
     segments: List[Segment] = []
+    words = []
     for line in lines[1:]:
         try:
-            start, end, text = json.loads(line)
+            row = json.loads(line)
+            start, end, text = row[:3]
             segments.append((float(start), float(end), str(text)))
+            words.append([(float(a), float(b), str(w)) for a, b, w in row[3]] if len(row) > 3 else None)
         except (ValueError, TypeError):
+            if len(words) > len(segments):
+                words.pop()
+            elif len(segments) > len(words):
+                segments.pop()
             break                      # a line torn by a crash: keep everything before it
     if not segments:
         return 'empty', None
-    return 'ok', Resume(at=segments[-1][1], segments=segments, duration=head.get('duration'))
+    return 'ok', Resume(at=segments[-1][1], segments=segments, duration=head.get('duration'), words=words)
 
 
 def load_resume(media: Path, out_dir: Path | None = None) -> Resume | None:
@@ -362,16 +396,137 @@ def paragraphs(segments: List[Segment], pause_gap: float = 1.4,
     return "\n\n".join(re.sub(r"\s+", " ", p).strip() for p in out)
 
 
-def render(segments: List[Segment], fmt: str, meta: dict | None = None) -> str:
+# Subtitles people can read: the usual broadcast limits.
+SUB_LINE = 42                 # characters per line
+SUB_LINES = 2                 # lines per cue
+SUB_SECONDS = 7.0             # longest a cue stays on screen
+SUB_MIN_SECONDS = 1.0         # shortest, when the next cue leaves room
+_SENTENCE_END = ('.', '!', '?', '…', '؟', '。', '！', '？')
+_CLAUSE_END = (',', ';', ':', '،', '、', '，', '—')
+# Little words a subtitle line shouldn't end on (they belong with what follows).
+_LEADING_WORDS = frozenset(
+    "a an the and or but of to in on at for with from by as that "
+    "le la les un une des de du et ou à au en "
+    "el los las un una y o del al con por para "
+    "il lo gli i di da e o con per su "
+    "der die das ein eine und oder zu mit von".split())
+
+
+def _timed_words(segments: List[Segment], words=None):
+    """Every word with its timing. Segments without word timings (an older resume file, or text
+    the guard rewrote) share their time out among their words by length."""
+    for i, (start, end, text) in enumerate(segments):
+        own = words[i] if words and i < len(words) else None
+        if own:
+            yield from (w for w in own if w[2].strip())
+            continue
+        parts = text.split()
+        total = sum(len(p) + 1 for p in parts) or 1
+        t = start
+        for p in parts:
+            step = (end - start) * (len(p) + 1) / total
+            yield (t, t + step, " " + p)
+            t += step
+
+
+def wrap_cue(text: str, width: int = SUB_LINE) -> str:
+    """Break a cue into two balanced lines, preferably after punctuation."""
+    words = text.split(" ")
+    if len(text) <= width or len(words) < 2:
+        return text
+    best, best_score = text, None
+    for i in range(1, len(words)):
+        top, bottom = " ".join(words[:i]), " ".join(words[i:])
+        score = (max(len(top), len(bottom)) > width,
+                 abs(len(top) - len(bottom)) - (8 if top.endswith(_SENTENCE_END + _CLAUSE_END) else 0))
+        if best_score is None or score < best_score:
+            best, best_score = top + "\n" + bottom, score
+    return best
+
+
+def subtitle_cues(segments: List[Segment], words=None, width: int = SUB_LINE, lines: int = SUB_LINES,
+                  seconds: float = SUB_SECONDS) -> List[Segment]:
+    """Regroup a transcript into subtitle cues of at most *lines* x *width* characters and
+    *seconds* on screen. Cues follow sentences: short ones share a cue, long ones are split
+    into even parts, preferably at a comma or a pause."""
+    limit = width * lines
+
+    def text_of(ws):
+        return "".join(w[2] for w in ws).strip()
+
+    def fits(ws):
+        size = len(text_of(ws))      # a few slow words stay together however long they take
+        return size <= limit and (ws[-1][1] - ws[0][0] <= seconds or size <= width)
+
+    def split(ws):
+        if len(ws) < 2 or fits(ws):
+            return [ws]
+        total = len(text_of(ws))
+        best, best_cost = 1, None
+        for k in range(1, len(ws)):
+            left = len(text_of(ws[:k]))
+            cost = abs(2 * left - total) / total
+            end = ws[k - 1][2].strip()
+            if end.endswith(_SENTENCE_END + _CLAUSE_END):
+                cost -= 0.4
+            elif end.lower() in _LEADING_WORDS:
+                cost += 0.3
+            if ws[k][0] - ws[k - 1][1] > 0.3:
+                cost -= 0.15
+            if best_cost is None or cost < best_cost:
+                best, best_cost = k, cost
+        return split(ws[:best]) + split(ws[best:])
+
+    sentences, cur = [], []
+    for word in _timed_words(segments, words):
+        if cur and word[0] - cur[-1][1] > 1.0:             # a pause ends a sentence too
+            sentences.append(cur)
+            cur = []
+        cur.append(word)
+        if word[2].strip().endswith(_SENTENCE_END):
+            sentences.append(cur)
+            cur = []
+    if cur:
+        sentences.append(cur)
+
+    groups, whole = [], False                              # whole: the last group is whole sentences
+    for sentence in sentences:
+        last = groups[-1] if groups else None
+        both = last + sentence if whole else None
+        if both and sentence[0][0] - last[-1][1] <= 1.0 and len(text_of(both)) <= limit \
+                and both[-1][1] - both[0][0] <= seconds:
+            last.extend(sentence)                          # short sentences share a cue
+            continue
+        parts = split(sentence)
+        groups.extend(parts)
+        whole = len(parts) == 1
+    cues = [(g[0][0], g[-1][1], text_of(g)) for g in groups if text_of(g)]
+    out = []
+    for i, (start, end, text) in enumerate(cues):            # give short cues time to be read
+        nxt = cues[i + 1][0] if i + 1 < len(cues) else start + SUB_MIN_SECONDS
+        out.append((start, max(end, min(start + SUB_MIN_SECONDS, nxt)), wrap_cue(text, width)))
+    return out
+
+
+def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=None) -> str:
+    """A finished transcript in *fmt*. *words*: per segment, its timed words (or None)."""
     if fmt == 'txt':
         return paragraphs(segments) + "\n"
     if fmt == 'json':
         doc = dict(meta or {})
         doc['text'] = paragraphs(segments)
-        doc['segments'] = [{'start': round(s, 3), 'end': round(e, 3), 'text': t} for s, e, t in segments]
+        doc['segments'] = []
+        for i, (s, e, t) in enumerate(segments):
+            item = {'start': round(s, 3), 'end': round(e, 3), 'text': t}
+            if words and i < len(words) and words[i]:
+                item['words'] = [{'start': round(a, 3), 'end': round(b, 3), 'word': w.strip()}
+                                 for a, b, w in words[i]]
+            doc['segments'].append(item)
         return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
-    if fmt == 'vtt' and not segments:
-        return "WEBVTT\n"
+    if fmt in ('srt', 'vtt'):
+        segments = subtitle_cues(segments, words)
+        if fmt == 'vtt' and not segments:
+            return "WEBVTT\n"
     return "".join(_line(i, s, e, t, fmt) for i, (s, e, t) in enumerate(segments, 1))
 
 
@@ -424,6 +579,70 @@ def read_transcript(paths) -> List[Segment] | None:
     return None
 
 
+# --------------------------------------------------------------------------- #
+# Made-up text
+# --------------------------------------------------------------------------- #
+# Whisper learned from subtitled videos, so over silence, music or noise it sometimes writes
+# their credits and sign-offs, or gets stuck repeating itself.
+_CREDITS = re.compile(
+    r"amara\.org|subtitles? (by|created by)|captions? by|transcri(bed|ption) by|"
+    r"sous-titr(es|age) (réalisés|par)|sottotitoli (creati|a cura)|subtítulos (realizados|por)|"
+    r"untertitel (im auftrag|von)|legendas pela comunidade|ترجمة نانسي", re.I)
+_SIGN_OFFS = re.compile(
+    r"^(thanks? (you )?(so much |very much )?for watching|please (like and )?subscribe|"
+    r"don't forget to (like|subscribe)|see you (in the )?next (time|video)|thank you\.?|thanks\.?|you|bye\.?|"
+    r"merci d'avoir regardé|gracias por ver|grazie per la visione|danke fürs zuschauen|"
+    r"obrigado por assistir|продолжение следует|ご視聴ありがとうございました)[.!]*$", re.I)
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^\w]+", " ", text.lower()).strip()
+
+
+def collapse_loops(text: str, most: int = 3) -> str:
+    """Cut a phrase repeated more than *most* times in a row down to one occurrence."""
+    words = text.split()
+    if len(words) <= most:
+        return text
+    keys = [_norm(w) for w in words]
+    out, i = [], 0
+    while i < len(words):
+        step = 1
+        for n in range(1, min(10, (len(words) - i) // (most + 1)) + 1):   # phrases of up to ten words
+            unit, reps = keys[i:i + n], 1
+            while keys[i + reps * n:i + (reps + 1) * n] == unit:
+                reps += 1
+            if reps > most:
+                step = reps * n
+                break
+        out.extend(words[i:i + (n if step > 1 else 1)])
+        i += step
+    return " ".join(out)
+
+
+class Guard:
+    """Drops text Whisper invents: subtitle credits, sign-offs said over silence, and the same
+    line over and over. Ordinary speech passes through untouched."""
+
+    def __init__(self):
+        self._last, self._repeats = None, 0
+
+    def clean(self, text: str, no_speech: float = 0.0, logprob: float = 0.0) -> str:
+        text = text.strip()
+        if not text:
+            return ""
+        if len(text.split()) <= 15 and _CREDITS.search(text):
+            return ""
+        unsure = no_speech >= 0.4 or logprob < -1.0
+        if unsure and _SIGN_OFFS.match(text):
+            return ""
+        text = collapse_loops(text)
+        key = _norm(text)
+        self._repeats = self._repeats + 1 if key and key == self._last else 0
+        self._last = key
+        return "" if self._repeats >= 2 else text     # a line said twice is fine; a third time isn't
+
+
 class TranscriptWriter:
     """Streams every segment to disk the moment it is produced, so a crash, power
     cut or Stop never loses finished work, then atomically writes the final file.
@@ -445,6 +664,8 @@ class TranscriptWriter:
         self.partial = partial or partial_path(out_path)
         self.state_path = state_path
         self.segments: List[Segment] = list(resume.segments) if resume else []
+        self.words: list = list(resume.words) if resume else []
+        self.words += [None] * (len(self.segments) - len(self.words))
         out_path.parent.mkdir(parents=True, exist_ok=True)
         self.partial.parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.partial, 'w', encoding='utf-8')
@@ -468,12 +689,14 @@ class TranscriptWriter:
     def last_end(self) -> float | None:
         return self.segments[-1][1] if self.segments else None
 
-    def add(self, start: float, end: float, text: str) -> None:
+    def add(self, start: float, end: float, text: str, words: List[Word] | None = None) -> None:
         self.segments.append((start, end, text))
+        self.words.append(words or None)
         self._f.write(_line(len(self.segments), start, end, text, self.fmt))
         self._f.flush()
         if self._state is not None:
-            self._state.write(json.dumps([start, end, text], ensure_ascii=False) + '\n')
+            row = [start, end, text] + ([[[round(a, 3), round(b, 3), w] for a, b, w in words]] if words else [])
+            self._state.write(json.dumps(row, ensure_ascii=False) + '\n')
             self._state.flush()
 
     def _close(self) -> None:
@@ -490,7 +713,7 @@ class TranscriptWriter:
         for path, fmt in [(self.out_path, self.fmt)] + self.extra:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(path.name + '.tmp')
-            tmp.write_text(render(self.segments, fmt, self.meta), encoding='utf-8')
+            tmp.write_text(render(self.segments, fmt, self.meta, self.words), encoding='utf-8')
             os.replace(tmp, path)
         self.partial.unlink(missing_ok=True)
         if self.state_path is not None:
@@ -1127,17 +1350,25 @@ class Engine:
         self._model, self._key, self.device = model, key, device
 
     def transcribe(self, media: Path, language: str | None, vad: bool, start: float = 0.0,
-                   beam_size: int = 5, prompt: str = '', task: str = 'transcribe'):
+                   beam_size: int = 5, prompt: str = '', task: str = 'transcribe',
+                   words: bool = False, guard: bool = False):
         """Returns (lazy segment iterator, info). Audio is decoded once.
 
         With *start* > 0 transcription begins at that second; segment times stay
-        relative to the whole file. (faster-whisper ignores VAD for such a run.)"""
+        relative to the whole file. (faster-whisper ignores VAD for such a run.)
+        *words*: time every word. *guard*: decode each window afresh, so one mistake can't
+        start a loop, and skip text found in long silences."""
         extra = {'clip_timestamps': [float(start)]} if start > 0 else {}
+        if guard:
+            extra['condition_on_previous_text'] = False
+            if words:
+                extra['hallucination_silence_threshold'] = 2.0
         if prompt.strip():
-            extra['initial_prompt'] = prompt.strip()
+            # Without the previous text, the prompt is only remembered as hotwords (every window).
+            extra['hotwords' if guard else 'initial_prompt'] = prompt.strip()
         return self._model.transcribe(
             decode_audio(media), language=language, beam_size=beam_size, vad_filter=vad,
-            task=task if task in TASKS else 'transcribe', **extra)
+            task=task if task in TASKS else 'transcribe', word_timestamps=words, **extra)
 
 
 # --------------------------------------------------------------------------- #
@@ -1274,7 +1505,9 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             if status in ('stale', 'empty'):
                 discard_resume(media, settings.out_dir)
             writer, retry = None, False
-            opts = dict(beam_size=settings.beam_size, prompt=settings.prompt, task=settings.task)
+            opts = dict(beam_size=settings.beam_size, prompt=settings.prompt, task=settings.task,
+                        words=settings.subtitles or settings.guard, guard=settings.guard)
+            guard = Guard() if settings.guard else None
             try:
                 segments, info = engine.transcribe(media, settings.language, settings.vad,
                                                    start=resume.at if resume else 0.0, **opts)
@@ -1301,8 +1534,14 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                         segments = iter(())
                 for seg in segments:
                     text = seg.text.strip()
+                    if guard is not None:
+                        text = guard.clean(text, getattr(seg, 'no_speech_prob', 0.0) or 0.0,
+                                           getattr(seg, 'avg_logprob', 0.0) or 0.0)
+                    timed = [(w.start, w.end, w.word) for w in getattr(seg, 'words', None) or ()]
+                    if timed and "".join(w for _, _, w in timed).strip() != text:
+                        timed = None                   # the guard rewrote it: timings no longer match
                     if text:
-                        writer.add(seg.start, seg.end, text)
+                        writer.add(seg.start, seg.end, text, timed or None)
                     emit('segment', start=seg.start, end=seg.end, text=text,
                          pct=min(seg.end / duration, 1.0) * 100)
                     if jobs.cancelled:

@@ -49,6 +49,11 @@ LANGUAGE_BY_CODE = {code: name for name, code in LANGUAGES}
 FORMAT_SHORT = {"txt": "TXT", "time": "Timestamps", "srt": "SRT", "vtt": "VTT", "json": "JSON"}
 FORMAT_TIPS = {k: d for k, _, d in core.FORMATS}
 MODEL_HINT = dict(core.MODELS)
+PRESET_HINT = {
+    "fast": "Quickest; fine for clear speech",
+    "balanced": "Fast and accurate; right for most recordings",
+    "best": "Most accurate, but much slower",
+}
 TEXT_SIZES = [("13", "Small", ""), ("15", "Medium", ""), ("18", "Large", ""), ("22", "Huge", "")]
 ISSUES_URL = REPO_URL + "/issues/new/choose"
 RELEASES_URL = REPO_URL + "/releases/latest"
@@ -72,7 +77,7 @@ class SettingsPanel(QFrame):
         super().__init__(parent)
         self.setObjectName("Flyout")
         self.cfg = cfg
-        self.setFixedWidth(420)
+        self.setFixedWidth(440)
         self._gpu = None                # detected lazily: importing CUDA bits is slow
 
         root = QVBoxLayout(self)
@@ -80,7 +85,7 @@ class SettingsPanel(QFrame):
         root.setSpacing(0)
 
         head = QHBoxLayout()
-        head.setContentsMargins(22, 18, 14, 10)
+        head.setContentsMargins(20, 18, 14, 10)
         head.addWidget(label("Settings", "title"))
         head.addStretch()
         close = IconButton("", "close", variant="ghost", tooltip="Close (Esc)", color="text2", size=16)
@@ -96,7 +101,7 @@ class SettingsPanel(QFrame):
         self.content = QWidget()
         scroll.setWidget(self.content)
         col = QVBoxLayout(self.content)
-        col.setContentsMargins(22, 4, 22, 22)
+        col.setContentsMargins(20, 4, 20, 22)
         col.setSpacing(6)
         self._col = col
 
@@ -107,18 +112,34 @@ class SettingsPanel(QFrame):
         # -- Transcription ------------------------------------------------- #
         col.addWidget(self._section("Transcription"))
         model_head = QHBoxLayout()
-        model_head.addWidget(label("Model", "label"))
+        model_head.addWidget(label("Quality", "label"))
         model_head.addStretch()
         self.manage = IconButton("Manage models", "box", variant="link", color="accent", size=14)
         self.manage.clicked.connect(self.manage_models.emit)
         model_head.addWidget(self.manage)
         col.addLayout(model_head)
+        self.preset = Segmented([(k, core.PRESET_LABELS[k], "") for k in ("fast", "balanced", "best", "custom")])
+        col.addWidget(self.preset)
+        self.preset_hint = label("", "caption", wrap=True)
+        col.addWidget(self.preset_hint)
+
+        self.custom_box = QWidget()          # Custom: the model and the speed, chosen by hand
+        custom = QVBoxLayout(self.custom_box)
+        custom.setContentsMargins(0, 2, 0, 0)
+        custom.setSpacing(6)
+        custom.addWidget(label("Model", "label"))
         self.model = ComboBox()
         for name, _desc in core.MODELS:
             self.model.addItem(core.model_label(name), name)
-        col.addWidget(self.model)
+        custom.addWidget(self.model)
         self.model_hint = label("", "caption", wrap=True)
-        col.addWidget(self.model_hint)
+        custom.addWidget(self.model_hint)
+        custom.addSpacing(2)
+        custom.addWidget(label("Speed or accuracy", "label"))
+        self.quality = Segmented([("fast", "Fastest", ""), ("balanced", "Balanced", ""),
+                                  ("accurate", "Accurate", "")])
+        custom.addWidget(self.quality)
+        col.addWidget(self.custom_box)
 
         self.language = ComboBox()
         self.language.setMaxVisibleItems(14)
@@ -140,6 +161,11 @@ class SettingsPanel(QFrame):
         self.prompt.setClearButtonEnabled(True)
         self._field("Names and terms (optional)", self.prompt,
                     "Helps spell names, places and jargon that appear in the recordings.")
+        col.addSpacing(8)
+        self.guard = ToggleSwitch()
+        col.addLayout(self._switch_row("Remove made-up text",
+                                       "Skips lines Whisper invents over silence or music, like "
+                                       "“Thanks for watching”.", self.guard))
 
         # -- Output ---------------------------------------------------------- #
         self._divider()
@@ -159,7 +185,7 @@ class SettingsPanel(QFrame):
         tokens.addWidget(label("Insert:", "caption"))
         self._token_buttons = []
         for token, tip in (("{name}", "The recording's name"), ("{date}", "Today's date, e.g. 2026-10-24"),
-                           ("{time}", "The time, e.g. 14-32"), ("{model}", "The model used, e.g. medium")):
+                           ("{time}", "The time, e.g. 14-32"), ("{model}", "The model used, e.g. turbo")):
             b = IconButton(token, variant="link", tooltip=tip)
             b.clicked.connect(lambda _=False, t=token: self._insert_token(t))
             tokens.addWidget(b)
@@ -195,12 +221,7 @@ class SettingsPanel(QFrame):
 
         # -- Performance ------------------------------------------------------- #
         self._divider()
-        col.addWidget(self._section("Speed"))
-        col.addWidget(label("Speed or accuracy", "label"))
-        self.quality = Segmented([("fast", "Fastest", ""), ("balanced", "Balanced", ""),
-                                  ("accurate", "Accurate", "")])
-        col.addWidget(self.quality)
-
+        col.addWidget(self._section("Performance"))
         self.device = ComboBox()
         self.device.addItem("Automatic", "auto")
         self.device.addItem("Processor (CPU)", "cpu")
@@ -271,10 +292,11 @@ class SettingsPanel(QFrame):
         self.model.currentIndexChanged.connect(lambda *_: self._emit())
         for combo in (self.language, self.device, self.threads):
             combo.currentIndexChanged.connect(lambda *_: self._emit())
-        for switch in (self.overwrite, self.vad, self.keep_awake, self.notify):
+        for switch in (self.overwrite, self.vad, self.keep_awake, self.notify, self.guard):
             switch.toggled.connect(lambda *_: self._emit())
         self.task.changed.connect(lambda *_: self._emit())
         self.quality.changed.connect(lambda *_: self._emit())
+        self.preset.changed.connect(lambda *_: self._emit())
         self.formats.changed.connect(lambda *_: self._emit())
         self.prompt.editingFinished.connect(self._emit)
         self.name_edit.textEdited.connect(lambda *_: self._refresh_names())
@@ -317,7 +339,7 @@ class SettingsPanel(QFrame):
     def _inputs(self):
         return (self.model, self.language, self.device, self.threads, self.overwrite, self.vad,
                 self.keep_awake, self.notify, self.task, self.quality, self.formats, self.prompt,
-                self.name_edit)
+                self.name_edit, self.preset, self.guard)
 
     def load(self, cfg: AppConfig):
         self.cfg = cfg
@@ -337,6 +359,8 @@ class SettingsPanel(QFrame):
         self.notify.setChecked(cfg.notify)
         self.task.set_value(cfg.task)
         self.quality.set_value(cfg.quality)
+        self.preset.set_value(cfg.preset)
+        self.guard.setChecked(cfg.guard)
         self.formats.set_values(cfg.formats)
         self.prompt.setText(cfg.prompt)
         self.name_edit.setText(cfg.name_pattern)
@@ -350,7 +374,15 @@ class SettingsPanel(QFrame):
 
     def _emit(self):
         c = self.cfg
-        c.model = self.model.currentData()
+        preset = self.preset.value() or "balanced"
+        if preset != c.preset:                       # picking a preset sets the model and speed
+            c.preset = preset
+            c.apply_preset()
+            self._show_choice()
+        else:
+            c.model = self.model.currentData()
+            c.quality = self.quality.value() or "accurate"
+            c.preset = preset if preset == "custom" else core.preset_for(c.model, c.quality)
         c.language = self.language.currentData()
         c.device = self.device.currentData()
         c.threads = self.threads.currentData()
@@ -359,7 +391,7 @@ class SettingsPanel(QFrame):
         c.keep_awake = self.keep_awake.isChecked()
         c.notify = self.notify.isChecked()
         c.task = self.task.value() or "transcribe"
-        c.quality = self.quality.value() or "accurate"
+        c.guard = self.guard.isChecked()
         c.formats = self.formats.values() or ["txt"]
         c.prompt = self.prompt.text().strip()
         self.refresh_hints()
@@ -368,14 +400,20 @@ class SettingsPanel(QFrame):
     def refresh_hints(self):
         """The small explanatory lines under each control."""
         c = self.cfg
-        mb = core.model_size_mb(c.model)
-        have = core.model_on_disk(c.model, c.models_path)
-        state = "on this computer" if have else f"{human_mb(mb)}, downloaded on first use"
-        self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state}")
+        model = c.run_model
+
+        def state(name):
+            if core.model_on_disk(name, c.models_path):
+                return "on this computer"
+            return f"{human_mb(core.model_size_mb(name))}, downloaded on first use"
+        self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state(c.model)}")
+        self.preset_hint.setText(f"{PRESET_HINT.get(c.preset, '')}\n{core.model_label(model)} model  ·  {state(model)}")
+        self.custom_box.setVisible(c.preset == "custom")
+        self.preset_hint.setVisible(c.preset != "custom")
         if c.task == "translate":
             note = "Speech in any language is written in English."
-            if c.model == "turbo":
-                note += " The Turbo model translates poorly; pick Medium or Large."
+            if model != c.model:
+                note += f" Turbo can't translate, so the {core.model_label(model)} model is used for this."
             self.task_hint.setText(note)
             self.task_hint.show()
         else:
@@ -384,11 +422,20 @@ class SettingsPanel(QFrame):
         self.out_reset.setVisible(bool(c.out_dir))
         self._refresh_device_hint()
 
+    def _show_choice(self):
+        """Point the Custom controls at the model and speed a preset just chose."""
+        for w in (self.model, self.quality):
+            w.blockSignals(True)
+        self.model.setCurrentIndex(max(0, self.model.findData(self.cfg.model)))
+        self.quality.set_value(self.cfg.quality)
+        for w in (self.model, self.quality):
+            w.blockSignals(False)
+
     def _refresh_names(self):
         """Live example of the file names, as the pattern is typed."""
         c = self.cfg
         pattern = self.name_edit.text() or "{name}"
-        stem = core.output_stem(Path("Interview.mp3"), pattern, model=c.model)
+        stem = core.output_stem(Path("Interview.mp3"), pattern, model=c.run_model)
         names = [core.output_path(Path("Interview.mp3"), None, f, stem).name for f in c.formats]
         self.formats_hint.setText("Interview.mp3  →  " + ",  ".join(names))
         self.name_reset.setVisible(pattern.strip() != "{name}")
@@ -462,6 +509,7 @@ class SettingsPanel(QFrame):
         """While transcribing, everything except the look and feel is read-only."""
         for w in (self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
                   self.vad, self.task, self.quality, self.formats, self.prompt, self.device,
+                  self.preset, self.guard,
                   self.threads, self.manage, self.name_edit, self.name_reset, *self._token_buttons):
             w.setEnabled(not locked)
         self.lock_note.setVisible(locked)
@@ -473,4 +521,5 @@ class SettingsPanel(QFrame):
         if c.task == "translate":
             lang += " → English"
         fmts = " + ".join(FORMAT_SHORT.get(f, f) for f in c.formats[:3]) + ("…" if len(c.formats) > 3 else "")
-        return f"{core.model_label(c.model)}   ·   {lang}   ·   {fmts}"
+        quality = core.PRESET_LABELS[c.preset] if c.preset != "custom" else core.model_label(c.run_model)
+        return f"{quality}   ·   {lang}   ·   {fmts}"

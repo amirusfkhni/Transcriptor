@@ -61,14 +61,18 @@ def test_engine_options_reach_the_model(media_dir, fake_engine):
     settings = core.Settings(quality="fast", prompt="Lucía, FFT", task="translate", device="cpu",
                              threads=6, models_dir=media_dir / "models")
     core.run_batch(settings, core.JobQueue([media_dir / "a.mp3"]), collect([]), threading.Event(), eng)
-    assert eng.options == {"beam_size": 1, "prompt": "Lucía, FFT", "task": "translate"}
+    assert eng.options == {"beam_size": 1, "prompt": "Lucía, FFT", "task": "translate", "words": True,
+                           "guard": True}
     assert eng.load_options["device"] == "cpu" and eng.load_options["threads"] == 6
     assert eng.load_options["models_dir"] == media_dir / "models"
 
 
 def test_settings_defaults():
     s = core.Settings()
-    assert s.all_formats == ["txt"] and s.beam_size == 5
+    assert s.all_formats == ["txt"] and s.beam_size == 3 and s.model == "turbo" and s.guard
+    assert core.Settings(task="translate").model == "large"          # Turbo can't translate
+    assert core.Settings(task="translate", model="small").model == "small"
+    assert not s.subtitles and core.Settings(formats=("txt", "vtt")).subtitles
     assert core.Settings(formats=("srt", "srt", "bogus")).all_formats == ["srt"]
     assert 4 <= core.auto_threads() <= 16
 
@@ -273,7 +277,13 @@ def test_engine_hands_decoded_audio_to_the_model(tmp_path):
                    beam_size=3, prompt=" Lucía ", task="translate")
     assert isinstance(seen["audio"], np.ndarray) and len(seen["audio"]) == 32000
     assert seen["kw"] == {"language": "en", "beam_size": 3, "vad_filter": False, "task": "translate",
-                          "clip_timestamps": [1.0], "initial_prompt": "Lucía"}
+                          "clip_timestamps": [1.0], "initial_prompt": "Lucía", "word_timestamps": False}
+
+    # With the guard each window is decoded afresh, so the prompt goes in as hotwords (every window).
+    eng.transcribe(tmp_path / "a.wav", None, True, prompt="Lucía", words=True, guard=True)
+    assert seen["kw"] == {"language": None, "beam_size": 5, "vad_filter": True, "task": "transcribe",
+                          "word_timestamps": True, "condition_on_previous_text": False,
+                          "hallucination_silence_threshold": 2.0, "hotwords": "Lucía"}
 
 
 def test_installer_open_with_list_matches_the_app():

@@ -114,14 +114,14 @@ deletes any transcripts.
 
 | Setting | What it does |
 | --- | --- |
-| **Model** | Tiny to Large: bigger is more accurate but slower. See [choosing a model](#choosing-a-model). |
+| **Quality** | *Fast*, *Balanced* (default) or *Best*: the Small, Turbo or Large model. *Custom* picks the model and speed yourself. See [choosing a model](#choosing-a-model). |
 | **Spoken language** | Auto-detect, or pick the language for slightly better results on short or noisy clips. |
 | **Result** | *Same language*, or an *English translation* of speech in any language. |
 | **Names and terms** | Words the recordings contain that Whisper may not know, like people, places and jargon. |
+| **Remove made-up text** | Leaves out lines Whisper invents over silence or music, like "Thanks for watching". On by default. |
 | **Save as** | Any combination of TXT, Timestamps, SRT, VTT and JSON. |
 | **File name** | How transcripts are named, for example `{name}` (default) or `{date} {name}`. See [naming](#naming-transcripts). |
 | **Save to** | Next to each recording (default), or one folder for everything. Also on the main screen. |
-| **Speed or accuracy** | *Fastest*, *Balanced* or *Most accurate* (default). Fastest is roughly 2-3× quicker. |
 | **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. |
 | **Processor threads** | How many CPU cores to use. Automatic is right for almost everyone. |
 | **Skip silence** | Faster on recordings with long pauses, but may drop very quiet speech. Off by default. |
@@ -158,8 +158,8 @@ becomes **Resume**. Press it and transcription picks up at that exact timestamp,
 | **Tiny** | 75 MB | fastest | basic | quick drafts of clear speech |
 | **Base** | 145 MB | very fast | fair | clear speech on a slow computer |
 | **Small** | 484 MB | fast | decent | everyday use on a slow computer |
-| **Medium** | 1.5 GB | moderate | good | **the default**, a solid balance |
-| **Turbo** | 1.6 GB | fast for its quality | near Large | the best value when accuracy matters (not for translating) |
+| **Medium** | 1.5 GB | moderate | good | a solid balance on older computers |
+| **Turbo** | 1.6 GB | fast for its quality | near Large | **the default** (*Balanced*); translation uses Large instead |
 | **Large** | 3.0 GB | slowest | best | difficult audio, strong accents, noise, translation |
 
 ### Graphics cards

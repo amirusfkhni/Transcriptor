@@ -109,7 +109,7 @@ class ModelRow(QFrame):
         shared = have and where != core.model_dir(self.name, cfg.models_path)
         downloading = self.dialog.downloads.active(self.name)
         partial = 0 if have else core.folder_size(core.model_dir(self.name, cfg.models_path))
-        current = cfg.model == self.name
+        current = cfg.run_model == self.name
         size = human_mb(core.model_size_mb(self.name))
         self.setProperty("current", "true" if current else "false")
         self.style().unpolish(self)
@@ -231,7 +231,7 @@ class ModelsDialog(QDialog):
         self.refresh()
 
     def use(self, name):
-        self.cfg.model = name
+        self.cfg.choose_model(name)
         self.model_chosen.emit(name)
         self.refresh()
 
