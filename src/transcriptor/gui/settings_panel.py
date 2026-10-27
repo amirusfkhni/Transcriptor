@@ -234,6 +234,22 @@ class SettingsPanel(QFrame):
         col.addLayout(self._switch_row("Notify me when done",
                                        "Show a desktop notification when a batch finishes in the "
                                        "background.", self.notify))
+        col.addSpacing(8)
+        self.watch = ToggleSwitch()
+        col.addLayout(self._switch_row("Watch a folder",
+                                       "New recordings saved there are transcribed automatically "
+                                       "while Transcriptor is open.", self.watch))
+        self.watch_row = QWidget()
+        watch_row = QHBoxLayout(self.watch_row)
+        watch_row.setContentsMargins(0, 2, 0, 0)
+        watch_row.setSpacing(8)
+        self.watch_dir = QLineEdit()
+        self.watch_dir.setReadOnly(True)
+        self.watch_browse = IconButton("Change", "folder", size=16, color="text")
+        self.watch_browse.clicked.connect(self._browse_watch)
+        watch_row.addWidget(self.watch_dir, 1)
+        watch_row.addWidget(self.watch_browse)
+        col.addWidget(self.watch_row)
 
         # -- Appearance -------------------------------------------------------- #
         self._divider()
@@ -279,6 +295,7 @@ class SettingsPanel(QFrame):
         self.prompt.editingFinished.connect(self._emit)
         self.name_edit.textEdited.connect(lambda *_: self._refresh_names())
         self.name_edit.editingFinished.connect(lambda: self._set_pattern(self.name_edit.text()))
+        self.watch.toggled.connect(self._on_watch)
         self.appearance.changed.connect(self._on_theme)
         self.accent.changed.connect(self._on_accent)
         self.text_size.changed.connect(self._on_text_size)
@@ -343,6 +360,10 @@ class SettingsPanel(QFrame):
         self.prompt.setText(cfg.prompt)
         self.name_edit.setText(cfg.name_pattern)
         self.out.setText(cfg.out_dir)
+        self.watch.blockSignals(True)
+        self.watch.setChecked(cfg.watch and bool(cfg.watch_dir))
+        self.watch.blockSignals(False)
+        self._refresh_watch()
         for w in self._inputs():
             w.blockSignals(False)
         self.appearance.set_value(cfg.theme)
@@ -467,6 +488,28 @@ class SettingsPanel(QFrame):
     def set_text_size(self, px: int):
         """Highlight the preset that matches *px* (none, if it was zoomed to another size)."""
         self.text_size.set_value(str(px))
+
+    def _on_watch(self, on):
+        if on and not self.cfg.watch_dir and not self._browse_watch():
+            self.watch.setChecked(False)            # no folder chosen: stay off
+            return
+        self.cfg.watch = on
+        self._refresh_watch()
+        self.changed.emit()
+
+    def _browse_watch(self) -> bool:
+        folder = QFileDialog.getExistingDirectory(self, "Choose a folder to watch for new recordings",
+                                                  self.cfg.watch_dir)
+        if not folder:
+            return False
+        self.cfg.watch_dir = folder
+        self._refresh_watch()
+        self.changed.emit()
+        return True
+
+    def _refresh_watch(self):
+        self.watch_dir.setText(self.cfg.watch_dir)
+        self.watch_row.setVisible(self.watch.isChecked())
 
     def _browse(self):
         folder = QFileDialog.getExistingDirectory(self, "Choose where transcripts are saved", self.cfg.out_dir)

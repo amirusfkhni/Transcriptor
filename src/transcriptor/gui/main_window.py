@@ -33,6 +33,7 @@ from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel,
 from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
 from .theme import theme
 from .transcript import TranscriptView
+from .watcher import FolderWatcher
 from .widgets import IconButton, Menu, Splitter, Toast, label
 from .worker import BatchRunner
 
@@ -106,6 +107,8 @@ class MainWindow(QMainWindow):
         self.model = QueueModel(self)
         self.runner = BatchRunner(parent=self)
         self.downloads = Downloads(self)        # model manager downloads outlive its dialog
+        self.watcher = FolderWatcher(self)      # Settings > Watch a folder
+        self.watcher.found.connect(self._on_watched)
         self.jobs = None
         self.running = None            # Item being transcribed
         self.loading = False
@@ -137,6 +140,7 @@ class MainWindow(QMainWindow):
         if initial_paths:
             self.add_paths(initial_paths)
         self._refresh_counts()
+        self._refresh_watch()
         self._idle_status()
         self._update_save_button()
         self.refresh_history()
@@ -494,6 +498,7 @@ class MainWindow(QMainWindow):
             self.settings_panel.hide()
 
     def _on_settings_changed(self):
+        self._refresh_watch()
         self._attach_resume()
         self._update_summary()
         self._update_save_button()
@@ -598,6 +603,40 @@ class MainWindow(QMainWindow):
         self.live_btn.hide()
         if not self.find_bar.isHidden():
             self._find()
+
+    # -- watched folder ----------------------------------------------------------- #
+    def _refresh_watch(self):
+        folder = self.cfg.watch_dir if self.cfg.watch else None
+        if folder and not Path(folder).is_dir():
+            self.toast.show_message("The watched folder no longer exists - choose another in Settings", "error")
+            folder = None
+        self.watcher.watch(folder, self._needs_nothing)
+        if not self.runner.is_running():
+            self._idle_status()
+
+    def _needs_nothing(self, path: Path) -> bool:
+        """Already queued, or already transcribed: the watched folder leaves it alone."""
+        if any(it.path == path for it in self.model.items):
+            return True
+        out = Path(self.cfg.out_dir) if self.cfg.out_dir else None
+        return core.has_any_transcript(path, out, self.cfg.name_pattern)
+
+    def _on_watched(self, paths):
+        added = self.model.add_paths(paths)
+        if not added:
+            return
+        self._attach_resume()
+        names = [Path(p).name for p in paths]
+        self.toast.show_message(f"New recording: {names[0]}" if added == 1 else f"{added} new recordings", "ok")
+        if self.runner.is_running():
+            self._sync_queue()
+            self._update_overall()
+        elif self.cfg.out_dir and not Path(self.cfg.out_dir).is_dir():
+            self.toast.show_message("The output folder no longer exists - choose another in Settings", "error", 4200)
+        else:                                    # start right away, leaving finished files as they are
+            self.last_out_dir = Path(self.cfg.out_dir) if self.cfg.out_dir else Path(paths[0]).parent
+            self.t0 = time.time()
+            self._launch()
 
     def show_welcome(self):
         """The first-run choices: the usual language and Fast / Balanced / Best."""
@@ -1126,7 +1165,10 @@ class MainWindow(QMainWindow):
         n = len(self.model.items)
         paused = len(self._paused_items())
         extra = f"  ·  {paused} paused, will resume" if paused else ""
-        self.status_label.setText(f"{n} file{'s' if n != 1 else ''} ready{extra}" if n else "Add files to begin")
+        text = f"{n} file{'s' if n != 1 else ''} ready{extra}" if n else "Add files to begin"
+        if self.watcher.active:
+            text += f"  ·  watching “{self.watcher.folder.name}” for new recordings"
+        self.status_label.setText(text)
         self.stats_label.setText("")
         self.bar.setValue(0)
 

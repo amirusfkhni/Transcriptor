@@ -55,6 +55,8 @@ class AppConfig:
     # behaviour
     keep_awake: bool = True           # stop Windows from sleeping mid-batch
     notify: bool = True               # desktop notification when a batch finishes
+    watch: bool = False               # transcribe new recordings saved to watch_dir (while open)
+    watch_dir: str = ""
     # appearance
     theme: str = "system"
     accent: str = "system"            # "system" or a #rrggbb colour
@@ -112,7 +114,9 @@ class AppConfig:
             self.split = None
         if not isinstance(self.font_size, int) or not 11 <= self.font_size <= 28:
             self.font_size = d.font_size
-        for name in ("prompt", "out_dir", "models_dir", "name_pattern"):
+        if not isinstance(self.watch, bool):
+            self.watch = False
+        for name in ("prompt", "out_dir", "models_dir", "name_pattern", "watch_dir"):
             if not isinstance(getattr(self, name), str):
                 setattr(self, name, "")
         if not self.name_pattern.strip():

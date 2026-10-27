@@ -400,3 +400,41 @@ def test_first_run_welcome(window, tmp_path, monkeypatch):
     skipped = WelcomeDialog(config.AppConfig(), window)
     skipped.reject()                                            # Skip keeps the defaults
     assert skipped.cfg.preset == "balanced" and skipped.cfg.language is None
+
+
+def test_watched_folder_picks_up_finished_recordings(window, tmp_path, monkeypatch):
+    from transcriptor.gui.watcher import FolderWatcher
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    (inbox / "old.mp3").write_bytes(b"x" * 10)
+    (inbox / "old.txt").write_text("already transcribed")
+    (inbox / "waiting.m4a").write_bytes(b"x" * 10)          # arrived while the app was closed
+    (inbox / "notes.docx").write_bytes(b"not media")
+    w = FolderWatcher()
+    got = []
+    w.found.connect(got.extend)
+    w.watch(inbox, lambda p: core.has_any_transcript(p))
+    assert got == []                                          # seen once: may still be growing
+    w.scan()
+    assert [p.name for p in got] == ["waiting.m4a"]
+    (inbox / "new.wav").write_bytes(b"x" * 5)
+    w.scan()
+    (inbox / "new.wav").write_bytes(b"x" * 50)                # still being written
+    w.scan()
+    assert [p.name for p in got] == ["waiting.m4a"]
+    w.scan()
+    assert [p.name for p in got] == ["waiting.m4a", "new.wav"]
+    w.scan()
+    assert len(got) == 2                                      # each file only once
+    w.watch(None)
+    assert not w.active
+
+    # In the window: new recordings join the queue and transcription starts by itself.
+    started = []
+    monkeypatch.setattr(window, "_launch", lambda: started.append(True))
+    window.cfg.watch, window.cfg.watch_dir = True, str(inbox)
+    window._refresh_watch()
+    assert window.watcher.active and "watching" in window.status_label.text()
+    window._on_watched([inbox / "new.wav"])
+    assert [it.path.name for it in window.model.items] == ["new.wav"] and started
+    assert window._needs_nothing(inbox / "new.wav") and window._needs_nothing(inbox / "old.mp3")
