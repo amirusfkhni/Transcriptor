@@ -328,8 +328,12 @@ def test_taskbar_com_works_on_windows(window):
     bar = winfx.TaskbarProgress(window)
     assert bar._obj, f"ITaskbarList3 could not be created: {bar.error}"
     bar.set(0.4)
+    bar.wait()
+    assert bar.error is None, bar.error
     bar.set(0, winfx.TaskbarProgress.INDETERMINATE)
     bar.clear()
+    bar.wait()
+    assert bar.error is None, bar.error
 
 
 def test_the_whole_window_paints(window, media_dir):
