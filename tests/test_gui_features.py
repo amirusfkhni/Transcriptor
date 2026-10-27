@@ -1,8 +1,11 @@
 """Settings, transcript tools, model manager and the frozen-app safeguards."""
 
 import json
+import os
 import sys
 from pathlib import Path
+
+import pytest
 
 from transcriptor import config, core
 
@@ -197,6 +200,12 @@ def test_bold_selected_labels_fit_their_buttons(window):
     from PySide6.QtGui import QFontDatabase
 
     from transcriptor.gui.theme import pick_font_family, theme
+    if pick_font_family() == "Sans Serif":
+        # e.g. Qt's offscreen platform on Windows, which has no fonts: text is measured with a
+        # placeholder twice as wide as real text. CI runs this test on the real Windows display.
+        if os.environ.get("REQUIRE_REAL_FONTS"):
+            pytest.fail("no real UI font found, but this run must check the layout with one")
+        pytest.skip("no real UI font on this display platform")
     fonts = [pick_font_family()] + (["DejaVu Sans"] if "DejaVu Sans" in QFontDatabase.families() else [])
     for family in fonts:
         theme.font_family = family
