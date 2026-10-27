@@ -192,15 +192,23 @@ def test_stopping_a_download_says_so(window):
 
 def test_bold_selected_labels_fit_their_buttons(window):
     """Selected chips and segments turn bold; the bold label must not spill over the edges,
-    and no row may be wider than the panel. Measured with DejaVu Sans, which is wider than
-    Segoe UI, so it holds on Windows too."""
+    and no row may be wider than the panel. Checked with the font the app picks on this
+    system (Segoe UI on Windows) and, where installed, the wider DejaVu Sans."""
+    from PySide6.QtGui import QFontDatabase
+
+    from transcriptor.gui.theme import pick_font_family, theme
+    fonts = [pick_font_family()] + (["DejaVu Sans"] if "DejaVu Sans" in QFontDatabase.families() else [])
+    for family in fonts:
+        theme.font_family = family
+        theme.apply()
+        _check_settings_fit(window)
+
+
+def _check_settings_fit(window):
     from PySide6.QtGui import QFont, QFontMetrics
     from PySide6.QtWidgets import QApplication
 
-    from transcriptor.gui.theme import theme
     from transcriptor.gui.widgets import BOLD_WHEN_CHECKED, IconButton
-    theme.font_family = "DejaVu Sans"
-    theme.apply()
     panel = window.settings_panel
     panel.formats.set_values(core.FORMAT_KEYS)
     window.resize(1120, 740)

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QStyledItemDelegate,
     QWidget,
 )
@@ -176,7 +177,11 @@ class ToggleSwitch(QAbstractButton):
 
 
 class Segmented(QWidget):
-    """A row of mutually exclusive buttons (e.g. System / Light / Dark)."""
+    """A row of mutually exclusive buttons (e.g. System / Light / Dark).
+
+    The buttons share the row equally whatever their size hints say: on Windows the style
+    asks for far more width than the short labels need, which used to push the whole
+    Settings panel wider than its frame."""
 
     changed = Signal(str)
 
@@ -190,6 +195,7 @@ class Segmented(QWidget):
         for value, label, icon in options:
             b = IconButton(label, icon, variant="segment", color="text2", size=16)
             b.setCheckable(True)
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             b.clicked.connect(lambda _=False, v=value: self.set_value(v, emit=True))
             lay.addWidget(b, 1)
             self._buttons[value] = b
