@@ -158,7 +158,7 @@ QPushButton[variant="segment"]:checked {{ background: {css(t.accent_soft)}; bord
 QPushButton[variant="segment"]:disabled, QPushButton[variant="chip"]:disabled {{
     background: {t.control_disabled}; color: {t.text_disabled}; border-color: {t.divider}; }}
 QPushButton[variant="chip"] {{ background: {t.control}; border: 1px solid {t.control_border};
-                              border-radius: 15px; padding: 5px 12px; min-height: 18px;
+                              border-radius: 15px; padding: 5px 11px; min-height: 18px; min-width: 0;
                               font-size: 13px; color: {t.text2}; }}
 QPushButton[variant="chip"]:hover {{ background: {t.control_hover}; }}
 QPushButton[variant="chip"]:checked {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent};

@@ -19,7 +19,7 @@ def test_name_pattern_tokens():
     when = 1792850000.0                     # a fixed moment
     stem = core.output_stem(Path("Talk.mp3"), "{date} {name} ({model})", model="small", when=when)
     import time
-    assert stem == time.strftime("%Y-%m-%d", time.localtime(when)) + " Talk (small)"
+    assert stem == time.strftime("%Y-%m-%d", time.localtime(when)) + " Talk (Small)"
     assert core.output_stem(Path("Talk.mp3"), "{name} - transcript") == "Talk - transcript"
     assert core.output_stem(Path("Talk.mp3"), "", custom="My notes") == "My notes"
     assert core.output_stem(Path("Talk.mp3"), "{unknown}") == "{unknown}"   # left as typed

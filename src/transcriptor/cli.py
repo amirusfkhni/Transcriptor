@@ -69,7 +69,7 @@ class Console:
 
     def __call__(self, kind, **d):
         if kind == "loading":
-            self._say(f"Loading the '{d['model']}' model...")
+            self._say(f"Loading the {core.model_label(d['model'])} model...")
         elif kind == "download":
             mb, total = d["done"] / 1048576, d["total"] / 1048576
             if sys.stdout.isatty():
@@ -161,14 +161,14 @@ def list_models(models_dir):
     print(f"Models folder: {models_dir or core.default_models_dir()}\n")
     for name, desc in core.MODELS:
         state = "downloaded" if core.model_on_disk(name, models_dir) else f"{core.model_size_mb(name):,} MB"
-        print(f"  {name:<8} {state:<12} {desc}")
+        print(f"  {core.model_label(name):<8} {state:<12} {desc}")
     return 0
 
 
 def download(name, models_dir):
     def show(done, total):
         print(f"\r  {done / 1048576:,.0f} of about {total / 1048576:,.0f} MB", end="", flush=True)
-    print(f"Downloading the '{name}' model...")
+    print(f"Downloading the {core.model_label(name)} model...")
     try:
         path = core.download_model(name, models_dir, progress=show)
     except KeyboardInterrupt:

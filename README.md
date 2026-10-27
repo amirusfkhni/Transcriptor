@@ -39,17 +39,31 @@ Drop in recordings, get accurate transcripts and subtitles. Nothing ever leaves 
 
 ## Download
 
-Get the latest version from the **[Releases page](https://github.com/amirusfkhni/Transcriptor/releases/latest)**:
+### **[⬇ Download Transcriptor for Windows](https://github.com/amirusfkhni/Transcriptor/releases/latest)**
+
+On the Releases page, under *Assets*, pick one of:
 
 | | |
 | --- | --- |
 | **`Transcriptor-x.y.z-setup.exe`** (recommended) | Installs in a few seconds, without administrator rights. Adds a Start menu entry and, if you like, a desktop icon plus *Send to* and *Open with* entries in File Explorer. Uninstall from *Settings → Apps*. |
 | **`Transcriptor-x.y.z-portable.zip`** | No installation: unzip anywhere (a USB stick works) and run `Transcriptor.exe`. Settings and models stay in a `data` folder next to it. |
 
-The first time you use a model it is downloaded once, from 75 MB (`tiny`) to 3 GB (`large`). The app shows the
+> The green **Code → Download ZIP** button gives you the source code only, not the app. Use the Releases link above.
+
+The first time you use a model it is downloaded once, from 75 MB (Tiny) to 3 GB (Large). The app shows the
 progress, and you can manage models any time under *Settings → Manage models*. Models you already have from
 Transcriptor 1.0 or another faster-whisper app (in the shared Hugging Face folder,
 `%USERPROFILE%\.cache\huggingface\hub`) are found and used without downloading them again.
+
+### Updating
+
+Download the new `setup.exe` and run it. It updates the installed app in place, and your **settings, history
+and downloaded models are kept**: they live in your user folders, not in the app's folder (see
+[where things are kept](#where-things-are-kept)). There is no need to uninstall first. Even uninstalling keeps
+them, unless you tick the box that offers to remove them.
+
+With the portable version, unzip the new version **over the old folder**: the `data` folder with your settings,
+history and models is left as it is.
 
 > **Windows may warn you, because the app is not code-signed yet.**
 > - **SmartScreen** says "Windows protected your PC": click **More info → Run anyway**.
@@ -100,7 +114,7 @@ deletes any transcripts.
 
 | Setting | What it does |
 | --- | --- |
-| **Model** | Bigger is more accurate but slower. See [choosing a model](#choosing-a-model). |
+| **Model** | Tiny to Large: bigger is more accurate but slower. See [choosing a model](#choosing-a-model). |
 | **Spoken language** | Auto-detect, or pick the language for slightly better results on short or noisy clips. |
 | **Result** | *Same language*, or an *English translation* of speech in any language. |
 | **Names and terms** | Words the recordings contain that Whisper may not know, like people, places and jargon. |
@@ -141,12 +155,12 @@ becomes **Resume**. Press it and transcription picks up at that exact timestamp,
 
 | Model | Download | Speed | Accuracy | Good for |
 | --- | --- | --- | --- | --- |
-| `tiny` | 75 MB | fastest | basic | quick drafts of clear speech |
-| `base` | 145 MB | very fast | fair | clear speech on a slow computer |
-| `small` | 484 MB | fast | decent | everyday use on a slow computer |
-| `medium` | 1.5 GB | moderate | good | **the default**, a solid balance |
-| `turbo` | 1.6 GB | fast for its quality | near `large` | the best value when accuracy matters (not for translating) |
-| `large` | 3.0 GB | slowest | best | difficult audio, strong accents, noise, translation |
+| **Tiny** | 75 MB | fastest | basic | quick drafts of clear speech |
+| **Base** | 145 MB | very fast | fair | clear speech on a slow computer |
+| **Small** | 484 MB | fast | decent | everyday use on a slow computer |
+| **Medium** | 1.5 GB | moderate | good | **the default**, a solid balance |
+| **Turbo** | 1.6 GB | fast for its quality | near Large | the best value when accuracy matters (not for translating) |
+| **Large** | 3.0 GB | slowest | best | difficult audio, strong accents, noise, translation |
 
 ### Graphics cards
 

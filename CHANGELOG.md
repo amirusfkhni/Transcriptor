@@ -18,6 +18,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
   connections are retried automatically and resumed where they stopped, and a model only counts as downloaded
   once all its files are verified. A damaged copy left by the earlier version is repaired automatically: only the
   missing part is downloaded.
+- Selected options in Settings turn bold, and the bold label could spill over both edges of its button. Buttons
+  now leave room for the bold text, and the panel is a little wider.
 - The drop-down arrow kept its old colour after switching between light and dark mode.
 
 ### Added
@@ -49,6 +51,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **Keeps the computer awake** during long batches (can be turned off), and the completion notification can be
   turned off.
 - All 100 languages Whisper supports in the language list.
+- Model names are capitalized (Tiny, Base, Small, Medium, Turbo, Large).
 - Command line: `--format` takes several formats (`-f txt,srt`), plus `--name`, `--translate`, `--prompt`,
   `--quality`, `--device`, `--threads`, `--models-dir`, `--models` and `--download`.
 - Links to check for updates, report a problem and open the log folder, under *Settings → About*.

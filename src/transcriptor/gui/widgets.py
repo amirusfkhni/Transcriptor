@@ -1,7 +1,7 @@
 """Small reusable widgets that give the app its Fluent feel."""
 
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
     QComboBox,
@@ -24,8 +24,15 @@ def _color(spec: str) -> str:
     return spec if spec.startswith("#") else getattr(theme.t, spec)
 
 
+# Variants whose text turns bold when checked (see theme.build_qss).
+BOLD_WHEN_CHECKED = ("segment", "chip")
+
+
 class IconButton(QPushButton):
-    """A button whose icon is recoloured automatically when the theme changes."""
+    """A button whose icon is recoloured automatically when the theme changes.
+
+    Segment and chip buttons turn bold when checked; Qt sizes buttons from the regular
+    text, so without the extra room the bold label would spill over both edges."""
 
     def __init__(self, text="", icon="", variant="", tooltip="", color="text",
                  size=18, parent=None):
@@ -40,6 +47,25 @@ class IconButton(QPushButton):
         self.setIconSize(QSize(size, size))
         theme.changed.connect(self.refresh_icon)
         self.refresh_icon()
+
+    def _bold_room(self) -> int:
+        if self.property("variant") not in BOLD_WHEN_CHECKED or not self.text():
+            return 0
+        regular = QFont(self.font())
+        regular.setWeight(QFont.Normal)
+        bold = QFont(self.font())
+        bold.setWeight(QFont.DemiBold)
+        text = self.text()
+        return max(0, QFontMetrics(bold).horizontalAdvance(text)
+                   - QFontMetrics(regular).horizontalAdvance(text)) + 4
+
+    def sizeHint(self):                           # noqa: N802 (Qt naming)
+        hint = super().sizeHint()
+        return QSize(hint.width() + self._bold_room(), hint.height())
+
+    def minimumSizeHint(self):                    # noqa: N802 (Qt naming)
+        hint = super().minimumSizeHint()
+        return QSize(hint.width() + self._bold_room(), hint.height())
 
     def set_icon_name(self, name: str, color: str = ""):
         self._icon_name = name
@@ -191,12 +217,8 @@ class ChipGroup(QWidget):
         lay.setSpacing(6)
         self._buttons = {}
         for value, text, tip in options:
-            b = QPushButton(text)
-            b.setProperty("variant", "chip")
+            b = IconButton(text, variant="chip", tooltip=tip)
             b.setCheckable(True)
-            b.setToolTip(tip)
-            b.setCursor(Qt.PointingHandCursor)
-            b.setFocusPolicy(Qt.TabFocus)
             b.clicked.connect(lambda on, v=value: self._clicked(v, on))
             lay.addWidget(b)
             self._buttons[value] = b

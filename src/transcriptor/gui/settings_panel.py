@@ -72,7 +72,7 @@ class SettingsPanel(QFrame):
         super().__init__(parent)
         self.setObjectName("Flyout")
         self.cfg = cfg
-        self.setFixedWidth(400)
+        self.setFixedWidth(420)
         self._gpu = None                # detected lazily: importing CUDA bits is slow
 
         root = QVBoxLayout(self)
@@ -115,7 +115,7 @@ class SettingsPanel(QFrame):
         col.addLayout(model_head)
         self.model = ComboBox()
         for name, _desc in core.MODELS:
-            self.model.addItem(name, name)
+            self.model.addItem(core.model_label(name), name)
         col.addWidget(self.model)
         self.model_hint = label("", "caption", wrap=True)
         col.addWidget(self.model_hint)
@@ -130,7 +130,7 @@ class SettingsPanel(QFrame):
         col.addSpacing(8)
         col.addWidget(label("Result", "label"))
         self.task = Segmented([("transcribe", "Same language", "file-audio"),
-                               ("translate", "English translation", "globe")])
+                               ("translate", "In English", "globe")])
         col.addWidget(self.task)
         self.task_hint = label("", "caption", wrap=True)
         col.addWidget(self.task_hint)
@@ -198,7 +198,7 @@ class SettingsPanel(QFrame):
         col.addWidget(self._section("Speed"))
         col.addWidget(label("Speed or accuracy", "label"))
         self.quality = Segmented([("fast", "Fastest", ""), ("balanced", "Balanced", ""),
-                                  ("accurate", "Most accurate", "")])
+                                  ("accurate", "Accurate", "")])
         col.addWidget(self.quality)
 
         self.device = ComboBox()
@@ -375,7 +375,7 @@ class SettingsPanel(QFrame):
         if c.task == "translate":
             note = "Speech in any language is written in English."
             if c.model == "turbo":
-                note += " The turbo model translates poorly; pick medium or large."
+                note += " The Turbo model translates poorly; pick Medium or Large."
             self.task_hint.setText(note)
             self.task_hint.show()
         else:
@@ -473,4 +473,4 @@ class SettingsPanel(QFrame):
         if c.task == "translate":
             lang += " → English"
         fmts = " + ".join(FORMAT_SHORT.get(f, f) for f in c.formats[:3]) + ("…" if len(c.formats) > 3 else "")
-        return f"{c.model}   ·   {lang}   ·   {fmts}"
+        return f"{core.model_label(c.model)}   ·   {lang}   ·   {fmts}"

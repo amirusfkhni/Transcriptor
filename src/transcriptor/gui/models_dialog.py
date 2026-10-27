@@ -76,7 +76,7 @@ class ModelRow(QFrame):
         text.setSpacing(2)
         top = QHBoxLayout()
         top.setSpacing(8)
-        top.addWidget(label(name, "heading"))
+        top.addWidget(label(core.model_label(name), "heading"))
         self.badge = label("In use", "badge")
         top.addWidget(self.badge)
         top.addStretch()
@@ -238,7 +238,7 @@ class ModelsDialog(QDialog):
     def delete(self, name):
         size = human_mb(core.folder_size(core.model_dir(name, self.cfg.models_path)) / 1048576)
         if QMessageBox.question(self, "Delete model",
-                                f"Delete the '{name}' model ({size})?\nIt will be downloaded again "
+                                f"Delete the {core.model_label(name)} model ({size})?\nIt will be downloaded again "
                                 "the next time it is needed.") != QMessageBox.Yes:
             return
         if self.parent() is not None and hasattr(self.parent(), "release_model"):

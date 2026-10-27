@@ -483,7 +483,7 @@ class MainWindow(QMainWindow):
             self.transcript.empty_hint = "Add files, then press Start"
         else:
             self.transcript.empty_hint = (f"Add files, then press Start. The first run downloads the "
-                                          f"{c.model} model ({human_mb(core.model_size_mb(c.model))}) once.")
+                                          f"{core.model_label(c.model)} model ({human_mb(core.model_size_mb(c.model))}) once.")
         self.transcript.viewport().update()
 
     # -- transcript view ------------------------------------------------------- #
@@ -1047,7 +1047,7 @@ class MainWindow(QMainWindow):
         if kind == "loading":
             self.loading = True
             self.downloading = False
-            self.transcript.add_meta(f"Loading the '{d['model']}' model…")
+            self.transcript.add_meta(f"Loading the {core.model_label(d['model'])} model…")
             self._update_overall()
         elif kind == "download_retry":
             self.status_label.setText(f"Connection lost. Trying again in {d['delay']} s…  "
@@ -1055,11 +1055,11 @@ class MainWindow(QMainWindow):
         elif kind == "download":
             if not self.downloading:
                 self.downloading = True
-                self.transcript.add_meta(f"Downloading the '{d['model']}' model "
+                self.transcript.add_meta(f"Downloading the {core.model_label(d['model'])} model "
                                          f"({human_mb(d['total'] / 1048576)}). This happens only once.")
             frac = d["done"] / d["total"] if d["total"] else 0
             self.bar.setValue(int(frac * 1000))
-            self.status_label.setText(f"Downloading the {d['model']} model  ·  "
+            self.status_label.setText(f"Downloading the {core.model_label(d['model'])} model  ·  "
                                       f"{d['done'] / 1048576:,.0f} of {d['total'] / 1048576:,.0f} MB")
             self.stats_label.setText(f"{frac * 100:.0f}%")
         elif kind == "nothing":

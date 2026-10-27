@@ -36,6 +36,11 @@ MODELS = [
 ]
 MODEL_NAMES = [name for name, _ in MODELS]
 
+
+def model_label(name: str) -> str:
+    """How a model is named to people: 'Medium' for the key 'medium'."""
+    return (name or "").capitalize()
+
 # name -> (Hugging Face repository, approximate download size in MB)
 MODEL_FILES = {
     'tiny':   ('Systran/faster-whisper-tiny', 75),
@@ -193,7 +198,7 @@ def output_stem(media: Path, pattern: str = '{name}', custom: str | None = None,
         return clean_name(custom)
     t = time.localtime(when if when is not None else time.time())
     name = (pattern or '{name}').replace('{name}', media.stem).replace('{date}', time.strftime('%Y-%m-%d', t))
-    name = name.replace('{time}', time.strftime('%H-%M', t)).replace('{model}', model or 'whisper')
+    name = name.replace('{time}', time.strftime('%H-%M', t)).replace('{model}', model_label(model) or 'Whisper')
     return clean_name(name) or media.stem
 
 
@@ -747,12 +752,12 @@ def _friendly_download_error(name: str, exc: BaseException) -> str:
     if isinstance(exc, ConnectionError) or any(w in low for w in (
             "connect", "resolve", "timed out", "timeout", "network", "proxy", "offline", "ssl",
             "max retries", "getaddrinfo", "incomplete")):
-        return (f"Could not download the '{name}' model ({model_size_mb(name)} MB). Check your internet "
+        return (f"Could not download the {model_label(name)} model ({model_size_mb(name)} MB). Check your internet "
                 "connection and try again. A model is only downloaded once; after that "
                 "Transcriptor works fully offline.")
     if "no space" in low or "errno 28" in low:
-        return f"Not enough disk space to download the '{name}' model ({model_size_mb(name)} MB)."
-    return f"Could not download the '{name}' model: {text}"
+        return f"Not enough disk space to download the {model_label(name)} model ({model_size_mb(name)} MB)."
+    return f"Could not download the {model_label(name)} model: {text}"
 
 
 def download_model(name: str, models_dir: Path | None = None,
@@ -824,7 +829,7 @@ def download_model(name: str, models_dir: Path | None = None,
         except Exception as exc:
             raise RuntimeError(_friendly_download_error(name, exc)) from exc
         if not is_downloaded(name, models_dir):
-            raise RuntimeError(f"The '{name}' model download is incomplete. Please try again.")
+            raise RuntimeError(f"The {model_label(name)} model download is incomplete. Please try again.")
         return target
     finally:
         lock.release()
@@ -1155,7 +1160,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 stopped = True
                 break
             except Exception as exc:
-                msg = str(exc) if "model" in str(exc) else f"Could not load the '{settings.model}' model: {exc}"
+                msg = str(exc) if "model" in str(exc) else f"Could not load the {model_label(settings.model)} model: {exc}"
                 emit('fatal', message=msg)
                 return
             loaded = True

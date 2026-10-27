@@ -45,7 +45,7 @@ def describe(e: history.Entry) -> str:
     """'14:32 · medium · English → English · TXT, SRT'"""
     parts = [time.strftime("%H:%M", time.localtime(e.finished))]
     if e.model:
-        parts.append(e.model)
+        parts.append(core.model_label(e.model))
     if e.language:
         lang = LANGUAGE_BY_CODE.get(e.language, e.language).split(" (")[0]
         parts.append(lang + (" → English" if e.task == "translate" else ""))

@@ -204,7 +204,7 @@ def test_cli_lists_models(tmp_path, capsys):
     from transcriptor import cli
     assert cli.main(["--models", "--models-dir", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert str(tmp_path) in out and "turbo" in out and "1,620 MB" in out
+    assert str(tmp_path) in out and "Turbo" in out and "1,620 MB" in out
 
 
 # --------------------------------------------------------------------------- #

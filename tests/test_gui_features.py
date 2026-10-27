@@ -79,7 +79,7 @@ def test_download_progress_is_shown(window):
     window.runner._thread = type("T", (), {"is_alive": lambda s: True})()
     window.on_event("loading", {"model": "small"})
     window.on_event("download", {"model": "small", "done": 50 << 20, "total": 200 << 20})
-    assert "Downloading the small model" in window.status_label.text()
+    assert "Downloading the Small model" in window.status_label.text()
     assert window.stats_label.text() == "25%" and window.bar.value() == 250
     assert "only once" in window.transcript.plain()
     window.runner._thread = None
@@ -188,3 +188,40 @@ def test_stopping_a_download_says_so(window):
     window.on_event("done", {"succeeded": 0, "total": 1, "elapsed": 1.0, "stopped": True})
     assert "Download paused" in window.status_label.text()
     window.runner._thread = None
+
+
+def test_bold_selected_labels_fit_their_buttons(window):
+    """Selected chips and segments turn bold; the bold label must not spill over the edges,
+    and no row may be wider than the panel. Measured with DejaVu Sans, which is wider than
+    Segoe UI, so it holds on Windows too."""
+    from PySide6.QtGui import QFont, QFontMetrics
+    from PySide6.QtWidgets import QApplication
+
+    from transcriptor.gui.theme import theme
+    from transcriptor.gui.widgets import BOLD_WHEN_CHECKED, IconButton
+    theme.font_family = "DejaVu Sans"
+    theme.apply()
+    panel = window.settings_panel
+    panel.formats.set_values(core.FORMAT_KEYS)
+    window.resize(1120, 740)
+    window.show()
+    window.open_settings()
+    QApplication.processEvents()
+    viewport = panel.content.parentWidget()
+    assert panel.content.width() <= viewport.width(), "the settings are wider than the panel"
+    buttons = [b for b in panel.findChildren(IconButton) if b.property("variant") in BOLD_WHEN_CHECKED]
+    assert len(buttons) >= 5 + 3 + 3 + 2 + 4                  # formats, theme, quality, result, text size
+    for b in buttons:
+        bold = QFont(b.font())
+        bold.setWeight(QFont.DemiBold)
+        icon = b.iconSize().width() + 4 if not b.icon().isNull() else 0
+        needed = QFontMetrics(bold).horizontalAdvance(b.text()) + icon + 2 * 10   # side padding
+        assert needed <= b.width(), (b.text(), needed, b.width())
+
+
+def test_model_names_are_capitalized(window):
+    panel = window.settings_panel
+    assert [panel.model.itemText(i) for i in range(panel.model.count())] == \
+        ["Tiny", "Base", "Small", "Medium", "Turbo", "Large"]
+    assert window.settings_btn.text().startswith("Medium")
+    assert core.output_stem(core.Path("a.mp3"), "{name} {model}", model="turbo") == "a Turbo"
