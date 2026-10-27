@@ -326,7 +326,7 @@ def test_taskbar_com_works_on_windows(window):
     window.show()
     from transcriptor.gui import winfx
     bar = winfx.TaskbarProgress(window)
-    assert bar._obj, "ITaskbarList3 could not be created"
+    assert bar._obj, f"ITaskbarList3 could not be created: {bar.error}"
     bar.set(0.4)
     bar.set(0, winfx.TaskbarProgress.INDETERMINATE)
     bar.clear()

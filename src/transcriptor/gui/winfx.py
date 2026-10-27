@@ -81,6 +81,7 @@ class TaskbarProgress:
     def __init__(self, window):
         self._window = window
         self._obj = None
+        self.error = None                     # why COM refused, for diagnostics
         if sys.platform != "win32":
             return
         try:
@@ -93,14 +94,24 @@ class TaskbarProgress:
                 ctypes.oledll.ole32.CLSIDFromString(ctypes.c_wchar_p(text), ctypes.byref(g))
                 return g
 
-            ctypes.windll.ole32.CoInitialize(None)                    # harmless if already done
+            ole32 = ctypes.windll.ole32
+            ole32.CoInitialize(None)                                  # harmless if already done
+            ole32.CoCreateInstance.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong,
+                                               ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+            ole32.CoCreateInstance.restype = ctypes.c_long
+            clsid = guid("{56FDF344-FD6D-11d0-958A-006097C9A090}")    # TaskbarList
+            iid = guid("{ea1afb91-9e28-4b86-90e9-9e9f8a5eee84}")      # ITaskbarList3
             obj = ctypes.c_void_p()
-            ctypes.oledll.ole32.CoCreateInstance(
-                ctypes.byref(guid("{56FDF344-FD6D-11d0-958A-006097C9A090}")), None, 1,   # CLSCTX_INPROC
-                ctypes.byref(guid("{ea1afb91-9e28-4b86-90e9-9e9f8a5eee84}")), ctypes.byref(obj))
+            hr = ole32.CoCreateInstance(ctypes.byref(clsid), None, 0x1 | 0x4,   # in-process or local
+                                        ctypes.byref(iid), ctypes.byref(obj))
+            if hr < 0 or not obj.value:
+                raise OSError(f"CoCreateInstance failed: 0x{hr & 0xFFFFFFFF:08X}")
             self._obj = obj
-            self._call(3, ())                                         # HrInit
-        except (OSError, AttributeError, ValueError):
+            hr = self._call(3, ())                                    # HrInit
+            if hr < 0:
+                raise OSError(f"HrInit failed: 0x{hr & 0xFFFFFFFF:08X}")
+        except (OSError, AttributeError, ValueError) as exc:
+            self.error = exc
             self._obj = None
 
     def _call(self, index, args):
