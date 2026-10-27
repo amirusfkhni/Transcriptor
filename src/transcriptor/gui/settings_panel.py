@@ -369,7 +369,7 @@ class SettingsPanel(QFrame):
         """The small explanatory lines under each control."""
         c = self.cfg
         mb = core.model_size_mb(c.model)
-        have = core.is_downloaded(c.model, c.models_path)
+        have = core.model_on_disk(c.model, c.models_path)
         state = "on this computer" if have else f"{human_mb(mb)}, downloaded on first use"
         self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state}")
         if c.task == "translate":

@@ -121,8 +121,11 @@ def self_test(argv) -> int:
              f"frozen={getattr(sys, 'frozen', False)}"]
     ok = False
     try:
+        import os
+
         import numpy as np
         work = Path(tempfile.mkdtemp(prefix="transcriptor-selftest-"))
+        os.environ["HF_HUB_CACHE"] = str(work / "no-shared-models")     # always test the real download
         rate, secs = 16000, 4
         t = np.arange(rate * secs) / rate
         tone = (0.25 * np.sin(2 * np.pi * 220 * t) * (t % 1 < 0.6) * 32767).astype("<i2")

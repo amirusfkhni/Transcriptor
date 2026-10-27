@@ -104,8 +104,11 @@ class ModelRow(QFrame):
 
     def refresh(self, busy_model: str | None):
         cfg = self.dialog.cfg
-        have = core.is_downloaded(self.name, cfg.models_path)
+        where = core.locate_model(self.name, cfg.models_path)
+        have = where is not None
+        shared = have and where != core.model_dir(self.name, cfg.models_path)
         downloading = self.dialog.downloads.active(self.name)
+        partial = 0 if have else core.folder_size(core.model_dir(self.name, cfg.models_path))
         current = cfg.model == self.name
         size = human_mb(core.model_size_mb(self.name))
         self.setProperty("current", "true" if current else "false")
@@ -115,10 +118,15 @@ class ModelRow(QFrame):
         if downloading:
             self.state.setText(f"Downloading…  ({size})")
         elif have:
-            on_disk = core.folder_size(core.model_dir(self.name, cfg.models_path)) / 1048576
-            self.state.setText(f"On this computer  ·  {human_mb(on_disk)}")
+            on_disk = human_mb(core.folder_size(where) / 1048576)
+            self.state.setText(f"On this computer  ·  {on_disk}" + ("  ·  shared Hugging Face folder" if shared else ""))
+            self.state.setToolTip(str(where))
+        elif partial:
+            pct = min(99, int(partial * 100 / (core.model_size_mb(self.name) << 20)))
+            self.state.setText(f"Download paused at {pct}%  ·  {size}")
         else:
             self.state.setText(f"Not downloaded  ·  {size}")
+        self.get_btn.setText("Resume" if partial and not have else "Download")
         self.state.setProperty("role", "ok" if have and not downloading else "caption")
         self.state.style().unpolish(self.state)
         self.state.style().polish(self.state)
@@ -214,8 +222,7 @@ class ModelsDialog(QDialog):
         self.folder.setText(str(path))
         self.folder.setToolTip(str(path))
         self.reset_folder.setVisible(bool(self.cfg.models_dir))
-        used = sum(core.folder_size(core.model_dir(n, path)) for n in core.MODEL_NAMES
-                   if core.is_downloaded(n, path))
+        used = sum(core.folder_size(w) for w in (core.locate_model(n, path) for n in core.MODEL_NAMES) if w)
         self.total.setText(f"{human_mb(used / 1048576)} used by models" if used else "No models downloaded yet")
 
     # -- actions --------------------------------------------------------------- #

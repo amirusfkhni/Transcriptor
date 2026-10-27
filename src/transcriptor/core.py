@@ -499,9 +499,83 @@ def model_dir(name: str, models_dir: Path | None = None) -> Path:
     return Path(models_dir or default_models_dir()) / name
 
 
+_REQUIRED = ("config.json", "model.bin", "tokenizer.json")
+MANIFEST = ".transcriptor.json"          # written once every file of a model is verified
+
+
+def _has_files(folder: Path) -> bool:
+    return all((folder / f).is_file() for f in _REQUIRED)
+
+
+def _manifest_ok(folder: Path) -> bool:
+    """True when the completion record exists and every file still has its recorded size."""
+    try:
+        files = json.loads((folder / MANIFEST).read_text(encoding="utf-8"))["files"]
+        return all((folder / n).stat().st_size == size for n, size in files.items() if size)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def is_downloaded(name: str, models_dir: Path | None = None) -> bool:
+    """A complete, verified copy is in Transcriptor's own models folder."""
     d = model_dir(name, models_dir)
-    return all((d / f).is_file() for f in ("config.json", "model.bin", "tokenizer.json"))
+    return _has_files(d) and _manifest_ok(d)
+
+
+def hf_cache_dirs() -> List[Path]:
+    """Where the Hugging Face hub keeps downloads. Transcriptor 1.0 (and other faster-whisper
+    apps) stored models there, so they can be reused instead of downloaded again."""
+    env = os.environ
+    dirs = [env.get("HF_HUB_CACHE"), env.get("HUGGINGFACE_HUB_CACHE"),
+            env.get("HF_HOME") and str(Path(env["HF_HOME"]) / "hub"),
+            env.get("XDG_CACHE_HOME") and str(Path(env["XDG_CACHE_HOME"]) / "huggingface" / "hub"),
+            str(Path.home() / ".cache" / "huggingface" / "hub")]
+    seen, out = set(), []
+    for d in dirs:
+        if d and os.path.normcase(os.path.abspath(d)) not in seen:
+            seen.add(os.path.normcase(os.path.abspath(d)))
+            out.append(Path(d))
+    return out
+
+
+def find_cached_model(name: str) -> Path | None:
+    """A complete copy of model *name* in the Hugging Face cache, or None."""
+    repo = MODEL_FILES[name][0]
+    for cache in hf_cache_dirs():
+        root = cache / ("models--" + repo.replace("/", "--"))
+        snapshots = root / "snapshots"
+        if not snapshots.is_dir():
+            continue
+        candidates = []
+        try:
+            ref = (root / "refs" / "main").read_text(encoding="utf-8").strip()
+            candidates.append(snapshots / ref)
+        except OSError:
+            pass
+        try:
+            candidates += sorted((d for d in snapshots.iterdir() if d.is_dir()),
+                                 key=lambda d: d.stat().st_mtime, reverse=True)
+        except OSError:
+            continue
+        for snap in candidates:
+            if _has_files(snap):
+                return snap
+    return None
+
+
+def locate_model(name: str, models_dir: Path | None = None) -> Path | None:
+    """Where a usable copy of *name* is: Transcriptor's own folder first, then the shared
+    Hugging Face cache. A copy in our folder from before completion records existed counts
+    too: if it turns out to be damaged, Engine.load repairs it."""
+    d = model_dir(name, models_dir)
+    if is_downloaded(name, models_dir) or (_has_files(d) and not (d / MANIFEST).exists()
+                                           and not list(d.glob("*.part"))):
+        return d
+    return find_cached_model(name)
+
+
+def model_on_disk(name: str, models_dir: Path | None = None) -> bool:
+    return locate_model(name, models_dir) is not None
 
 
 def folder_size(path: Path) -> int:
@@ -525,12 +599,17 @@ def _lock_for(folder: Path) -> threading.Lock:
 
 
 def delete_model(name: str, models_dir: Path | None = None) -> None:
+    """Remove *name* from this computer: Transcriptor's copy and any copy in the shared
+    Hugging Face cache (so it really is gone from the list)."""
     d = model_dir(name, models_dir)
     lock = _lock_for(d)
     if not lock.acquire(blocking=False):
         raise RuntimeError("This model is downloading right now.")
     try:
         shutil.rmtree(d, ignore_errors=True)
+        cached = find_cached_model(name)
+        if cached is not None:
+            shutil.rmtree(cached.parent.parent, ignore_errors=True)      # models--org--name
     finally:
         lock.release()
 
@@ -573,22 +652,43 @@ def _model_files(repo: str) -> List[Tuple[str, int | None]]:
     return files
 
 
-def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: threading.Event | None) -> None:
-    """Download *url* to *dest* through a resumable '.part' file."""
+class IncompleteDownload(ConnectionError):
+    """The connection ended before the whole file arrived (the .part file is kept)."""
+
+
+def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: threading.Event | None,
+           expected: int | None = None) -> None:
+    """Download *url* to *dest* through a resumable '.part' file.
+
+    The file only gets its real name once its size matches what the server announced (and
+    *expected*, the size in the hub's listing). A dropped connection can look like a normal
+    end of data -- urllib's read1() just returns b"" -- so the size check is what keeps a
+    half-downloaded file from ever being taken for a complete one."""
     from urllib.error import HTTPError
     part = dest.with_name(dest.name + ".part")
     have = part.stat().st_size if part.exists() else 0
+    if expected and have > expected:              # can't be right: start this file again
+        part.unlink()
+        on_bytes(-have)
+        have = 0
     try:
         resp = _open(url, {"Range": f"bytes={have}-"} if have else None, timeout=60)
     except HTTPError as exc:
-        if exc.code == 416 and have:              # the .part file is already complete
+        if exc.code == 416 and have and (not expected or have == expected):   # already complete
             os.replace(part, dest)
             return
         raise
     with resp:
-        if have and resp.status != 206:           # the server ignored the range: start over
-            on_bytes(-have)
-            have = 0
+        total = expected
+        if resp.status == 206:                    # "Content-Range: bytes 1000-1999/2000"
+            m = re.search(r"/(\d+)\s*$", resp.headers.get("Content-Range", ""))
+            total = int(m.group(1)) if m else total
+        else:
+            if have:                              # the server ignored the range: start over
+                on_bytes(-have)
+                have = 0
+            length = resp.headers.get("Content-Length")
+            total = int(length) if length and length.isdigit() else total
         with open(part, "ab" if have else "wb") as f:
             while True:
                 if cancel is not None and cancel.is_set():
@@ -598,14 +698,55 @@ def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: thread
                     break
                 f.write(chunk)
                 on_bytes(len(chunk))
+    size = part.stat().st_size
+    if total and size != total:
+        raise IncompleteDownload(f"{dest.name}: got {size:,} of {total:,} bytes")
+    if expected and size != expected:
+        part.unlink()
+        on_bytes(-size)
+        raise IncompleteDownload(f"{dest.name}: unexpected size {size:,} (should be {expected:,})")
     os.replace(part, dest)
+
+
+def _retryable(exc: BaseException) -> bool:
+    """Network trouble worth another try (not 'file not found' or 'no disk space')."""
+    from http.client import HTTPException
+    from urllib.error import HTTPError
+    if isinstance(exc, HTTPError):
+        return exc.code >= 500 or exc.code in (408, 429)
+    if isinstance(exc, OSError) and getattr(exc, "errno", None) == 28:     # disk full
+        return False
+    return isinstance(exc, (OSError, HTTPException))
+
+
+RETRY_DELAYS = (2, 4, 8, 15)              # seconds: rides out a Wi-Fi switch or a short outage
+
+
+def _with_retries(action, cancel: threading.Event | None, on_retry=None):
+    """Run *action*, retrying network errors with growing pauses (Stop still works)."""
+    for attempt, delay in enumerate((*RETRY_DELAYS, None)):
+        try:
+            return action()
+        except StopTranscription:
+            raise
+        except Exception as exc:
+            if delay is None or not _retryable(exc):
+                raise
+            if on_retry:
+                on_retry(attempt + 1, delay, exc)
+            end = time.monotonic() + delay
+            while time.monotonic() < end:
+                if cancel is not None and cancel.is_set():
+                    raise DownloadCancelled from None
+                time.sleep(0.2)
 
 
 def _friendly_download_error(name: str, exc: BaseException) -> str:
     text = f"{type(exc).__name__}: {exc}"
     low = text.lower()
-    if any(w in low for w in ("connect", "resolve", "timed out", "timeout", "network", "proxy", "offline",
-                              "ssl", "max retries", "getaddrinfo")):
+    if isinstance(exc, ConnectionError) or any(w in low for w in (
+            "connect", "resolve", "timed out", "timeout", "network", "proxy", "offline", "ssl",
+            "max retries", "getaddrinfo", "incomplete")):
         return (f"Could not download the '{name}' model ({model_size_mb(name)} MB). Check your internet "
                 "connection and try again. A model is only downloaded once; after that "
                 "Transcriptor works fully offline.")
@@ -616,15 +757,19 @@ def _friendly_download_error(name: str, exc: BaseException) -> str:
 
 def download_model(name: str, models_dir: Path | None = None,
                    progress: Callable[[int, int], None] | None = None,
-                   cancel: threading.Event | None = None) -> Path:
+                   cancel: threading.Event | None = None, repair: bool = False,
+                   on_retry=None) -> Path:
     """Make sure model *name* is on disk and return its folder.
 
     The few files a model consists of are fetched straight from the Hugging Face hub into
     '.part' files: progress is exact, Stop takes effect within a second, and an interrupted
-    download continues where it left off. If the same model is already downloading (say,
-    from the model manager), this waits for that download instead of starting another."""
+    download continues where it left off. Network errors are retried with growing pauses.
+    Every file is checked against the hub's listing; only then is the completion record
+    written. *repair*: the copy on disk failed to load, so re-check and replace what is wrong.
+    If the same model is already downloading (say, from the model manager), this waits for
+    that download instead of starting another."""
     target = model_dir(name, models_dir)
-    if is_downloaded(name, models_dir):
+    if is_downloaded(name, models_dir) and not repair:
         return target
     repo, size_mb = MODEL_FILES[name]
     lock = _lock_for(target)
@@ -634,11 +779,28 @@ def download_model(name: str, models_dir: Path | None = None,
         if cancel is not None and cancel.is_set():
             raise DownloadCancelled
     try:
-        if is_downloaded(name, models_dir):
+        if is_downloaded(name, models_dir) and not repair:
             return target
         try:
             target.mkdir(parents=True, exist_ok=True)
-            files = _model_files(repo)
+            (target / MANIFEST).unlink(missing_ok=True)
+            try:
+                files = _with_retries(lambda: _model_files(repo), cancel, on_retry)
+            except StopTranscription:
+                raise
+            except Exception:
+                if _has_files(target) and not repair:    # offline, but an older complete-looking copy
+                    return target
+                raise
+            for fname, size in files:                    # check what is already there
+                path, part = target / fname, target / (fname + ".part")
+                if path.exists() and size and path.stat().st_size != size:
+                    if path.stat().st_size < size and not part.exists():
+                        os.replace(path, part)           # a cut-off copy: resume it
+                    else:
+                        path.unlink()
+                elif path.exists() and repair and fname == "model.bin":
+                    path.unlink()                        # right size but unreadable: fetch it again
             total = sum(size or 0 for _, size in files) or size_mb << 20
             done = [sum((target / n).stat().st_size for n, _ in files if (target / n).exists())
                     + sum((target / (n + ".part")).stat().st_size for n, _ in files
@@ -650,10 +812,13 @@ def download_model(name: str, models_dir: Path | None = None,
                     progress(min(done[0], total), total)
 
             on_bytes(0)
-            # model.bin last: its presence is what marks a model as complete
-            for fname, _size in sorted(files, key=lambda f: f[0] == "model.bin"):
+            for fname, size in sorted(files, key=lambda f: f[0] == "model.bin"):
                 if not (target / fname).exists():
-                    _fetch(f"{_hub()}/{repo}/resolve/main/{fname}", target / fname, on_bytes, cancel)
+                    url = f"{_hub()}/{repo}/resolve/main/{fname}"
+                    _with_retries(lambda u=url, f=fname, sz=size: _fetch(u, target / f, on_bytes, cancel, sz),
+                                  cancel, on_retry)
+            (target / MANIFEST).write_text(json.dumps(
+                {"repo": repo, "files": {f: s for f, s in files}}, indent=1), encoding="utf-8")
         except StopTranscription:
             raise
         except Exception as exc:
@@ -736,6 +901,14 @@ def _resample_into(chunks: list, resampler, frame) -> None:
 _GPU_ERRORS = ('cublas', 'cudnn', 'cuda', 'out of memory', 'nvrtc', 'gpu')
 
 
+def looks_like_damaged_model(exc: BaseException) -> bool:
+    """CTranslate2's complaints about a cut-off or corrupt model file, such as
+    "File model.bin is incomplete: failed to read a buffer of size ..."."""
+    low = str(exc).lower()
+    return any(w in low for w in ("is incomplete", "failed to read", "corrupt", "unable to open file",
+                                  "unexpected end of file", "invalid model"))
+
+
 def looks_like_gpu_error(exc: BaseException) -> bool:
     text = str(exc).lower()
     return any(word in text for word in _GPU_ERRORS)
@@ -771,13 +944,33 @@ class Engine:
         return self._key[0] if self._model is not None and self._key else None
 
     def load(self, name: str, device: str = 'auto', threads: int = 0, models_dir: Path | None = None,
-             progress=None, cancel=None) -> None:
+             progress=None, cancel=None, on_retry=None) -> None:
         key = (name, device, threads, str(models_dir or ''))
         if self._key == key and self._model is not None:
             return
         self.unload()
-        path = self._resolve(name, models_dir, progress, cancel)
+        path = self._resolve(name, models_dir, progress, cancel, on_retry)
         threads = threads or auto_threads()
+        try:
+            self._load_from(path, key, device, threads)
+        except Exception as exc:
+            if not looks_like_damaged_model(exc):
+                raise
+            # A cut-off or corrupt copy (say, a download interrupted by an older version).
+            # Use a good copy from the shared Hugging Face cache if there is one; otherwise
+            # check our copy against the hub, fetch what is wrong, and try once more.
+            cached = find_cached_model(name)
+            if cached is not None and str(cached) != str(path):
+                try:
+                    self._load_from(str(cached), key, device, threads)
+                    return
+                except Exception as again:
+                    if not looks_like_damaged_model(again):
+                        raise
+            path = str(download_model(name, models_dir, progress, cancel, repair=True, on_retry=on_retry))
+            self._load_from(path, key, device, threads)
+
+    def _load_from(self, path, key, device, threads) -> None:
         self.gpu_note = ""
         if device != 'cpu' and self.allow_gpu and self._gpu_present():
             try:
@@ -786,6 +979,8 @@ class Engine:
                 self._set(model, key, 'cuda/float16')
                 return
             except Exception as exc:
+                if looks_like_damaged_model(exc):
+                    raise                                # not the graphics card's fault
                 self.gpu_note = str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__
         elif device == 'cuda':
             self.gpu_note = "No compatible NVIDIA graphics card was found"
@@ -805,8 +1000,11 @@ class Engine:
             self.load(name, 'cpu', threads, Path(models_dir) if models_dir else None)
 
     @staticmethod
-    def _resolve(name, models_dir, progress, cancel) -> str:
-        return str(download_model(name, models_dir, progress, cancel))
+    def _resolve(name, models_dir, progress, cancel, on_retry=None) -> str:
+        """A copy already on this computer (ours or the shared Hugging Face cache), or a fresh download."""
+        found = locate_model(name, models_dir)
+        return str(found) if found else str(download_model(name, models_dir, progress, cancel,
+                                                           on_retry=on_retry))
 
     @staticmethod
     def _gpu_present() -> bool:
@@ -904,7 +1102,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     """Work through *jobs* until it is empty (including files added meanwhile).
 
     Events sent through *emit* (``media`` is always the source Path):
-    loading(model) · download(model,done,total) · fatal(message) · nothing()
+    loading(model) · download(model,done,total) · download_retry(model,attempt,delay)
+    fatal(message) · nothing()
     file_start(media,name,index,total) · info(language,probability,duration)
     segment(start,end,text,pct) · file_done(media,path,paths)
     file_skipped(media,reason,total) · file_cancelled(media,count,path)
@@ -949,7 +1148,9 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             emit('loading', model=settings.model)
             try:
                 engine.load(settings.model, device=settings.device, threads=settings.threads,
-                            models_dir=settings.models_dir, progress=on_download, cancel=stop)
+                            models_dir=settings.models_dir, progress=on_download, cancel=stop,
+                            on_retry=lambda n, delay, exc: emit('download_retry', model=settings.model,
+                                                               attempt=n, delay=delay))
             except StopTranscription:
                 stopped = True
                 break

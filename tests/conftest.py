@@ -35,6 +35,13 @@ class FakeEngine:
         return iter(segs), info
 
 
+@pytest.fixture(autouse=True)
+def quick_retries(monkeypatch):
+    """Network retries pause for seconds in the app; not in tests."""
+    from transcriptor import core
+    monkeypatch.setattr(core, "RETRY_DELAYS", (0.01, 0.01))
+
+
 @pytest.fixture
 def fake_engine():
     return FakeEngine

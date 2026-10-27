@@ -160,7 +160,7 @@ def build_parser():
 def list_models(models_dir):
     print(f"Models folder: {models_dir or core.default_models_dir()}\n")
     for name, desc in core.MODELS:
-        state = "downloaded" if core.is_downloaded(name, models_dir) else f"{core.model_size_mb(name):,} MB"
+        state = "downloaded" if core.model_on_disk(name, models_dir) else f"{core.model_size_mb(name):,} MB"
         print(f"  {name:<8} {state:<12} {desc}")
     return 0
 

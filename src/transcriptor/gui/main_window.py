@@ -479,7 +479,7 @@ class MainWindow(QMainWindow):
     def _update_summary(self):
         self.settings_btn.setText(self.settings_panel.summary)
         c = self.cfg
-        if core.is_downloaded(c.model, c.models_path):
+        if core.model_on_disk(c.model, c.models_path):
             self.transcript.empty_hint = "Add files, then press Start"
         else:
             self.transcript.empty_hint = (f"Add files, then press Start. The first run downloads the "
@@ -1049,6 +1049,9 @@ class MainWindow(QMainWindow):
             self.downloading = False
             self.transcript.add_meta(f"Loading the '{d['model']}' model…")
             self._update_overall()
+        elif kind == "download_retry":
+            self.status_label.setText(f"Connection lost. Trying again in {d['delay']} s…  "
+                                      "(the download continues where it stopped)")
         elif kind == "download":
             if not self.downloading:
                 self.downloading = True

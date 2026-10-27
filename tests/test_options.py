@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -81,6 +82,7 @@ class FakeHub(BaseHTTPRequestHandler):
              "model.bin": bytes(range(256)) * 4000, "README.md": b"not needed"}
     requests: list = []
     delay = 0.0
+    drops = 0                 # cut the connection this many times part-way through model.bin
 
     def log_message(self, *a):
         pass
@@ -99,9 +101,19 @@ class FakeHub(BaseHTTPRequestHandler):
         start = int(self.headers["Range"].split("=")[1].rstrip("-")) if self.headers.get("Range") else 0
         self.send_response(206 if start else 200)
         self.send_header("Content-Length", str(len(data) - start))
+        if start:
+            self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
         self.end_headers()
+        cut = None
+        if name == "model.bin" and FakeHub.drops > 0:          # the Wi-Fi changes mid-download
+            FakeHub.drops -= 1
+            cut = start + (len(data) - start) // 3
         for i in range(start, len(data), 64 * 1024):
             time.sleep(self.delay)
+            if cut is not None and i >= cut:
+                self.wfile.flush()
+                self.close_connection = True
+                return
             self.wfile.write(data[i:i + 64 * 1024])
 
 
@@ -110,7 +122,7 @@ def hub(monkeypatch):
     server = ThreadingHTTPServer(("127.0.0.1", 0), FakeHub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("HF_ENDPOINT", f"http://127.0.0.1:{server.server_port}")
-    FakeHub.requests, FakeHub.delay = [], 0.0
+    FakeHub.requests, FakeHub.delay, FakeHub.drops = [], 0.0, 0
     yield FakeHub
     server.shutdown()
 
@@ -250,3 +262,132 @@ def test_installer_open_with_list_matches_the_app():
     iss = (Path(__file__).parent.parent / "installer" / "transcriptor.iss").read_text(encoding="utf-8")
     listed = {"." + e for e in re.findall(r'SupportedTypes"; ValueType: string; ValueName: "\.(\w+)"', iss)}
     assert listed == core.SUPPORTED_EXTENSIONS - {".alac"}       # ALAC lives in .m4a files
+
+
+# --------------------------------------------------------------------------- #
+# Dropped connections, damaged copies, models from earlier versions
+# --------------------------------------------------------------------------- #
+def test_a_dropped_connection_is_resumed_not_saved_as_complete(tmp_path, hub):
+    """The reported bug: switching networks mid-download left a cut-off model.bin that
+    looked finished ("File model.bin is incomplete")."""
+    hub.drops = 2
+    retries = []
+    core.download_model("turbo", tmp_path, on_retry=lambda n, d, e: retries.append(n))
+    assert (tmp_path / "turbo" / "model.bin").read_bytes() == hub.files["model.bin"]
+    assert len(retries) == 2 and core.is_downloaded("turbo", tmp_path)
+    ranged = [r for p, r in hub.requests if p.endswith("model.bin")]
+    assert ranged[0] is None and all(r and r != "bytes=0-" for r in ranged[1:])   # resumed
+
+
+def test_a_connection_that_keeps_dropping_gives_up_cleanly(tmp_path, hub):
+    hub.drops = 99
+    with pytest.raises(RuntimeError, match="internet connection"):
+        core.download_model("turbo", tmp_path)
+    folder = tmp_path / "turbo"
+    assert not (folder / "model.bin").exists() and (folder / "model.bin.part").exists()
+    assert not core.is_downloaded("turbo", tmp_path) and not core.model_on_disk("turbo", tmp_path)
+    hub.drops = 0
+    core.download_model("turbo", tmp_path)                       # next time it just continues
+    assert core.is_downloaded("turbo", tmp_path)
+
+
+def _damaged_copy(folder, hub):
+    """What an interrupted download left on disk before this fix: no completion record."""
+    folder.mkdir(parents=True)
+    for name in ("config.json", "tokenizer.json", "vocabulary.txt"):
+        (folder / name).write_bytes(hub.files[name])
+    (folder / "model.bin").write_bytes(hub.files["model.bin"][:300_000])
+
+
+def test_engine_repairs_a_cut_off_model(tmp_path, hub, monkeypatch):
+    _damaged_copy(tmp_path / "turbo", hub)
+    loads = []
+
+    def create(path, device, compute, threads=0):
+        data = (Path(path) / "model.bin").read_bytes()
+        loads.append(len(data))
+        if data != hub.files["model.bin"]:
+            raise RuntimeError("File model.bin is incomplete: failed to read a buffer of size 1327 at position 233")
+        return object()
+
+    eng = core.Engine()
+    monkeypatch.setattr(eng, "_gpu_present", lambda: False)
+    monkeypatch.setattr(eng, "_create", create)
+    eng.load("turbo", models_dir=tmp_path)
+    assert loads == [300_000, len(hub.files["model.bin"])] and eng.device == "cpu/int8"
+    assert core.is_downloaded("turbo", tmp_path)
+    ranged = [r for p, r in hub.requests if p.endswith("model.bin")]
+    assert ranged == ["bytes=300000-"]                           # only the missing part was fetched
+
+
+def test_a_damaged_copy_of_the_right_size_is_fetched_again(tmp_path, hub):
+    folder = tmp_path / "base"
+    _damaged_copy(folder, hub)
+    (folder / "model.bin").write_bytes(b"\0" * len(hub.files["model.bin"]))
+    core.download_model("base", tmp_path, repair=True)
+    assert (folder / "model.bin").read_bytes() == hub.files["model.bin"]
+
+
+def test_an_older_complete_copy_still_works_offline(tmp_path, monkeypatch):
+    folder = tmp_path / "small"
+    folder.mkdir()
+    for name in ("config.json", "model.bin", "tokenizer.json"):
+        (folder / name).write_text("x")
+    monkeypatch.setenv("HF_ENDPOINT", "http://127.0.0.1:9")     # offline
+    assert core.model_on_disk("small", tmp_path)
+    assert core.download_model("small", tmp_path) == folder
+
+
+def _hf_cache_copy(cache, repo):
+    snap = cache / ("models--" + repo.replace("/", "--")) / "snapshots" / "abc123"
+    snap.mkdir(parents=True)
+    for name in ("config.json", "model.bin", "tokenizer.json"):
+        (snap / name).write_text("x")
+    (snap.parent.parent / "refs").mkdir()
+    (snap.parent.parent / "refs" / "main").write_text("abc123")
+    return snap
+
+
+def test_models_from_the_shared_hugging_face_cache_are_reused(tmp_path, monkeypatch):
+    """Transcriptor 1.0 kept models in ~/.cache/huggingface/hub: don't download them again."""
+    cache = tmp_path / "hf"
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    snap = _hf_cache_copy(cache, core.MODEL_FILES["medium"][0])
+    models = tmp_path / "models"
+    assert core.locate_model("medium", models) == snap and core.model_on_disk("medium", models)
+    assert not core.model_on_disk("large", models)
+    assert core.Engine._resolve("medium", models, None, None) == str(snap)   # no download
+    core.delete_model("medium", models)
+    assert not core.model_on_disk("medium", models) and not snap.exists()
+
+
+def test_hf_cache_locations(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    monkeypatch.delenv("HUGGINGFACE_HUB_CACHE", raising=False)
+    dirs = core.hf_cache_dirs()
+    assert dirs[0] == tmp_path / "home" / "hub" and dirs[-1] == Path.home() / ".cache" / "huggingface" / "hub"
+
+
+def test_a_damaged_copy_falls_back_to_a_good_shared_one(tmp_path, monkeypatch):
+    cache = tmp_path / "hf"
+    monkeypatch.setenv("HF_HUB_CACHE", str(cache))
+    monkeypatch.setenv("HF_ENDPOINT", "http://127.0.0.1:9")         # no download needed (or possible)
+    good = _hf_cache_copy(cache, core.MODEL_FILES["turbo"][0])
+    mine = tmp_path / "models" / "turbo"
+    mine.mkdir(parents=True)
+    for name in ("config.json", "model.bin", "tokenizer.json"):
+        (mine / name).write_text("broken")
+    used = []
+
+    def create(path, device, compute, threads=0):
+        used.append(Path(path))
+        if Path(path) == mine:
+            raise RuntimeError("File model.bin is incomplete: failed to read a buffer")
+        return object()
+
+    eng = core.Engine()
+    monkeypatch.setattr(eng, "_gpu_present", lambda: False)
+    monkeypatch.setattr(eng, "_create", create)
+    eng.load("turbo", models_dir=tmp_path / "models")
+    assert used == [mine, good]

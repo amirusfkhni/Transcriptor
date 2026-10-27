@@ -13,6 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **Every file failed with "open() got an unexpected keyword argument 'metadata_errors'"** with current versions of
   the PyAV audio library. Transcriptor now decodes audio itself, compatible with old and new PyAV, and explains
   files it can't read (damaged, or without an audio track) in plain words.
+- **A model download interrupted by a network change was saved as if it were complete**, and every run then failed
+  with "File model.bin is incomplete". Each downloaded file is now checked against its expected size, dropped
+  connections are retried automatically and resumed where they stopped, and a model only counts as downloaded
+  once all its files are verified. A damaged copy left by the earlier version is repaired automatically: only the
+  missing part is downloaded.
 - The drop-down arrow kept its old colour after switching between light and dark mode.
 
 ### Added
@@ -31,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **Model manager** (*Settings → Manage models*): see which models are on the computer and how much space they
   use, download them ahead of time, delete them, and choose where they are kept.
 - **Download progress** for models, with a working Stop. Interrupted downloads resume where they left off.
+- Models already downloaded by Transcriptor 1.0 or another faster-whisper app (in the shared Hugging Face folder)
+  are found and used instead of being downloaded again; the model manager shows where each one is.
 - **WebVTT and JSON** output, and **several formats at once** (for example TXT and SRT in one run).
 - **Translate into English** from any language.
 - **Names and terms** hint, so names, places and jargon are spelled correctly.
@@ -47,8 +54,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - Links to check for updates, report a problem and open the log folder, under *Settings → About*.
 
 ### Changed
-- Models are stored in Transcriptor's own folder (`%LOCALAPPDATA%\Transcriptor\models`) instead of the shared
-  Hugging Face cache, so they are easy to find, move and remove.
+- New downloads go to Transcriptor's own folder (`%LOCALAPPDATA%\Transcriptor\models`) instead of the shared
+  Hugging Face cache, so they are easy to find, move and remove. Models already in the shared cache are still used.
 - Every build is now tested on Windows by running a real transcription with the finished `.exe`, and by
   installing and uninstalling it.
 - Settings are reorganised into Transcription, Output, Speed, General and Appearance, and are saved atomically.

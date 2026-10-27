@@ -47,7 +47,9 @@ Get the latest version from the **[Releases page](https://github.com/amirusfkhni
 | **`Transcriptor-x.y.z-portable.zip`** | No installation: unzip anywhere (a USB stick works) and run `Transcriptor.exe`. Settings and models stay in a `data` folder next to it. |
 
 The first time you use a model it is downloaded once, from 75 MB (`tiny`) to 3 GB (`large`). The app shows the
-progress, and you can manage models any time under *Settings → Manage models*.
+progress, and you can manage models any time under *Settings → Manage models*. Models you already have from
+Transcriptor 1.0 or another faster-whisper app (in the shared Hugging Face folder,
+`%USERPROFILE%\.cache\huggingface\hub`) are found and used without downloading them again.
 
 > **Windows may warn you, because the app is not code-signed yet.**
 > - **SmartScreen** says "Windows protected your PC": click **More info → Run anyway**.
@@ -200,15 +202,17 @@ everything on Windows and publishes it on the Releases page.
 | What | Installed app | Portable app |
 | --- | --- | --- |
 | Settings, history and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
-| Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*) | `data\models\` |
+| Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*); models already in `%USERPROFILE%\.cache\huggingface\hub` are used from there | `data\models\` |
 | Transcripts | next to each recording, or the folder you chose | same |
 
 The uninstaller offers to remove the models, settings and history too. Your transcripts are never touched.
 
 ## Troubleshooting
 
-- **The model download fails.** Check your internet connection and any firewall or proxy. Downloads resume where
-  they stopped, so just press Start again. Models come from [huggingface.co](https://huggingface.co).
+- **The model download fails.** Check your internet connection and any firewall or proxy. A dropped connection is
+  retried automatically for about half a minute, and an interrupted download always continues where it stopped, so
+  just press Start again. Every file is checked when it arrives; a damaged model is repaired automatically the next
+  time it is used. Models come from [huggingface.co](https://huggingface.co).
 - **Something went wrong.** Details are saved to `error.log` and `transcriptor.log` in the settings folder
   (*Settings → Open the settings and log folder*). Please attach them when you
   [report a problem](https://github.com/amirusfkhni/Transcriptor/issues/new/choose).
