@@ -146,8 +146,16 @@ def self_test(argv) -> int:
         lines.append(f"events: {' '.join(dict.fromkeys(kinds))}")
         lines += [f"{k}: {d.get('message')}" for k, d in events if k in ("fatal", "file_error")]
         made = [core.output_path(media, None, f) for f in core.FORMAT_KEYS]
-        lines += [f"{p.name}: {'ok' if p.exists() else 'MISSING'}" for p in made]
-        ok = "file_done" in kinds and all(p.exists() for p in made)
+        def check(p):
+            if not p.exists():
+                return "MISSING"
+            head = p.read_bytes()[:5]
+            if p.suffix == ".pdf" and head != b"%PDF-" or p.suffix == ".docx" and head[:2] != b"PK":
+                return "BROKEN"
+            return "ok"
+        results = {p: check(p) for p in made}
+        lines += [f"{p.name}: {r}" for p, r in results.items()]
+        ok = "file_done" in kinds and all(r == "ok" for r in results.values())
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:
         lines.append(traceback.format_exc())

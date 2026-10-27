@@ -221,7 +221,7 @@ def test_cli_takes_several_formats(media_dir, monkeypatch, fake_engine):
     assert cli.main(["-f", "srt,vtt", "-f", "json", str(media_dir / "a.mp3"), "-q"]) == 0
     assert all(core.output_path(media_dir / "a.mp3", None, f).exists() for f in ("srt", "vtt", "json"))
     with pytest.raises(SystemExit):
-        cli.main(["-f", "docx", str(media_dir)])
+        cli.main(["-f", "rtf", str(media_dir)])
 
 
 def test_cli_lists_models(tmp_path, capsys):

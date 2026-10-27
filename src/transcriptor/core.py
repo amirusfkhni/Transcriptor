@@ -16,6 +16,7 @@ import shutil
 import sys
 import threading
 import time
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Tuple
@@ -55,12 +56,15 @@ MODEL_FILES = {
 # overwrite each other or get mistaken for one another.
 FORMATS = [
     ('txt',  '.txt',            'Plain text (readable paragraphs)'),
+    ('docx', '.docx',           'Word document'),
+    ('pdf',  '.pdf',            'PDF document'),
     ('time', '.timestamps.txt', 'Text with [start --> end] timestamps'),
     ('srt',  '.srt',            'SRT subtitles'),
     ('vtt',  '.vtt',            'WebVTT subtitles'),
     ('json', '.json',           'JSON (segments with timestamps)'),
 ]
 FORMAT_KEYS = [k for k, _, _ in FORMATS]
+DOCUMENT_FORMATS = ('docx', 'pdf')       # binary files, written once at the end
 _FORMAT_SUFFIX = {k: s for k, s, _ in FORMATS}
 
 DEVICES = ('auto', 'cpu', 'cuda')
@@ -84,6 +88,32 @@ def preset_for(model: str, quality: str) -> str:
 def model_for(model: str, task: str) -> str:
     """The model that actually runs: Turbo was trained without translation, so Large translates."""
     return 'large' if task == 'translate' and model == 'turbo' else model
+
+# Common languages first, then every other language Whisper knows, alphabetically.
+LANGUAGES = [
+    ("Auto-detect", None), ("English", "en"), ("Persian (Farsi)", "fa"), ("Arabic", "ar"),
+    ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Chinese", "zh"), ("Hindi", "hi"),
+    ("Portuguese", "pt"), ("Russian", "ru"), ("Turkish", "tr"), ("Afrikaans", "af"), ("Albanian", "sq"),
+    ("Amharic", "am"), ("Armenian", "hy"), ("Assamese", "as"), ("Azerbaijani", "az"), ("Bashkir", "ba"),
+    ("Basque", "eu"), ("Belarusian", "be"), ("Bengali", "bn"), ("Bosnian", "bs"), ("Breton", "br"),
+    ("Bulgarian", "bg"), ("Burmese", "my"), ("Cantonese", "yue"), ("Catalan", "ca"), ("Croatian", "hr"),
+    ("Czech", "cs"), ("Danish", "da"), ("Dutch", "nl"), ("Estonian", "et"), ("Faroese", "fo"),
+    ("Finnish", "fi"), ("Galician", "gl"), ("Georgian", "ka"), ("Greek", "el"), ("Gujarati", "gu"),
+    ("Haitian Creole", "ht"), ("Hausa", "ha"), ("Hawaiian", "haw"), ("Hebrew", "he"), ("Hungarian", "hu"),
+    ("Icelandic", "is"), ("Indonesian", "id"), ("Italian", "it"), ("Japanese", "ja"), ("Javanese", "jw"),
+    ("Kannada", "kn"), ("Kazakh", "kk"), ("Khmer", "km"), ("Korean", "ko"), ("Lao", "lo"), ("Latin", "la"),
+    ("Latvian", "lv"), ("Lingala", "ln"), ("Lithuanian", "lt"), ("Luxembourgish", "lb"),
+    ("Macedonian", "mk"), ("Malagasy", "mg"), ("Malay", "ms"), ("Malayalam", "ml"), ("Maltese", "mt"),
+    ("Maori", "mi"), ("Marathi", "mr"), ("Mongolian", "mn"), ("Nepali", "ne"), ("Norwegian", "no"),
+    ("Norwegian Nynorsk", "nn"), ("Occitan", "oc"), ("Pashto", "ps"), ("Polish", "pl"), ("Punjabi", "pa"),
+    ("Romanian", "ro"), ("Sanskrit", "sa"), ("Serbian", "sr"), ("Shona", "sn"), ("Sindhi", "sd"),
+    ("Sinhala", "si"), ("Slovak", "sk"), ("Slovenian", "sl"), ("Somali", "so"), ("Sundanese", "su"),
+    ("Swahili", "sw"), ("Swedish", "sv"), ("Tagalog", "tl"), ("Tajik", "tg"), ("Tamil", "ta"),
+    ("Tatar", "tt"), ("Telugu", "te"), ("Thai", "th"), ("Tibetan", "bo"), ("Turkmen", "tk"),
+    ("Ukrainian", "uk"), ("Urdu", "ur"), ("Uzbek", "uz"), ("Vietnamese", "vi"), ("Welsh", "cy"),
+    ("Yiddish", "yi"), ("Yoruba", "yo"),
+]
+LANGUAGE_NAMES = {code: name for name, code in LANGUAGES if code}
 
 Segment = Tuple[float, float, str]   # (start, end, text)
 Word = Tuple[float, float, str]      # (start, end, word); the word keeps its leading space
@@ -549,11 +579,14 @@ def read_transcript(paths) -> List[Segment] | None:
         fmt = next((k for k, s, _ in FORMATS if s == suffix), None)
         if fmt and p.is_file():
             by_fmt.setdefault(fmt, p)
-    for fmt in ("json", "srt", "vtt", "time", "txt"):
+    for fmt in ("json", "srt", "vtt", "time", "txt", "docx"):
         path = by_fmt.get(fmt)
         if path is None:
             continue
         try:
+            if fmt == "docx":
+                from . import documents
+                return [(-1.0, -1.0, p) for p in documents.read_docx(path)]
             text = path.read_text(encoding="utf-8-sig")
             if fmt == "json":
                 return [(float(s["start"]), float(s["end"]), str(s["text"]))
@@ -574,7 +607,7 @@ def read_transcript(paths) -> List[Segment] | None:
                 return [(_parse_clock(m.group(1)), _parse_clock(m.group(2)), m.group(3).strip())
                         for m in re.finditer(r"^\[([\d:.]+)\s*-->\s*([\d:.]+)\]\s*(.*)$", text, re.M)]
             return [(-1.0, -1.0, para.strip()) for para in re.split(r"\n\s*\n", text) if para.strip()]
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
             continue
     return None
 
@@ -659,6 +692,7 @@ class TranscriptWriter:
         """*extra*: further (path, format) pairs written by finish(); *meta* goes into JSON;
         *partial*: where the in-progress copy goes (default: next to *out_path*)."""
         self.out_path, self.fmt = out_path, fmt
+        self.stream_fmt = fmt if fmt not in DOCUMENT_FORMATS else 'txt'   # the in-progress copy's format
         self.extra = list(extra)
         self.meta = meta or {}
         self.partial = partial or partial_path(out_path)
@@ -670,7 +704,7 @@ class TranscriptWriter:
         self.partial.parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.partial, 'w', encoding='utf-8')
         for i, (start, end, text) in enumerate(self.segments, 1):   # re-create the readable copy
-            self._f.write(_line(i, start, end, text, fmt))
+            self._f.write(_line(i, start, end, text, self.stream_fmt))
         self._f.flush()
         self._state = None
         if state_path is not None:
@@ -692,7 +726,7 @@ class TranscriptWriter:
     def add(self, start: float, end: float, text: str, words: List[Word] | None = None) -> None:
         self.segments.append((start, end, text))
         self.words.append(words or None)
-        self._f.write(_line(len(self.segments), start, end, text, self.fmt))
+        self._f.write(_line(len(self.segments), start, end, text, self.stream_fmt))
         self._f.flush()
         if self._state is not None:
             row = [start, end, text] + ([[[round(a, 3), round(b, 3), w] for a, b, w in words]] if words else [])
@@ -713,7 +747,12 @@ class TranscriptWriter:
         for path, fmt in [(self.out_path, self.fmt)] + self.extra:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(path.name + '.tmp')
-            tmp.write_text(render(self.segments, fmt, self.meta, self.words), encoding='utf-8')
+            if fmt in DOCUMENT_FORMATS:
+                from . import documents
+                make = documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes
+                tmp.write_bytes(make(paragraphs(self.segments).split("\n\n"), self.meta))
+            else:
+                tmp.write_text(render(self.segments, fmt, self.meta, self.words), encoding='utf-8')
             os.replace(tmp, path)
         self.partial.unlink(missing_ok=True)
         if self.state_path is not None:
@@ -1526,7 +1565,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 # "Restart from the beginning" find it whatever the transcript is called.
                 writer = TranscriptWriter(out, fmt, state, media, info.duration, resume,
                                           extra=todo[1:], meta=meta,
-                                          partial=partial_path(output_path(media, settings.out_dir, fmt)))
+                                          partial=partial_path(output_path(
+                                              media, settings.out_dir, fmt if fmt not in DOCUMENT_FORMATS else 'txt')))
                 if resume:
                     emit('file_resume', media=media, at=resume.at, count=len(resume.segments),
                          tail=resume.segments[-3:])

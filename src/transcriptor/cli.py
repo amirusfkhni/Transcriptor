@@ -134,7 +134,8 @@ def build_parser():
     p.add_argument("-r", "--recursive", action="store_true", help="Scan folders recursively.")
     p.add_argument("-m", "--model", choices=core.MODEL_NAMES, help="Model (default: turbo; translation uses large).")
     p.add_argument("-f", "--format", type=_formats, action="extend", metavar="FORMATS",
-                   help="txt (default), time (timestamps), srt, vtt or json. Several at once: -f txt,srt")
+                   help="txt (default), docx (Word), pdf, time (timestamps), srt, vtt or json. "
+                        "Several at once: -f txt,docx")
     p.add_argument("-l", "--lang", help="Language code such as en or fa. Omit to auto-detect.")
     p.add_argument("-o", "--out", type=Path, help="Output folder (default: next to each file).")
     p.add_argument("-n", "--name", default="{name}", metavar="PATTERN",

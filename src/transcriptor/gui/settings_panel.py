@@ -20,33 +20,11 @@ from .widgets import (
     label,
 )
 
-# Common languages first, then every other language Whisper knows, alphabetically.
-LANGUAGES = [
-    ("Auto-detect", None), ("English", "en"), ("Persian (Farsi)", "fa"), ("Arabic", "ar"),
-    ("Spanish", "es"), ("French", "fr"), ("German", "de"), ("Chinese", "zh"), ("Hindi", "hi"),
-    ("Portuguese", "pt"), ("Russian", "ru"), ("Turkish", "tr"), ("Afrikaans", "af"), ("Albanian", "sq"),
-    ("Amharic", "am"), ("Armenian", "hy"), ("Assamese", "as"), ("Azerbaijani", "az"), ("Bashkir", "ba"),
-    ("Basque", "eu"), ("Belarusian", "be"), ("Bengali", "bn"), ("Bosnian", "bs"), ("Breton", "br"),
-    ("Bulgarian", "bg"), ("Burmese", "my"), ("Cantonese", "yue"), ("Catalan", "ca"), ("Croatian", "hr"),
-    ("Czech", "cs"), ("Danish", "da"), ("Dutch", "nl"), ("Estonian", "et"), ("Faroese", "fo"),
-    ("Finnish", "fi"), ("Galician", "gl"), ("Georgian", "ka"), ("Greek", "el"), ("Gujarati", "gu"),
-    ("Haitian Creole", "ht"), ("Hausa", "ha"), ("Hawaiian", "haw"), ("Hebrew", "he"), ("Hungarian", "hu"),
-    ("Icelandic", "is"), ("Indonesian", "id"), ("Italian", "it"), ("Japanese", "ja"), ("Javanese", "jw"),
-    ("Kannada", "kn"), ("Kazakh", "kk"), ("Khmer", "km"), ("Korean", "ko"), ("Lao", "lo"), ("Latin", "la"),
-    ("Latvian", "lv"), ("Lingala", "ln"), ("Lithuanian", "lt"), ("Luxembourgish", "lb"),
-    ("Macedonian", "mk"), ("Malagasy", "mg"), ("Malay", "ms"), ("Malayalam", "ml"), ("Maltese", "mt"),
-    ("Maori", "mi"), ("Marathi", "mr"), ("Mongolian", "mn"), ("Nepali", "ne"), ("Norwegian", "no"),
-    ("Norwegian Nynorsk", "nn"), ("Occitan", "oc"), ("Pashto", "ps"), ("Polish", "pl"), ("Punjabi", "pa"),
-    ("Romanian", "ro"), ("Sanskrit", "sa"), ("Serbian", "sr"), ("Shona", "sn"), ("Sindhi", "sd"),
-    ("Sinhala", "si"), ("Slovak", "sk"), ("Slovenian", "sl"), ("Somali", "so"), ("Sundanese", "su"),
-    ("Swahili", "sw"), ("Swedish", "sv"), ("Tagalog", "tl"), ("Tajik", "tg"), ("Tamil", "ta"),
-    ("Tatar", "tt"), ("Telugu", "te"), ("Thai", "th"), ("Tibetan", "bo"), ("Turkmen", "tk"),
-    ("Ukrainian", "uk"), ("Urdu", "ur"), ("Uzbek", "uz"), ("Vietnamese", "vi"), ("Welsh", "cy"),
-    ("Yiddish", "yi"), ("Yoruba", "yo"),
-]
+LANGUAGES = core.LANGUAGES
 TOP_LANGUAGES = 12                # Auto-detect + common languages, above a separator
 LANGUAGE_BY_CODE = {code: name for name, code in LANGUAGES}
-FORMAT_SHORT = {"txt": "TXT", "time": "Timestamps", "srt": "SRT", "vtt": "VTT", "json": "JSON"}
+FORMAT_SHORT = {"txt": "TXT", "docx": "Word", "pdf": "PDF", "time": "Timestamps", "srt": "SRT",
+                "vtt": "VTT", "json": "JSON"}
 FORMAT_TIPS = {k: d for k, _, d in core.FORMATS}
 MODEL_HINT = dict(core.MODELS)
 PRESET_HINT = {

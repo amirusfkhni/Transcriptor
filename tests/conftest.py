@@ -65,6 +65,14 @@ def fake_engine():
 
 
 @pytest.fixture
+def qapp():
+    """The application object, as the app itself creates it."""
+    pytest.importorskip("PySide6")
+    from transcriptor.gui.app import create_app
+    return create_app([])
+
+
+@pytest.fixture
 def window(tmp_path, monkeypatch):
     """A real MainWindow on Qt's offscreen platform, with settings redirected to a temp folder."""
     pytest.importorskip("PySide6")

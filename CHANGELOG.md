@@ -11,6 +11,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **Remove made-up text** (on by default). Whisper sometimes writes subtitle credits or "Thanks for watching" over
   silence or music, or gets stuck repeating a line. Those lines are now left out, and each part of the recording is
   decoded afresh so one slip can't start a loop. Names and terms still apply to the whole recording.
+- **Word and PDF transcripts.** Choose *Word* or *PDF* under Save as: a clean document with the recording's name,
+  its language, length and date, then the transcript in paragraphs. Persian, Arabic and Hebrew are laid out right
+  to left, and the PDF uses your system fonts for every script.
 - **Read finished transcripts in the app.** Click a finished file in the queue or in History to read it; "Back to
   live" returns to the file being transcribed.
 - **Resizable panes.** Drag the gap between the queue and the transcript; double-click it to reset. The width is
