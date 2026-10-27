@@ -24,8 +24,8 @@ from transcriptor.gui.app import create_app  # noqa: E402
 from transcriptor.gui.main_window import MainWindow  # noqa: E402
 from transcriptor.gui.theme import theme  # noqa: E402
 
-FILES = ["Interview with Dr. Rahimi.mp3", "Lecture 03 - Signal Processing.mp4", "Team call 2026-09-30.m4a",
-         "Podcast Episode 12.wav", "Meeting notes.mkv", "Voice memo.m4a"]
+FILES = ["Interview - Sarah Collins.mp3", "Conférence - Histoire de l'art.mp4", "Riunione di team.m4a",
+         "Podcast episodio 12.wav", "Weekly meeting.mkv", "Mémo vocal.m4a"]
 
 
 def build(app, mode: str) -> MainWindow:
@@ -46,12 +46,12 @@ def build(app, mode: str) -> MainWindow:
     win.queue.setCurrentIndex(win.model.index(2))
     win.file_label.setText(FILES[1])
     t = win.transcript
-    t.add_meta(FILES[1])
-    t.add_meta("English (99%)  ·  52m 05s")
-    t.add_segment(12.4, "Welcome everyone to the third lecture of the series.")
-    t.add_segment(16.8, "Today we will cover the basics of signal processing and how it applies to speech recognition.")
-    t.add_segment(25.0, "سلام و وقت بخیر، امروز درباره پردازش سیگنال صحبت می‌کنیم.")
-    t.add_segment(31.2, "Let's start with a simple example before we go further.")
+    t.add_file(FILES[1])
+    t.add_meta("French (98%)  ·  52m 05s")
+    t.add_segment(12.4, "Bonjour à tous et bienvenue à cette troisième conférence.")
+    t.add_segment(16.8, "Aujourd'hui, nous allons parler de la peinture impressionniste et de sa naissance à Paris.")
+    t.add_segment(25.0, "Commençons par un tableau très célèbre : Impression, soleil levant.")
+    t.add_segment(31.2, "Regardez bien la lumière sur l'eau.")
     # Present the window as "running" without starting a real job.
     win.runner._thread = type("T", (), {"is_alive": lambda s: True})()
     win.run_btn.setProperty("variant", "danger")
@@ -69,11 +69,19 @@ def build(app, mode: str) -> MainWindow:
 
 PAST = [  # (recording, hours ago, length, model, language, formats, saved as)
     ("Board meeting October.m4a", 2, 3720, "turbo", "en", ["txt", "srt"], None),
-    ("Interview with Dr. Rahimi.mp3", 5, 1260, "medium", "fa", ["txt"], "Dr Rahimi interview"),
-    ("Lecture 02 - Fourier.mp4", 26, 3125, "medium", "en", ["srt"], None),
-    ("Customer call 0412.wav", 50, 1525, "small", "en", ["txt", "json"], None),
-    ("Podcast Episode 11.wav", 24 * 9, 2710, "large", "es", ["txt", "vtt"], None),
+    ("Entrevista con Lucía.mp3", 5, 1260, "medium", "es", ["txt"], "Entrevista - Lucía"),
+    ("Lezione 02 - Storia romana.mp4", 26, 3125, "turbo", "it", ["srt"], None),
+    ("Appel client 0412.wav", 50, 1525, "small", "fr", ["txt", "json"], None),
+    ("Podcast episode 11.wav", 24 * 9, 2710, "large", "en", ["txt", "vtt"], None),
 ]
+
+
+SAMPLE = {"Entrevista con Lucía.mp3": (
+    "Gracias por venir hoy, Lucía. Para empezar, ¿cómo llegaste a la fotografía?\n\n"
+    "Pues empezó casi por casualidad. Mi abuelo tenía una cámara vieja en el desván "
+    "y un verano decidí probarla.\n\n"
+    "¿Y cuándo supiste que querías dedicarte a ello?\n\n"
+    "Cuando vi mis primeras fotos reveladas. Eran terribles, pero me encantó el proceso.\n")}
 
 
 def seed_history(folder: Path):
@@ -84,7 +92,7 @@ def seed_history(folder: Path):
         media.write_bytes(b"")
         outs = [core.output_path(media, None, f, saved_as) for f in fmts]
         for o in outs:
-            o.write_text("")
+            o.write_text(SAMPLE.get(name, ""), encoding="utf-8")
         history.add(history.Entry(media=str(media), outputs=[str(o) for o in outs], finished=now - ago * 3600,
                                   duration=length, model=model, language=lang, session="earlier"))
 

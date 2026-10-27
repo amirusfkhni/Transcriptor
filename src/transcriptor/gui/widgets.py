@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QSizePolicy,
+    QSplitter,
+    QSplitterHandle,
     QStyledItemDelegate,
     QWidget,
 )
@@ -374,3 +376,71 @@ class Toast(QFrame):
     def _on_fade_done(self):
         if self._hiding:
             self.hide()
+
+
+class _SplitHandle(QSplitterHandle):
+    """The gap between the two cards: invisible until hovered, then a slim accent grip.
+    Double-click puts the cards back to their default widths."""
+
+    def __init__(self, orientation, parent):
+        super().__init__(orientation, parent)
+        self.setMouseTracking(True)
+        self._hover = self._pressed = False
+        self.setToolTip("Drag to resize  ·  double-click to reset")
+
+    def mousePressEvent(self, e):
+        self._pressed = True
+        self.update()
+        super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._pressed = False
+        self.update()
+        super().mouseReleaseEvent(e)
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+        super().leaveEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        self.splitter().reset_requested.emit()
+
+    def paintEvent(self, _):
+        if not (self._hover or self._pressed):
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(theme.t.accent))
+        h = min(48, self.height() - 16)
+        p.drawRoundedRect(QRectF(self.width() / 2 - 2, (self.height() - h) / 2, 4, h), 2, 2)
+
+
+class Splitter(QSplitter):
+    """A horizontal splitter whose handle is the 16 px gap between two cards."""
+
+    reset_requested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(Qt.Horizontal, parent)
+        self.setHandleWidth(16)
+        self.setChildrenCollapsible(False)
+
+    def createHandle(self):                       # noqa: N802 (Qt naming)
+        return _SplitHandle(self.orientation(), self)
+
+    def share(self) -> float:
+        """The first card's part of the width (0..1)."""
+        a, b = self.sizes()[:2]
+        return a / (a + b) if a + b else 0.4
+
+    def set_share(self, share: float):
+        total = sum(self.sizes()[:2]) or max(self.width() - self.handleWidth(), 1)
+        first = int(total * min(max(share, 0.15), 0.85))
+        self.setSizes([first, total - first])

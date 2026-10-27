@@ -57,6 +57,7 @@ class AppConfig:
     font_size: int = 15               # transcript text, in pixels
     show_times: bool = True           # timestamps in the live transcript
     window: list | None = None        # [x, y, width, height]
+    split: float | None = None        # the queue's share of the window width (None = default)
 
     @classmethod
     def load(cls) -> "AppConfig":
@@ -94,6 +95,8 @@ class AppConfig:
             self.device = d.device
         if not isinstance(self.threads, int) or not 0 <= self.threads <= 64:
             self.threads = d.threads
+        if self.split is not None and (not isinstance(self.split, (int, float)) or not 0.1 <= self.split <= 0.9):
+            self.split = None
         if not isinstance(self.font_size, int) or not 11 <= self.font_size <= 28:
             self.font_size = d.font_size
         for name in ("prompt", "out_dir", "models_dir", "name_pattern"):

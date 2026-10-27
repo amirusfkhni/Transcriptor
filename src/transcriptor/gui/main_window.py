@@ -33,8 +33,10 @@ from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel,
 from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
 from .theme import theme
 from .transcript import TranscriptView
-from .widgets import IconButton, Menu, Toast, label
+from .widgets import IconButton, Menu, Splitter, Toast, label
 from .worker import BatchRunner
+
+DEFAULT_SPLIT = 0.4                    # the queue's share of the width (the transcript gets the rest)
 
 MEDIA_FILTER = ("Audio and video files (" + " ".join(f"*{e}" for e in sorted(core.SUPPORTED_EXTENSIONS))
                 + ");;All files (*)")
@@ -167,12 +169,15 @@ class MainWindow(QMainWindow):
         head.addWidget(self.settings_btn)
         root.addLayout(head)
 
-        # body: queue | transcript
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        root.addLayout(body, 1)
-        body.addWidget(self._build_queue_card(), 2)
-        body.addWidget(self._build_transcript_card(), 3)
+        # body: queue | transcript, with a draggable gap between them
+        self.split = Splitter()
+        self.split.addWidget(self._build_queue_card())
+        self.split.addWidget(self._build_transcript_card())
+        self.split.setStretchFactor(0, 2)
+        self.split.setStretchFactor(1, 3)
+        self.split.reset_requested.connect(lambda: self._set_split(DEFAULT_SPLIT))
+        self.split.splitterMoved.connect(lambda *_: self._remember_split())
+        root.addWidget(self.split, 1)
 
         root.addWidget(self._build_footer())
 
@@ -245,6 +250,7 @@ class MainWindow(QMainWindow):
         self.queue.contextRequested.connect(self._show_item_menu)
         self.queue.deleteRequested.connect(self.remove_selected)
         self.queue.doubleClicked.connect(lambda idx: self.open_transcript(self.model.items[idx.row()]))
+        self.queue.selectionModel().selectionChanged.connect(lambda *_: self._on_queue_selection())
         col.addWidget(self.queue, 1)
 
         self.queue_hint = label("", "caption")
@@ -258,6 +264,7 @@ class MainWindow(QMainWindow):
         self.history = HistoryPanel()
         self.history.requeue.connect(self._requeue)
         self.history.message.connect(lambda text, kind: self.toast.show_message(text, kind))
+        self.history.view.selectionModel().selectionChanged.connect(lambda *_: self._on_history_selection())
         self.history_search.textChanged.connect(self.history.model.set_query)
         self.history_more.clicked.connect(self._show_history_menu)
         self.pages = QStackedWidget()
@@ -280,10 +287,16 @@ class MainWindow(QMainWindow):
         head = QHBoxLayout()
         head.setContentsMargins(20, 16, 12, 4)
         head.setSpacing(10)
-        head.addWidget(label("Live transcript", "heading"))
+        self.view_title = label("Live transcript", "heading")
+        head.addWidget(self.view_title)
         self.file_label = label("", "muted")
         self.file_label.setMinimumWidth(10)
         head.addWidget(self.file_label, 1)
+        self.live_btn = IconButton("Back to live", "arrow-up", variant="link", color="accent", size=14,
+                                   tooltip="Show the live transcript again  (Esc)")
+        self.live_btn.clicked.connect(self.show_live)
+        self.live_btn.hide()
+        head.addWidget(self.live_btn)
         self.find_btn = IconButton("", "search", variant="ghost", tooltip="Find in the transcript  (Ctrl+F)",
                                    color="text2", size=17)
         self.find_btn.clicked.connect(self.toggle_find)
@@ -427,8 +440,18 @@ class MainWindow(QMainWindow):
         theme.set_accent(value)
         self.cfg.save()
 
+    def _set_split(self, share):
+        self.split.set_share(share)
+        self._remember_split()
+
+    def _remember_split(self):
+        self.cfg.split = round(self.split.share(), 4)
+
     def showEvent(self, e):
         super().showEvent(e)
+        if not getattr(self, "_split_restored", False):          # sizes are only known once shown
+            self._split_restored = True
+            self.split.set_share(self.cfg.split or DEFAULT_SPLIT)
         winfx.style_titlebar(self, theme.dark, theme.t.window, theme.t.text)
         self.queue.setFocus()
 
@@ -534,6 +557,46 @@ class MainWindow(QMainWindow):
             self.close_settings()
         elif not self.find_bar.isHidden():
             self.close_find()
+        elif self.transcript.showing_file:
+            self.show_live()
+
+    # -- a finished file's transcript ------------------------------------------- #
+    def _on_queue_selection(self):
+        sel = self.queue.selected_items()
+        if len(sel) == 1 and sel[0].status == DONE and sel[0].outputs:
+            self.show_transcript_of(sel[0].path.name, sel[0].outputs)
+        elif self.transcript.showing_file and self.pages.currentIndex() == 0:
+            self.show_live()
+
+    def _on_history_selection(self):
+        sel = self.history.selected()
+        if len(sel) == 1 and sel[0].existing_output():
+            self.show_transcript_of(sel[0].media_path.name, sel[0].outputs)
+        elif self.transcript.showing_file:
+            self.show_live()
+
+    def show_transcript_of(self, name: str, outputs) -> bool:
+        """Show a finished file's transcript in the right-hand pane (read from its saved files)."""
+        segments = core.read_transcript(outputs)
+        if segments is None:
+            self.toast.show_message("That transcript was moved or deleted", "error")
+            return False
+        self.transcript.show_file(segments)
+        self.view_title.setText("Transcript")
+        self.file_label.setText(name)
+        self.live_btn.setText("Back to live" if self.runner.is_running() else "Close")
+        self.live_btn.show()
+        if not self.find_bar.isHidden():
+            self._find()
+        return True
+
+    def show_live(self):
+        self.transcript.show_live()
+        self.view_title.setText("Live transcript")
+        self.file_label.setText(self.running.path.name if self.running and self.runner.is_running() else "")
+        self.live_btn.hide()
+        if not self.find_bar.isHidden():
+            self._find()
 
     # -- models ---------------------------------------------------------------- #
     def open_models(self):
@@ -1001,7 +1064,10 @@ class MainWindow(QMainWindow):
         self.run_btn.style().unpolish(self.run_btn)
         self.run_btn.style().polish(self.run_btn)
         self.queue.set_spinning(False)
-        self.file_label.setText("")
+        if not self.transcript.showing_file:
+            self.file_label.setText("")
+        else:
+            self.live_btn.setText("Close")
         self.setWindowTitle(APP_NAME)
         self._update_overall()
         self._update_summary()                     # the model may have been downloaded meanwhile
@@ -1014,11 +1080,22 @@ class MainWindow(QMainWindow):
         cur = self.running.pct / 100 if self.running in self.model.items else 0.0
         return (finished + cur) / total
 
+    @property
+    def taskbar(self):
+        if getattr(self, "_taskbar", None) is None:           # needs the native window: create late
+            self._taskbar = winfx.TaskbarProgress(self)
+        return self._taskbar
+
     def _update_overall(self):
         frac = self._fraction()
         self.bar.setValue(int(frac * 1000))
         if not self.runner.is_running():
+            self.taskbar.clear()
             return
+        if self.loading and not self.downloading:
+            self.taskbar.set(0, winfx.TaskbarProgress.INDETERMINATE)
+        elif not self.downloading:
+            self.taskbar.set(frac)
         total, _, finished = self.model.counts()
         if self.downloading:
             return
@@ -1062,6 +1139,7 @@ class MainWindow(QMainWindow):
                                          f"({human_mb(d['total'] / 1048576)}). This happens only once.")
             frac = d["done"] / d["total"] if d["total"] else 0
             self.bar.setValue(int(frac * 1000))
+            self.taskbar.set(frac)
             self.status_label.setText(f"Downloading the {core.model_label(d['model'])} model  ·  "
                                       f"{d['done'] / 1048576:,.0f} of {d['total'] / 1048576:,.0f} MB")
             self.stats_label.setText(f"{frac * 100:.0f}%")
@@ -1080,8 +1158,9 @@ class MainWindow(QMainWindow):
                 self.running.status, self.running.pct = RUNNING, 0.0
                 m.touch(self.running)
                 self.queue.scroll_to_item(self.running)
-            self.file_label.setText(d["name"])
-            self.transcript.add_meta(d["name"])
+            if not self.transcript.showing_file:
+                self.file_label.setText(d["name"])
+            self.transcript.add_file(d["name"])
             self._update_overall()
         elif kind == "info":
             self.file_lang = d["language"] or ""
@@ -1197,5 +1276,6 @@ class MainWindow(QMainWindow):
         winfx.keep_awake(False)
         g = self.geometry()
         self.cfg.window = [g.x(), g.y(), g.width(), g.height()]
+        self.cfg.split = round(self.split.share(), 4)
         self.cfg.save()
         e.accept()

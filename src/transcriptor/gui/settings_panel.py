@@ -136,7 +136,7 @@ class SettingsPanel(QFrame):
         col.addWidget(self.task_hint)
 
         self.prompt = QLineEdit()
-        self.prompt.setPlaceholderText("e.g. Dr. Rahimi, Fourier, Kubernetes")
+        self.prompt.setPlaceholderText("e.g. names, places, technical terms")
         self.prompt.setClearButtonEnabled(True)
         self._field("Names and terms (optional)", self.prompt,
                     "Helps spell names, places and jargon that appear in the recordings.")

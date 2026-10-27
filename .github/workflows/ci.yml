@@ -46,7 +46,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
           REQUIRE_REAL_FONTS: "1"
-        run: python -m pytest -q tests/test_gui_features.py -k "fit_their_buttons"
+        run: python -m pytest -q tests/test_gui_features.py -k "fit_their_buttons or taskbar_com"
 
   build:
     needs: test

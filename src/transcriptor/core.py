@@ -375,6 +375,55 @@ def render(segments: List[Segment], fmt: str, meta: dict | None = None) -> str:
     return "".join(_line(i, s, e, t, fmt) for i, (s, e, t) in enumerate(segments, 1))
 
 
+def _parse_clock(text: str) -> float:
+    """'01:02:03,450', '01:02:03.450', '62:03.45' or '03.45' -> seconds."""
+    parts = text.strip().replace(',', '.').split(':')
+    seconds = 0.0
+    for part in parts:
+        seconds = seconds * 60 + float(part)
+    return seconds
+
+
+def read_transcript(paths) -> List[Segment] | None:
+    """Load a finished transcript back from whichever of its files is best: JSON, SRT, WebVTT,
+    timestamps or plain text (in that order). Plain text has no timings: its paragraphs come
+    back with start = end = -1. Returns None if none of the files can be read."""
+    by_fmt = {}
+    for p in map(Path, paths):
+        suffix = format_suffix(p)
+        fmt = next((k for k, s, _ in FORMATS if s == suffix), None)
+        if fmt and p.is_file():
+            by_fmt.setdefault(fmt, p)
+    for fmt in ("json", "srt", "vtt", "time", "txt"):
+        path = by_fmt.get(fmt)
+        if path is None:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+            if fmt == "json":
+                return [(float(s["start"]), float(s["end"]), str(s["text"]))
+                        for s in json.loads(text)["segments"]]
+            if fmt in ("srt", "vtt"):
+                cues = []
+                for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
+                    lines = [ln for ln in block.strip().split("\n") if ln.strip()]
+                    for i, line in enumerate(lines):
+                        m = re.match(r"\s*([\d:.,]+)\s*-->\s*([\d:.,]+)", line)
+                        if m:
+                            body = " ".join(lines[i + 1:]).strip()
+                            if body:
+                                cues.append((_parse_clock(m.group(1)), _parse_clock(m.group(2)), body))
+                            break
+                return cues
+            if fmt == "time":
+                return [(_parse_clock(m.group(1)), _parse_clock(m.group(2)), m.group(3).strip())
+                        for m in re.finditer(r"^\[([\d:.]+)\s*-->\s*([\d:.]+)\]\s*(.*)$", text, re.M)]
+            return [(-1.0, -1.0, para.strip()) for para in re.split(r"\n\s*\n", text) if para.strip()]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
 class TranscriptWriter:
     """Streams every segment to disk the moment it is produced, so a crash, power
     cut or Stop never loses finished work, then atomically writes the final file.

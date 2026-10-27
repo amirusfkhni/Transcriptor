@@ -38,10 +38,10 @@ def test_settings_panel_updates_the_config(window):
     assert window.cfg.formats == ["srt"]
     panel.task.set_value("translate", emit=True)
     panel.quality.set_value("fast", emit=True)
-    panel.prompt.setText("Rahimi")
+    panel.prompt.setText("Lucía")
     panel.prompt.editingFinished.emit()
     s = window.cfg.to_core()
-    assert (s.task, s.beam_size, s.prompt) == ("translate", 1, "Rahimi")
+    assert (s.task, s.beam_size, s.prompt) == ("translate", 1, "Lucía")
     assert "English" in window.settings_btn.text() and "SRT" in window.settings_btn.text()
     saved = json.loads((config.config_dir() / "settings.json").read_text())
     assert saved["formats"] == ["srt"] and saved["task"] == "translate"
@@ -68,9 +68,9 @@ def test_transcript_find_zoom_and_timestamps(window):
     window.close_find()
 
     window.times_btn.setChecked(False)
-    assert "00:01" not in t.plain() and window.cfg.show_times is False
+    assert "0:01" not in t.plain() and window.cfg.show_times is False
     window.times_btn.setChecked(True)
-    assert "00:01" in t.plain()
+    assert "0:01" in t.plain()
 
     t.zoom(3)
     assert window.cfg.font_size == 18 and t.font_px == 18
@@ -84,7 +84,7 @@ def test_download_progress_is_shown(window):
     window.on_event("download", {"model": "small", "done": 50 << 20, "total": 200 << 20})
     assert "Downloading the Small model" in window.status_label.text()
     assert window.stats_label.text() == "25%" and window.bar.value() == 250
-    assert "only once" in window.transcript.plain()
+    assert "only once" in window.transcript.toPlainText()      # shown, but never copied
     window.runner._thread = None
 
 
@@ -251,3 +251,98 @@ def test_model_names_are_capitalized(window):
         ["Tiny", "Base", "Small", "Medium", "Turbo", "Large"]
     assert window.settings_btn.text().startswith("Medium")
     assert core.output_stem(core.Path("a.mp3"), "{name} {model}", model="turbo") == "a Turbo"
+
+
+def test_copy_takes_only_the_transcript(window):
+    t = window.transcript
+    t.add_meta("Loading the Medium model…")
+    t.add_file("talk.mp3")
+    t.add_meta("English (98%)  ·  2m 00s")
+    t.add_segment(1.0, "Hello everyone.")
+    t.add_result("Saved talk.txt", ok=True)
+    assert t.plain() == "0:01   Hello everyone."
+    t.add_file("call.m4a")
+    t.add_segment(3725.0, "Second file.")
+    assert t.plain() == "talk.mp3\n0:01   Hello everyone.\n\ncall.m4a\n1:02:05   Second file."
+
+
+def test_clicking_a_finished_file_shows_its_transcript(window, media_dir):
+    media = media_dir / "a.mp3"
+    window.add_paths([media])
+    srt = media_dir / "a.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,500\nBonjour à tous.\n\n2\n00:00:03,000 --> 00:00:04,000\n"
+                   "Ciao!\n", encoding="utf-8")
+    window.on_event("file_start", {"media": media, "name": "a.mp3", "index": 0, "total": 1})
+    window.transcript.add_segment(1.0, "live text")
+    window.on_event("file_done", {"media": media, "path": srt, "paths": [srt]})
+    window.queue.selectAll()
+    assert window.transcript.showing_file and window.view_title.text() == "Transcript"
+    assert window.transcript.plain() == "0:01   Bonjour à tous.\n0:03   Ciao!"
+    assert not window.live_btn.isHidden()
+    window.show_live()
+    assert not window.transcript.showing_file and "live text" in window.transcript.plain()
+
+
+def test_finished_transcripts_are_read_back_from_any_format(tmp_path):
+    a = tmp_path / "a.timestamps.txt"
+    a.write_text("[00:01.00 --> 00:02.50] One.\n[61:02.25 --> 61:03.00] Two.\n", encoding="utf-8")
+    assert core.read_transcript([a]) == [(1.0, 2.5, "One."), (3662.25, 3663.0, "Two.")]
+    v = tmp_path / "a.vtt"
+    v.write_text("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nLine one\nline two\n", encoding="utf-8")
+    assert core.read_transcript([v]) == [(1.0, 2.0, "Line one line two")]
+    t = tmp_path / "a.txt"
+    t.write_text("First paragraph.\n\nSecond paragraph.\n", encoding="utf-8")
+    assert core.read_transcript([t]) == [(-1.0, -1.0, "First paragraph."), (-1.0, -1.0, "Second paragraph.")]
+    j = tmp_path / "a.json"
+    j.write_text(core.render([(0.5, 1.0, "From JSON.")], "json"), encoding="utf-8")
+    assert core.read_transcript([t, j]) == [(0.5, 1.0, "From JSON.")]           # JSON is preferred
+    assert core.read_transcript([tmp_path / "missing.srt"]) is None
+
+
+def test_the_cards_can_be_resized_and_reset(window):
+    from PySide6.QtWidgets import QApplication
+    window.resize(1200, 760)
+    window.show()
+    QApplication.processEvents()
+    assert abs(window.split.share() - 0.4) < 0.03
+    window.split.set_share(0.3)
+    window._remember_split()
+    assert abs(window.cfg.split - 0.3) < 0.02
+    window.split.reset_requested.emit()
+    assert abs(window.split.share() - 0.4) < 0.03
+
+
+def test_taskbar_progress_is_safe_everywhere(window):
+    from transcriptor.gui import winfx
+    window.taskbar.set(0.5)                                   # a no-op off Windows; must never raise
+    window.taskbar.set(0, winfx.TaskbarProgress.INDETERMINATE)
+    window.taskbar.clear()
+
+
+def test_taskbar_com_works_on_windows(window):
+    """Runs in CI on the real Windows display: the COM interface must really be created."""
+    if sys.platform != "win32" or os.environ.get("QT_QPA_PLATFORM") != "windows":
+        pytest.skip("needs the real Windows display")
+    window.show()
+    from transcriptor.gui import winfx
+    bar = winfx.TaskbarProgress(window)
+    assert bar._obj, "ITaskbarList3 could not be created"
+    bar.set(0.4)
+    bar.set(0, winfx.TaskbarProgress.INDETERMINATE)
+    bar.clear()
+
+
+def test_the_whole_window_paints(window, media_dir):
+    """Render every widget once (hovered handle included): a paint error fails here, not for users."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+    window.add_paths(core.find_media_files(media_dir))
+    window.resize(1120, 740)
+    window.show()
+    QApplication.processEvents()
+    handle = window.split.handle(1)
+    QApplication.sendEvent(handle, QEvent(QEvent.Enter))
+    assert not window.grab().isNull()
+    window.show_page(1)
+    window.open_settings()
+    assert not window.grab().isNull()

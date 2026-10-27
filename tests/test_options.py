@@ -58,10 +58,10 @@ def test_only_missing_formats_are_written(media_dir, fake_engine):
 
 def test_engine_options_reach_the_model(media_dir, fake_engine):
     eng = fake_engine()
-    settings = core.Settings(quality="fast", prompt="Rahimi, FFT", task="translate", device="cpu",
+    settings = core.Settings(quality="fast", prompt="Lucía, FFT", task="translate", device="cpu",
                              threads=6, models_dir=media_dir / "models")
     core.run_batch(settings, core.JobQueue([media_dir / "a.mp3"]), collect([]), threading.Event(), eng)
-    assert eng.options == {"beam_size": 1, "prompt": "Rahimi, FFT", "task": "translate"}
+    assert eng.options == {"beam_size": 1, "prompt": "Lucía, FFT", "task": "translate"}
     assert eng.load_options["device"] == "cpu" and eng.load_options["threads"] == 6
     assert eng.load_options["models_dir"] == media_dir / "models"
 
@@ -270,10 +270,10 @@ def test_engine_hands_decoded_audio_to_the_model(tmp_path):
     eng = core.Engine()
     eng._model = Model()
     eng.transcribe(_tone(tmp_path / "a.wav", rate=16000, channels=1), "en", False, start=1.0,
-                   beam_size=3, prompt=" Rahimi ", task="translate")
+                   beam_size=3, prompt=" Lucía ", task="translate")
     assert isinstance(seen["audio"], np.ndarray) and len(seen["audio"]) == 32000
     assert seen["kw"] == {"language": "en", "beam_size": 3, "vad_filter": False, "task": "translate",
-                          "clip_timestamps": [1.0], "initial_prompt": "Rahimi"}
+                          "clip_timestamps": [1.0], "initial_prompt": "Lucía"}
 
 
 def test_installer_open_with_list_matches_the_app():

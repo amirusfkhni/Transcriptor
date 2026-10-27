@@ -70,3 +70,59 @@ def reveal(path) -> None:
     else:
         folder = path if path.is_dir() else path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+
+class TaskbarProgress:
+    """Progress on the app's taskbar button (Windows 7+), through the ITaskbarList3 COM
+    interface called with plain ctypes. Does nothing anywhere else, or if COM refuses."""
+
+    NONE, INDETERMINATE, NORMAL, ERROR, PAUSED = 0, 1, 2, 4, 8
+
+    def __init__(self, window):
+        self._window = window
+        self._obj = None
+        if sys.platform != "win32":
+            return
+        try:
+            class GUID(ctypes.Structure):
+                _fields_ = [("a", ctypes.c_ulong), ("b", ctypes.c_ushort), ("c", ctypes.c_ushort),
+                            ("d", ctypes.c_ubyte * 8)]
+
+            def guid(text):
+                g = GUID()
+                ctypes.oledll.ole32.CLSIDFromString(ctypes.c_wchar_p(text), ctypes.byref(g))
+                return g
+
+            ctypes.windll.ole32.CoInitialize(None)                    # harmless if already done
+            obj = ctypes.c_void_p()
+            ctypes.oledll.ole32.CoCreateInstance(
+                ctypes.byref(guid("{56FDF344-FD6D-11d0-958A-006097C9A090}")), None, 1,   # CLSCTX_INPROC
+                ctypes.byref(guid("{ea1afb91-9e28-4b86-90e9-9e9f8a5eee84}")), ctypes.byref(obj))
+            self._obj = obj
+            self._call(3, ())                                         # HrInit
+        except (OSError, AttributeError, ValueError):
+            self._obj = None
+
+    def _call(self, index, args):
+        """Call vtable slot *index* (IUnknown 0-2, ITaskbarList 3-7, 2: 8, 3: 9-...)."""
+        vtable = ctypes.cast(self._obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        types = [type(a) for a in args]
+        proto = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)
+        return proto(vtable[index])(self._obj, *args)
+
+    def _hwnd(self):
+        return ctypes.c_void_p(int(self._window.winId()))
+
+    def set(self, fraction: float, state: int = NORMAL):
+        if not self._obj:
+            return
+        try:
+            self._call(10, (self._hwnd(), ctypes.c_int(state)))                      # SetProgressState
+            if state in (self.NORMAL, self.ERROR, self.PAUSED):
+                done = ctypes.c_ulonglong(int(max(0.0, min(fraction, 1.0)) * 1000))
+                self._call(9, (self._hwnd(), done, ctypes.c_ulonglong(1000)))        # SetProgressValue
+        except (OSError, ValueError):
+            pass
+
+    def clear(self):
+        self.set(0.0, self.NONE)

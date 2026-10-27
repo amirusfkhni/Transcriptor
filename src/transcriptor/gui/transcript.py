@@ -1,4 +1,4 @@
-"""The live transcript pane."""
+"""The transcript pane: the live log of a batch, or one finished file's transcript."""
 
 import re
 
@@ -31,7 +31,8 @@ class TranscriptView(QTextEdit):
         self.setFrameShape(QTextEdit.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.document().setDocumentMargin(18)
-        self._entries = []                     # kept so a theme change can re-colour everything
+        self._live = []                        # the batch log, kept so it can be re-coloured / shown again
+        self._file = None                      # entries of the finished file on show, if any
         self.font_px = 15
         self.show_times = True
         self.empty_hint = "Add files, then press Start"
@@ -95,8 +96,20 @@ class TranscriptView(QTextEdit):
         self.setTextCursor(cur)
 
     # -- public API ------------------------------------------------------- #
+    @property
+    def _entries(self):
+        return self._file if self._file is not None else self._live
+
+    @property
+    def showing_file(self) -> bool:
+        return self._file is not None
+
+    def add_file(self, name: str):
+        """A heading for the next recording in the live log."""
+        self._add(("file", name))
+
     def add_segment(self, start: float, text: str):
-        self._add(("seg", core.format_timestamp(start)[:5], text))
+        self._add(("seg", start, text))
 
     def add_meta(self, text: str):
         self._add(("meta", text))
@@ -105,18 +118,44 @@ class TranscriptView(QTextEdit):
         self._add(("ok" if ok else "err", text))
 
     def clear_all(self):
-        self._entries.clear()
-        self.clear()
+        self._live.clear()
+        if self._file is None:
+            self.clear()
+
+    def show_file(self, segments):
+        """Show a finished transcript (from core.read_transcript) instead of the live log."""
+        self._file = [("seg", start, text) for start, _end, text in segments]
+        self.rerender()
+        self.verticalScrollBar().setValue(0)
+
+    def show_live(self):
+        if self._file is not None:
+            self._file = None
+            self.rerender()
+            self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
 
     def plain(self) -> str:
-        return self.toPlainText().strip()
+        """Only the transcript, as shown: no status lines; timestamps only when they are visible.
+        Recording names head each part when the live log holds more than one."""
+        entries = self._entries
+        several = sum(1 for e in entries if e[0] == "file") > 1
+        out = []
+        for e in entries:
+            if e[0] == "file" and several:
+                out.append(("\n" if out else "") + e[1])
+            elif e[0] == "seg":
+                stamp = core.format_clock(e[1]) + "   " if self.show_times and e[1] >= 0 else ""
+                out.append(stamp + e[2])
+        return "\n".join(out).strip()
 
     # -- rendering ---------------------------------------------------------- #
     def _add(self, entry):
-        self._entries.append(entry)
+        self._live.append(entry)
+        if self._file is not None:            # a finished file is on show: the log grows unseen
+            return
         bar = self.verticalScrollBar()
         stick = bar.value() >= bar.maximum() - 6
-        self._render(entry, first=len(self._entries) == 1)
+        self._render(entry, first=len(self._live) == 1)
         if stick:
             bar.setValue(bar.maximum())
 
@@ -138,7 +177,7 @@ class TranscriptView(QTextEdit):
         block = QTextBlockFormat()
         block.setLineHeight(150, QTextBlockFormat.ProportionalHeight.value)
         block.setBottomMargin(10 if kind in ("seg", "ok", "err") else 2)
-        block.setTopMargin(10 if kind == "meta" and not first else 0)
+        block.setTopMargin(14 if kind == "file" and not first else 10 if kind == "meta" and not first else 0)
         block.setAlignment(Qt.AlignLeading)
         block.setLayoutDirection(Qt.RightToLeft if rtl else Qt.LeftToRight)
 
@@ -161,10 +200,12 @@ class TranscriptView(QTextEdit):
         px = self.font_px
         small = max(11, px - 2)
         if kind == "seg":
-            if self.show_times:
-                put(entry[1], t.text3, small)
+            if self.show_times and entry[1] >= 0:
+                put(core.format_clock(entry[1]), t.text3, small)
                 put("   ", t.text3, small)
             put(entry[2], t.text, px)
+        elif kind == "file":
+            put(entry[1], t.text2, small, QFont.DemiBold)
         elif kind == "meta":
             put(entry[1], t.text3, small)
         else:
@@ -184,11 +225,13 @@ class TranscriptView(QTextEdit):
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(QColor(t.text2))
-        p.drawText(QRectF(0, h / 2 - 8, w, 26), Qt.AlignCenter, "Your transcript will appear here")
+        empty_file = self._file is not None
+        title = "This transcript is empty" if empty_file else "Your transcript will appear here"
+        hint = "No speech was found in the recording." if empty_file else self.empty_hint
+        p.drawText(QRectF(0, h / 2 - 8, w, 26), Qt.AlignCenter, title)
         f.setPixelSize(13)
         f.setWeight(QFont.Normal)
         p.setFont(f)
         p.setPen(QColor(t.text3))
-        p.drawText(QRectF(24, h / 2 + 18, w - 48, 44), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
-                   self.empty_hint)
+        p.drawText(QRectF(24, h / 2 + 18, w - 48, 44), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, hint)
         p.end()

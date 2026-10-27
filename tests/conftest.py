@@ -36,6 +36,20 @@ class FakeEngine:
 
 
 @pytest.fixture(autouse=True)
+def fail_on_qt_callback_errors(monkeypatch):
+    """PySide only prints exceptions raised inside Qt callbacks (paintEvent, signal slots):
+    collect them and fail the test, so a crash in a paint method can't hide."""
+    import sys
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *exc: errors.append(exc))
+    yield
+    if errors:
+        import traceback
+        raise AssertionError("an error happened inside a Qt callback:\n"
+                             + "".join(traceback.format_exception(*errors[0])))
+
+
+@pytest.fixture(autouse=True)
 def quick_retries(monkeypatch):
     """Network retries pause for seconds in the app; not in tests."""
     from transcriptor import core
