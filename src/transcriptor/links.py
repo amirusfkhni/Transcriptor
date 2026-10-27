@@ -1,0 +1,148 @@
+"""Audio from video links (YouTube and the many other sites yt-dlp supports).
+
+The yt-dlp program is fetched the first time a link is used and keeps itself up to date, so
+sites that change their pages keep working without a new Transcriptor release. Only the audio
+is downloaded, in a format PyAV decodes directly: no ffmpeg needed.
+"""
+
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Callable, List
+
+from . import core
+
+RELEASES = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+UPDATE_EVERY = 24 * 3600                 # ask the helper to update itself at most once a day
+_URL = re.compile(r"^(https?://)?([\w-]+\.)+[a-z]{2,}(/\S*)?$", re.I)
+_PROGRESS = re.compile(r"\[download\]\s+([\d.]+)%")
+
+
+class LinkError(RuntimeError):
+    """A link that could not be fetched, with a message meant for people."""
+
+
+def looks_like_url(text: str) -> bool:
+    text = (text or "").strip()
+    return bool(text) and " " not in text and bool(_URL.match(text))
+
+
+def helper_name() -> str:
+    return {"win32": "yt-dlp.exe", "darwin": "yt-dlp_macos"}.get(sys.platform, "yt-dlp_linux")
+
+
+def helper_path() -> Path:
+    return core.app_data_dir() / "tools" / helper_name()
+
+
+def helper_command() -> List[str]:
+    """How to run the helper (tests point this at a stand-in)."""
+    return [str(helper_path())]
+
+
+def _hidden():
+    """No console window flashing up on Windows."""
+    return {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+
+
+def ensure_helper(progress: Callable[[int, int], None] | None = None,
+                  cancel: threading.Event | None = None) -> None:
+    """Fetch the helper if it isn't there yet, or let it update itself once a day."""
+    path = helper_path()
+    if path.exists():
+        if time.time() - path.stat().st_mtime > UPDATE_EVERY:
+            try:
+                subprocess.run(helper_command() + ["-U"], capture_output=True, timeout=120, **_hidden())
+            except (OSError, subprocess.SubprocessError):
+                pass                                   # offline or blocked: the current copy still works
+            try:
+                os.utime(path)                        # don't ask again today either way
+            except OSError:
+                pass
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    try:
+        with core._open(RELEASES + helper_name(), timeout=60) as r, open(part, "wb") as f:
+            total, done = int(r.headers.get("Content-Length") or 0), 0
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise core.DownloadCancelled("Cancelled")
+                block = r.read(256 * 1024)
+                if not block:
+                    break
+                f.write(block)
+                done += len(block)
+                if progress:
+                    progress(done, total)
+        if done < 1_000_000 or (total and done != total):
+            raise LinkError("The download of the link helper was cut off. Please try again.")
+        if sys.platform != "win32":
+            part.chmod(0o755)
+        os.replace(part, path)
+    except core.DownloadCancelled:
+        part.unlink(missing_ok=True)
+        raise
+    except OSError as exc:
+        part.unlink(missing_ok=True)
+        raise LinkError("Could not download the helper that reads video links. Check your internet "
+                        "connection and try again.") from exc
+
+
+def fetch_audio(url: str, folder: Path, on_progress: Callable[[float, str], None] | None = None,
+                cancel: threading.Event | None = None) -> Path:
+    """Download the audio of *url* into *folder*; returns the file. *on_progress*(percent, title)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    cmd = helper_command() + [
+        "--no-playlist", "--no-part", "--newline", "--no-mtime", "--encoding", "utf-8",
+        "-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+        "-o", str(folder / "%(title).120B [%(id)s].%(ext)s"),
+        "--print", "before_dl:title:%(title)s",
+        "--print", "after_move:file:%(filepath)s",
+        url.strip()]
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                encoding="utf-8", errors="replace",
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **_hidden())
+    except OSError as exc:
+        raise LinkError("The link helper could not be started.") from exc
+    title, path, errors = "", None, []
+    for line in proc.stdout:
+        line = line.strip()
+        if cancel is not None and cancel.is_set():
+            proc.kill()
+            raise core.DownloadCancelled("Cancelled")
+        if line.startswith("title:"):
+            title = line[6:]
+            if on_progress:
+                on_progress(0.0, title)
+        elif line.startswith("file:"):
+            path = Path(line[5:])
+        elif line.startswith("ERROR:"):
+            errors.append(line[6:].strip())
+        else:
+            m = _PROGRESS.search(line)
+            if m and on_progress:
+                on_progress(float(m.group(1)), title)
+    proc.wait()
+    if proc.returncode != 0 or path is None or not path.exists():
+        detail = errors[-1] if errors else ""
+        if "Unsupported URL" in detail:
+            raise LinkError("That link isn't a page with a video or recording on it.")
+        if any(k in detail for k in ("Private video", "Sign in", "members-only", "confirm your age")):
+            raise LinkError("That video needs a sign-in, so it can't be downloaded.")
+        if any(k in detail for k in ("Unable to download", "Unable to connect", "timed out", "getaddrinfo",
+                                     "Connection refused", "Network is unreachable")):
+            raise LinkError("Could not reach that site. Check your internet connection and try again.")
+        raise LinkError("Could not get the audio from that link." + (f" ({detail[:160]})" if detail else ""))
+    return path
+
+
+def default_folder() -> Path:
+    """Where downloaded audio goes: the user's Downloads folder, or the home folder."""
+    downloads = Path.home() / "Downloads"
+    return downloads if downloads.is_dir() else Path.home()

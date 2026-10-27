@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
+    QDialog,
     QFileDialog,
     QFrame,
     QGraphicsDropShadowEffect,
@@ -24,10 +25,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, core, history
+from .. import APP_NAME, core, history, links
 from ..config import AppConfig
 from . import icons, winfx
 from .history_panel import HistoryPanel
+from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
 from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel, QueueView
 from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
@@ -109,6 +111,9 @@ class MainWindow(QMainWindow):
         self.downloads = Downloads(self)        # model manager downloads outlive its dialog
         self.watcher = FolderWatcher(self)      # Settings > Watch a folder
         self.watcher.found.connect(self._on_watched)
+        self.links = LinkFetcher(self)          # audio from video links
+        self.links.progress.connect(self._on_link_progress)
+        self.links.finished.connect(self._on_link_done)
         self.jobs = None
         self.running = None            # Item being transcribed
         self.loading = False
@@ -385,6 +390,8 @@ class MainWindow(QMainWindow):
         self.add_menu.add("Files…", self.add_files, "file-audio", "Ctrl+O")
         self.add_menu.add("Folder…", self.add_folder, "folder", "Ctrl+Shift+O")
         self.add_menu.add("Folder with subfolders…", self.add_folder_recursive, "folder-tree", "Ctrl+Shift+S")
+        self.add_menu.addSeparator()
+        self.add_menu.add("Video link…", self.add_link, "link", "Ctrl+L")
 
         self.more_menu = Menu(self)
         self.more_menu.add("Select all", self.queue.selectAll, "check", "Ctrl+A")
@@ -410,6 +417,7 @@ class MainWindow(QMainWindow):
         sc("Ctrl+O", self.add_files)
         sc("Ctrl+Shift+O", self.add_folder)
         sc("Ctrl+Shift+S", self.add_folder_recursive)
+        sc("Ctrl+L", self.add_link)
         sc("Ctrl+,", self.toggle_settings)
         sc("Ctrl+Return", self.on_run_clicked)
         sc("Ctrl+Enter", self.on_run_clicked)
@@ -604,6 +612,35 @@ class MainWindow(QMainWindow):
         if not self.find_bar.isHidden():
             self._find()
 
+    # -- video links ----------------------------------------------------------------- #
+    def add_link(self, url: str | None = None):
+        """Download the audio of a video link and add it to the queue."""
+        out = Path(self.cfg.out_dir) if self.cfg.out_dir and Path(self.cfg.out_dir).is_dir() else None
+        folder = out or links.default_folder()
+        if not url:
+            dlg = LinkDialog(folder, self)
+            ok = dlg.exec() == QDialog.Accepted
+            url = dlg.link()
+            dlg.deleteLater()
+            if not ok:
+                return
+        if self.links.start(url, folder):
+            self.toast.show_message("Getting the audio from the link…", "info")
+
+    def _on_link_progress(self, url, pct, title):
+        if not self.runner.is_running():
+            self.status_label.setText(f"Getting audio from a link  ·  {pct:.0f}%" + (f"  ·  {title}" if title else ""))
+            self.bar.setValue(int(pct * 10))
+
+    def _on_link_done(self, url, path, error):
+        if path:
+            self.add_paths([path])
+            self.toast.show_message(f"Added “{Path(path).stem}”", "ok")
+        elif error != "-":
+            self.toast.show_message(error, "error", 6000)
+        if not self.runner.is_running():
+            self._idle_status()
+
     # -- watched folder ----------------------------------------------------------- #
     def _refresh_watch(self):
         folder = self.cfg.watch_dir if self.cfg.watch else None
@@ -699,6 +736,9 @@ class MainWindow(QMainWindow):
         self.drop_overlay.hide()
         found = []
         for url in e.mimeData().urls():
+            if url.scheme() in ("http", "https"):          # a link dragged from the browser
+                self.add_link(url.toString())
+                return
             p = Path(url.toLocalFile())
             if p.is_dir():
                 found += core.find_media_files_recursive(p, skip_transcribed=False)
@@ -1326,6 +1366,7 @@ class MainWindow(QMainWindow):
                 e.ignore()
                 return
             self.runner.stop()
+        self.links.cancel_all()
         winfx.keep_awake(False)
         g = self.geometry()
         self.cfg.window = [g.x(), g.y(), g.width(), g.height()]
