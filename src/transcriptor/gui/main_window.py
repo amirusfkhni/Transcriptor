@@ -599,6 +599,16 @@ class MainWindow(QMainWindow):
         if not self.find_bar.isHidden():
             self._find()
 
+    def show_welcome(self):
+        """The first-run choices: the usual language and Fast / Balanced / Best."""
+        from .welcome import WelcomeDialog
+        dlg = WelcomeDialog(self.cfg, self)
+        dlg.exec()                       # skipped or not, it isn't shown again
+        dlg.deleteLater()
+        self.cfg.save()
+        self.settings_panel.load(self.cfg)
+        self._update_summary()
+
     # -- models ---------------------------------------------------------------- #
     def open_models(self):
         busy = self.cfg.run_model if self.runner.is_running() else None

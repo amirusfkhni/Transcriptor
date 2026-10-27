@@ -382,3 +382,21 @@ def test_the_whole_window_paints(window, media_dir):
     window.show_page(1)
     window.open_settings()
     assert not window.grab().isNull()
+
+
+def test_first_run_welcome(window, tmp_path, monkeypatch):
+    from transcriptor.gui.welcome import WelcomeDialog
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    monkeypatch.setattr(config, "config_dir", lambda: fresh)
+    assert config.AppConfig.load().is_new                       # no settings file yet
+    dlg = WelcomeDialog(window.cfg, window)
+    dlg.language.setCurrentIndex(dlg.language.findData("it"))
+    dlg.cards["best"].clicked.emit("best")
+    dlg.accept()
+    assert (window.cfg.language, window.cfg.preset, window.cfg.model) == ("it", "best", "large")
+    window.cfg.save()
+    assert not config.AppConfig.load().is_new
+    skipped = WelcomeDialog(config.AppConfig(), window)
+    skipped.reject()                                            # Skip keeps the defaults
+    assert skipped.cfg.preset == "balanced" and skipped.cfg.language is None

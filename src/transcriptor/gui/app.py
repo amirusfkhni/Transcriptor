@@ -200,6 +200,9 @@ def main(argv=None) -> int:
     files = core.find_media_in(a for a in argv[1:] if not a.startswith("--") and Path(a).exists())
     window = MainWindow(cfg, files)
     window.show()
+    if cfg.is_new:
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(300, window.show_welcome)
     return app.exec()
 
 

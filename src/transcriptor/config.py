@@ -31,6 +31,8 @@ def config_dir() -> Path:
 
 @dataclass
 class AppConfig:
+    is_new = False                    # no settings file yet: the first run (not saved)
+
     # transcription
     preset: str = "balanced"          # fast / balanced / best set model + speed; "custom" leaves them
     model: str = "turbo"
@@ -64,9 +66,11 @@ class AppConfig:
     @classmethod
     def load(cls) -> "AppConfig":
         cfg = cls()
+        path = config_dir() / "settings.json"
         try:
-            raw = json.loads((config_dir() / "settings.json").read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            cfg.is_new = not path.exists()
             return cfg
         if not isinstance(raw, dict):
             return cfg

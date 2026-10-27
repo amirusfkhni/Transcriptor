@@ -174,6 +174,9 @@ QPushButton[variant="toggle"]:checked {{ background: {css(t.accent_soft)}; }}
 
 #ModelRow {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 10px; }}
 #ModelRow[current="true"] {{ border: 1px solid {t.accent}; }}
+#ChoiceCard {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 10px; }}
+#ChoiceCard:hover {{ border: 1px solid {t.control_border}; }}
+#ChoiceCard[selected="true"] {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent}; }}
 #FindBar {{ background: transparent; border-top: 1px solid {t.divider}; }}
 QLabel[role="badge"] {{ font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9px;
                        background: {css(t.accent_soft)}; color: {t.text}; }}
