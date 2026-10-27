@@ -35,9 +35,11 @@ changes are easy to test headlessly.
 
 ## Releasing
 
-1. Update the version in `src/transcriptor/__init__.py` and add a section to `CHANGELOG.md`.
-2. Commit, then tag and push: `git tag v1.2.0 && git push origin v1.2.0`.
-3. CI builds and tests everything and publishes the release, with notes taken from the changelog.
+1. Update the version in `src/transcriptor/__init__.py` and add a section to `CHANGELOG.md`, and merge to `main`.
+2. On GitHub open **Actions → CI → Run workflow**, choose `main`, tick **Publish a release** and run it.
+   (Pushing a tag such as `v1.2.0` does the same.)
+3. CI builds and tests everything, creates the tag and publishes the release with the installer, the portable
+   zip and checksums, with notes taken from the changelog.
 
 ## Reporting bugs
 

@@ -208,8 +208,9 @@ This installs the build tools, runs the tests, builds `dist\Transcriptor\Transcr
 and packs the portable zip and (if [Inno Setup 6](https://jrsoftware.org/isdl.php) is installed) the installer.
 Add `-SelfTest` to also run a real transcription with the built app.
 
-Releases are made by pushing a tag such as `v1.1.0`: the [CI workflow](.github/workflows/ci.yml) builds and tests
-everything on Windows and publishes it on the Releases page.
+Releases are published from GitHub (*Actions → CI → Run workflow → Publish a release*) or by pushing a tag such as
+`v1.1.0`: the [CI workflow](.github/workflows/ci.yml) builds and tests everything on Windows and publishes it on the
+Releases page.
 
 ## Where things are kept
 
