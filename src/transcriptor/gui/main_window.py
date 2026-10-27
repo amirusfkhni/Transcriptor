@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, core, history, links
 from ..config import AppConfig
 from . import icons, winfx
+from .editor import TranscriptEditor
 from .history_panel import HistoryPanel
 from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
@@ -123,6 +124,7 @@ class MainWindow(QMainWindow):
         self.last_out_dir = None
         self.paused = None             # item whose progress was saved by the last Stop
         self.custom_names = {}         # media Path -> the user's own transcript name (shared with the worker)
+        self.shown = None              # (media, outputs) of the finished transcript on show
         self.redo = set()              # media to transcribe again although done ("Transcribe again")
         self.file_lang = ""            # language of the file being transcribed
         self._status_idle = ""
@@ -305,6 +307,11 @@ class MainWindow(QMainWindow):
                                    tooltip="Show the live transcript again  (Esc)")
         self.live_btn.clicked.connect(self.show_live)
         self.live_btn.hide()
+        self.edit_btn = IconButton("Edit", "edit", variant="ghost", color="text2", size=16,
+                                   tooltip="Correct this transcript, listening along")
+        self.edit_btn.clicked.connect(self.edit_transcript)
+        self.edit_btn.hide()
+        head.addWidget(self.edit_btn)
         head.addWidget(self.live_btn)
         self.find_btn = IconButton("", "search", variant="ghost", tooltip="Find in the transcript  (Ctrl+F)",
                                    color="text2", size=17)
@@ -320,9 +327,16 @@ class MainWindow(QMainWindow):
         self.copy_btn.clicked.connect(self.copy_transcript)
         head.addWidget(self.copy_btn)
         col.addLayout(head)
+        self._head_tools = [self.find_btn, self.times_btn, self.copy_btn]
         self.transcript = TranscriptView()
         self.transcript.zoomed.connect(self._on_zoomed)
-        col.addWidget(self.transcript, 1)
+        self.editor = TranscriptEditor()
+        self.editor.saved.connect(self._on_edits_saved)
+        self.editor.closed.connect(self._leave_editor)
+        self.body = QStackedWidget()
+        self.body.addWidget(self.transcript)
+        self.body.addWidget(self.editor)
+        col.addWidget(self.body, 1)
         col.addWidget(self._build_find_bar())
         return card
 
@@ -569,6 +583,8 @@ class MainWindow(QMainWindow):
     def _escape(self):
         if self.settings_panel.isVisible():
             self.close_settings()
+        elif self.editing:
+            self.editor.cancel()
         elif not self.find_bar.isHidden():
             self.close_find()
         elif self.transcript.showing_file:
@@ -576,28 +592,34 @@ class MainWindow(QMainWindow):
 
     # -- a finished file's transcript ------------------------------------------- #
     def _on_queue_selection(self):
+        if self.editing:                            # corrections in progress stay on screen
+            return
         sel = self.queue.selected_items()
         if len(sel) == 1 and sel[0].status == DONE and sel[0].outputs:
-            self.show_transcript_of(sel[0].path.name, sel[0].outputs)
+            self.show_transcript_of(sel[0].path, sel[0].outputs)
         elif self.transcript.showing_file and self.pages.currentIndex() == 0:
             self.show_live()
 
     def _on_history_selection(self):
+        if self.editing:
+            return
         sel = self.history.selected()
         if len(sel) == 1 and sel[0].existing_output():
-            self.show_transcript_of(sel[0].media_path.name, sel[0].outputs)
+            self.show_transcript_of(sel[0].media_path, sel[0].outputs)
         elif self.transcript.showing_file:
             self.show_live()
 
-    def show_transcript_of(self, name: str, outputs) -> bool:
+    def show_transcript_of(self, media, outputs) -> bool:
         """Show a finished file's transcript in the right-hand pane (read from its saved files)."""
         segments = core.read_transcript(outputs)
         if segments is None:
             self.toast.show_message("That transcript was moved or deleted", "error")
             return False
+        self.shown = (Path(media), list(outputs))
         self.transcript.show_file(segments)
         self.view_title.setText("Transcript")
-        self.file_label.setText(name)
+        self.file_label.setText(Path(media).name)
+        self.edit_btn.show()
         self.live_btn.setText("Back to live" if self.runner.is_running() else "Close")
         self.live_btn.show()
         if not self.find_bar.isHidden():
@@ -605,6 +627,8 @@ class MainWindow(QMainWindow):
         return True
 
     def show_live(self):
+        self.shown = None
+        self.edit_btn.hide()
         self.transcript.show_live()
         self.view_title.setText("Live transcript")
         self.file_label.setText(self.running.path.name if self.running and self.runner.is_running() else "")
@@ -684,6 +708,36 @@ class MainWindow(QMainWindow):
         self.cfg.save()
         self.settings_panel.load(self.cfg)
         self._update_summary()
+
+    # -- correcting a transcript ------------------------------------------------ #
+    @property
+    def editing(self) -> bool:
+        return self.body.currentWidget() is self.editor
+
+    def edit_transcript(self):
+        if not self.shown or not self.editor.open(*self.shown):
+            self.toast.show_message("This transcript can't be edited here", "error")
+            return
+        self.body.setCurrentWidget(self.editor)
+        self.view_title.setText("Editing")
+        for w in self._head_tools + [self.edit_btn, self.live_btn]:
+            w.hide()
+        if not self.find_bar.isHidden():
+            self.close_find()
+
+    def _leave_editor(self):
+        self.body.setCurrentWidget(self.transcript)
+        for w in self._head_tools:
+            w.show()
+        if self.shown:
+            self.show_transcript_of(*self.shown)       # read back what is in the files now
+        else:
+            self.show_live()
+
+    def _on_edits_saved(self, written):
+        self._leave_editor()
+        n = len(written)
+        self.toast.show_message(f"Saved your corrections to {n} file{'s' if n != 1 else ''}", "ok")
 
     # -- models ---------------------------------------------------------------- #
     def open_models(self):

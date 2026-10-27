@@ -227,6 +227,9 @@ QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
 QTextEdit {{ background: transparent; border: 0; selection-background-color: {t.accent};
             selection-color: {t.on_accent}; }}
 QListView {{ background: transparent; border: 0; }}
+#EditorTable {{ background: transparent; border: 0; border-top: 1px solid {t.border}; outline: 0; }}
+#EditorTable {{ selection-background-color: {css(t.row_hover)}; selection-color: {t.text}; }}
+#EditorTable QLineEdit {{ padding: 4px 6px; }}
 
 #Toast {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 10px; }}
 #Toast QLabel {{ font-size: 14px; }}

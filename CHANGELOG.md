@@ -14,6 +14,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **Word and PDF transcripts.** Choose *Word* or *PDF* under Save as: a clean document with the recording's name,
   its language, length and date, then the transcript in paragraphs. Persian, Arabic and Hebrew are laid out right
   to left, and the PDF uses your system fonts for every script.
+- **Correct a transcript while listening.** Open a finished transcript and press *Edit*: click a time to hear
+  that line, double-click a line to fix it, and *Save* writes the correction into every format it was saved as.
+  The audio plays inside the app.
+- **Video links.** *Add > Video link* (Ctrl+L), or drag a link from the browser: the audio of a YouTube video (or
+  one from most other sites) is downloaded and added to the queue. The helper that reads links is fetched on first
+  use and keeps itself up to date.
+- **Watch a folder** (Settings > General). New recordings saved there are transcribed automatically while the app
+  is open, including any that arrived while it was closed.
+- **A short welcome on first launch:** pick the language your recordings are usually in, and Fast, Balanced or
+  Best. It can be skipped.
 - **Read finished transcripts in the app.** Click a finished file in the queue or in History to read it; "Back to
   live" returns to the file being transcribed.
 - **Resizable panes.** Drag the gap between the queue and the transcript; double-click it to reset. The width is

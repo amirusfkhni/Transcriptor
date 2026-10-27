@@ -569,28 +569,50 @@ def _parse_clock(text: str) -> float:
     return seconds
 
 
-def read_transcript(paths) -> List[Segment] | None:
-    """Load a finished transcript back from whichever of its files is best: JSON, SRT, WebVTT,
-    timestamps or plain text (in that order). Plain text has no timings: its paragraphs come
-    back with start = end = -1. Returns None if none of the files can be read."""
-    by_fmt = {}
+@dataclass
+class Transcript:
+    """A finished transcript read back from its files."""
+    segments: List[Segment]
+    words: list = field(default_factory=list)      # per segment: its timed words, or None
+    meta: dict = field(default_factory=dict)       # what a JSON transcript says about the recording
+
+    @property
+    def timed(self) -> bool:
+        return bool(self.segments) and all(start >= 0 for start, _, _ in self.segments)
+
+
+def _by_format(paths) -> dict:
+    found = {}
     for p in map(Path, paths):
         suffix = format_suffix(p)
         fmt = next((k for k, s, _ in FORMATS if s == suffix), None)
         if fmt and p.is_file():
-            by_fmt.setdefault(fmt, p)
-    for fmt in ("json", "srt", "vtt", "time", "txt", "docx"):
+            found.setdefault(fmt, p)
+    return found
+
+
+def load_transcript(paths) -> Transcript | None:
+    """Load a finished transcript back from whichever of its files is best: JSON, timestamps,
+    SRT, WebVTT, plain text or Word (in that order). Plain text and Word have no timings: their
+    paragraphs come back with start = end = -1. Returns None if none of the files can be read."""
+    by_fmt = _by_format(paths)
+    for fmt in ("json", "time", "srt", "vtt", "txt", "docx"):
         path = by_fmt.get(fmt)
         if path is None:
             continue
         try:
             if fmt == "docx":
                 from . import documents
-                return [(-1.0, -1.0, p) for p in documents.read_docx(path)]
+                return Transcript([(-1.0, -1.0, p) for p in documents.read_docx(path)])
             text = path.read_text(encoding="utf-8-sig")
             if fmt == "json":
-                return [(float(s["start"]), float(s["end"]), str(s["text"]))
-                        for s in json.loads(text)["segments"]]
+                doc = json.loads(text)
+                segs = doc["segments"]
+                words = [[(float(w["start"]), float(w["end"]), " " + str(w["word"])) for w in s["words"]]
+                         if s.get("words") else None for s in segs]
+                meta = {k: v for k, v in doc.items() if k not in ("text", "segments")}
+                return Transcript([(float(s["start"]), float(s["end"]), str(s["text"])) for s in segs],
+                                  words if any(words) else [], meta)
             if fmt in ("srt", "vtt"):
                 cues = []
                 for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
@@ -602,14 +624,44 @@ def read_transcript(paths) -> List[Segment] | None:
                             if body:
                                 cues.append((_parse_clock(m.group(1)), _parse_clock(m.group(2)), body))
                             break
-                return cues
+                return Transcript(cues)
             if fmt == "time":
-                return [(_parse_clock(m.group(1)), _parse_clock(m.group(2)), m.group(3).strip())
-                        for m in re.finditer(r"^\[([\d:.]+)\s*-->\s*([\d:.]+)\]\s*(.*)$", text, re.M)]
-            return [(-1.0, -1.0, para.strip()) for para in re.split(r"\n\s*\n", text) if para.strip()]
+                return Transcript([(_parse_clock(m.group(1)), _parse_clock(m.group(2)), m.group(3).strip())
+                                   for m in re.finditer(r"^\[([\d:.]+)\s*-->\s*([\d:.]+)\]\s*(.*)$", text, re.M)])
+            return Transcript([(-1.0, -1.0, para.strip()) for para in re.split(r"\n\s*\n", text) if para.strip()])
         except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
             continue
     return None
+
+
+def read_transcript(paths) -> List[Segment] | None:
+    """Just the segments of load_transcript()."""
+    found = load_transcript(paths)
+    return found.segments if found else None
+
+
+def save_transcript(paths, segments: List[Segment], words=None, meta: dict | None = None) -> List[Path]:
+    """Write an edited transcript back into each of *paths*, every file in its own format.
+    Returns the files written (formats that need timings are skipped when there are none)."""
+    timed = bool(segments) and all(start >= 0 for start, _, _ in segments)
+    texts = [t for _, _, t in segments]
+    written = []
+    for path in map(Path, paths):
+        fmt = next((k for k, s, _ in FORMATS if s == format_suffix(path)), None)
+        if fmt is None or (not timed and fmt not in ('txt',) + DOCUMENT_FORMATS):
+            continue
+        tmp = path.with_name(path.name + '.tmp')
+        if fmt in DOCUMENT_FORMATS:
+            from . import documents
+            paras = paragraphs(segments).split("\n\n") if timed else texts
+            tmp.write_bytes((documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes)(paras, meta or {}))
+        elif fmt == 'txt' and not timed:
+            tmp.write_text("\n\n".join(texts) + "\n", encoding='utf-8')
+        else:
+            tmp.write_text(render(segments, fmt, meta, words), encoding='utf-8')
+        os.replace(tmp, path)
+        written.append(path)
+    return written
 
 
 # --------------------------------------------------------------------------- #
