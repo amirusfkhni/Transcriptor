@@ -130,18 +130,11 @@ class TaskbarProgress:
                                            ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
         ole32.CoCreateInstance.restype = ctypes.c_long
         clsid = guid("{56FDF344-FD6D-11d0-958A-006097C9A090}")        # TaskbarList
-        iid = guid("{ea1afb91-9e28-4b86-90e9-9e9f8a5eee84}")          # ITaskbarList3
+        iid = guid("{ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf}")          # ITaskbarList3
         obj = ctypes.c_void_p()
         hr = ole32.CoCreateInstance(ctypes.byref(clsid), None, 0x1, ctypes.byref(iid), ctypes.byref(obj))
         if hr < 0 or not obj.value:
-            probes = []                       # which simpler interfaces this system does offer
-            for name, text in (("IUnknown", "{00000000-0000-0000-C000-000000000046}"),
-                               ("ITaskbarList", "{56FDF342-FD6D-11d0-958A-006097C9A090}")):
-                other = ctypes.c_void_p()
-                code = ole32.CoCreateInstance(ctypes.byref(clsid), None, 0x1, ctypes.byref(guid(text)),
-                                              ctypes.byref(other))
-                probes.append(f"{name} 0x{code & 0xFFFFFFFF:08X}")
-            raise OSError(f"CoCreateInstance failed: 0x{hr & 0xFFFFFFFF:08X} ({', '.join(probes)})")
+            raise OSError(f"CoCreateInstance failed: 0x{hr & 0xFFFFFFFF:08X}")
         self._obj = obj
         hr = self._call(3, ())                                        # HrInit
         if hr < 0:
