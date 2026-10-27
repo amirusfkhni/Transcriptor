@@ -43,9 +43,10 @@ class SegmentModel(QAbstractTableModel):
 
     edited = Signal()
 
-    def __init__(self, segments, parent=None):
+    def __init__(self, segments, parent=None, speakers=None):
         super().__init__(parent)
         self.rows = [[s, e, t, False] for s, e, t in segments]
+        self.speakers = speakers or []
         self.current = -1                       # the line being played
 
     def rowCount(self, parent=QModelIndex()):
@@ -66,7 +67,9 @@ class SegmentModel(QAbstractTableModel):
         if role == Qt.BackgroundRole and index.row() == self.current:
             return theme.t.accent_soft
         if role == Qt.ToolTipRole:
-            return "Listen from here" if col == 0 and start >= 0 else ("Edited" if edited else None)
+            who = core.speaker_label(self.speakers[index.row()]) if self.speakers else ""
+            tip = "Listen from here" if col == 0 and start >= 0 else ("Edited" if edited else "")
+            return "  ·  ".join(x for x in (who, tip) if x) or None
         if role == Qt.TextAlignmentRole:
             return int((Qt.AlignRight if col == 0 else Qt.AlignLeft) | Qt.AlignVCenter)
         return None
@@ -166,7 +169,7 @@ class TranscriptEditor(QWidget):
             return False
         self.found, self.media = found, Path(media) if media else None
         self.outputs = [Path(p) for p in outputs if Path(p).exists()]
-        self.model = SegmentModel(found.segments, self)
+        self.model = SegmentModel(found.segments, self, found.speakers)
         self.model.edited.connect(self._refresh)
         self.table.setModel(self.model)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
@@ -245,7 +248,7 @@ class TranscriptEditor(QWidget):
             words = [None if rows[i][3] else w for i, w in enumerate(self.found.words)]
         try:
             written = core.save_transcript(self.outputs, segments, words, self.found.meta or
-                                           {"file": self.media.name if self.media else ""})
+                                           {"file": self.media.name if self.media else ""}, self.found.speakers)
         except OSError as exc:
             QMessageBox.warning(self, "Couldn't save", f"The changes could not be saved:\n{exc}")
             return

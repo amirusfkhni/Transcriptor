@@ -611,12 +611,12 @@ class MainWindow(QMainWindow):
 
     def show_transcript_of(self, media, outputs) -> bool:
         """Show a finished file's transcript in the right-hand pane (read from its saved files)."""
-        segments = core.read_transcript(outputs)
-        if segments is None:
+        found = core.load_transcript(outputs)
+        if found is None:
             self.toast.show_message("That transcript was moved or deleted", "error")
             return False
         self.shown = (Path(media), list(outputs))
-        self.transcript.show_file(segments)
+        self.transcript.show_file(found.labelled())
         self.view_title.setText("Transcript")
         self.file_label.setText(Path(media).name)
         self.edit_btn.show()
@@ -1290,6 +1290,14 @@ class MainWindow(QMainWindow):
             self.status_label.setText(f"Downloading the {core.model_label(d['model'])} model  ·  "
                                       f"{d['done'] / 1048576:,.0f} of {d['total'] / 1048576:,.0f} MB")
             self.stats_label.setText(f"{frac * 100:.0f}%")
+        elif kind == "speaker_download":
+            frac = d["done"] / d["total"] if d["total"] else 0
+            self.bar.setValue(int(frac * 1000))
+            self.status_label.setText(f"Downloading the speaker models  ·  {d['done'] / 1048576:,.0f} of "
+                                      f"{d['total'] / 1048576:,.0f} MB  (only once)")
+        elif kind == "diarizing":
+            self.status_label.setText(f"Telling the speakers apart  ·  {d['media'].name}")
+            self.stats_label.setText(f"{d['pct']:.0f}%")
         elif kind == "nothing":
             self.transcript.add_meta("Nothing to do: every file already has a transcript.")
             self.status_label.setText("Nothing to do")

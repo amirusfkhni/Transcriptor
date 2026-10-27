@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from .. import REPO_URL, __version__, core
+from .. import REPO_URL, __version__, core, speakers
 from ..config import AppConfig, config_dir
 from .widgets import (
     AccentSwatches,
@@ -35,6 +35,15 @@ PRESET_HINT = {
 TEXT_SIZES = [("13", "Small", ""), ("15", "Medium", ""), ("18", "Large", ""), ("22", "Huge", "")]
 ISSUES_URL = REPO_URL + "/issues/new/choose"
 RELEASES_URL = REPO_URL + "/releases/latest"
+
+
+def _hide_layout(layout):
+    for i in range(layout.count()):
+        item = layout.itemAt(i)
+        if item.widget():
+            item.widget().hide()
+        elif item.layout():
+            _hide_layout(item.layout())
 
 
 def human_mb(mb: float) -> str:
@@ -144,6 +153,25 @@ class SettingsPanel(QFrame):
         col.addLayout(self._switch_row("Remove made-up text",
                                        "Skips lines Whisper invents over silence or music, like "
                                        "“Thanks for watching”.", self.guard))
+        col.addSpacing(8)
+        self.speakers = ToggleSwitch()
+        self.speakers_row = self._switch_row(
+            "Label speakers", f"Marks who is talking: Speaker 1, Speaker 2… The first time, "
+            f"{speakers.DOWNLOAD_MB} MB is downloaded.", self.speakers)
+        col.addLayout(self.speakers_row)
+        self.speaker_box = QWidget()
+        box = QHBoxLayout(self.speaker_box)
+        box.setContentsMargins(0, 2, 0, 0)
+        box.setSpacing(8)
+        box.addWidget(label("People speaking", "label"))
+        self.speaker_count = ComboBox()
+        for n in speakers.COUNTS:
+            self.speaker_count.addItem("Work it out" if n == 0 else str(n), n)
+        box.addWidget(self.speaker_count, 1)
+        col.addWidget(self.speaker_box)
+        self._speakers_ok = speakers.available()    # False e.g. in a source install without the library
+        if not self._speakers_ok:
+            _hide_layout(self.speakers_row)
 
         # -- Output ---------------------------------------------------------- #
         self._divider()
@@ -284,9 +312,9 @@ class SettingsPanel(QFrame):
         col.addStretch()
 
         self.model.currentIndexChanged.connect(lambda *_: self._emit())
-        for combo in (self.language, self.device, self.threads):
+        for combo in (self.language, self.device, self.threads, self.speaker_count):
             combo.currentIndexChanged.connect(lambda *_: self._emit())
-        for switch in (self.overwrite, self.vad, self.keep_awake, self.notify, self.guard):
+        for switch in (self.overwrite, self.vad, self.keep_awake, self.notify, self.guard, self.speakers):
             switch.toggled.connect(lambda *_: self._emit())
         self.task.changed.connect(lambda *_: self._emit())
         self.quality.changed.connect(lambda *_: self._emit())
@@ -334,7 +362,7 @@ class SettingsPanel(QFrame):
     def _inputs(self):
         return (self.model, self.language, self.device, self.threads, self.overwrite, self.vad,
                 self.keep_awake, self.notify, self.task, self.quality, self.formats, self.prompt,
-                self.name_edit, self.preset, self.guard)
+                self.name_edit, self.preset, self.guard, self.speakers, self.speaker_count)
 
     def load(self, cfg: AppConfig):
         self.cfg = cfg
@@ -356,6 +384,8 @@ class SettingsPanel(QFrame):
         self.quality.set_value(cfg.quality)
         self.preset.set_value(cfg.preset)
         self.guard.setChecked(cfg.guard)
+        self.speakers.setChecked(cfg.speakers)
+        self.speaker_count.setCurrentIndex(max(0, self.speaker_count.findData(cfg.speaker_count)))
         self.formats.set_values(cfg.formats)
         self.prompt.setText(cfg.prompt)
         self.name_edit.setText(cfg.name_pattern)
@@ -391,6 +421,8 @@ class SettingsPanel(QFrame):
         c.notify = self.notify.isChecked()
         c.task = self.task.value() or "transcribe"
         c.guard = self.guard.isChecked()
+        c.speakers = self.speakers.isChecked() and self._speakers_ok
+        c.speaker_count = self.speaker_count.currentData()
         c.formats = self.formats.values() or ["txt"]
         c.prompt = self.prompt.text().strip()
         self.refresh_hints()
@@ -408,6 +440,7 @@ class SettingsPanel(QFrame):
         self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state(c.model)}")
         self.preset_hint.setText(f"{PRESET_HINT.get(c.preset, '')}\n{core.model_label(model)} model  ·  {state(model)}")
         self.custom_box.setVisible(c.preset == "custom")
+        self.speaker_box.setVisible(c.speakers and self._speakers_ok)
         self.preset_hint.setVisible(c.preset != "custom")
         if c.task == "translate":
             note = "Speech in any language is written in English."
@@ -530,7 +563,7 @@ class SettingsPanel(QFrame):
         """While transcribing, everything except the look and feel is read-only."""
         for w in (self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
                   self.vad, self.task, self.quality, self.formats, self.prompt, self.device,
-                  self.preset, self.guard,
+                  self.preset, self.guard, self.speakers, self.speaker_count,
                   self.threads, self.manage, self.name_edit, self.name_reset, *self._token_buttons):
             w.setEnabled(not locked)
         self.lock_note.setVisible(locked)

@@ -142,6 +142,7 @@ class Settings:
     custom_names: dict = field(default_factory=dict)   # media Path -> its own file name
     redo: set = field(default_factory=set)              # media to re-transcribe even if done
     guard: bool = True                  # drop text Whisper invents from silence and noise
+    speakers: int = -1                  # label speakers: -1 off, 0 work out how many, n = n people
 
     def __post_init__(self):
         self.model = model_for(self.model, self.task)
@@ -406,18 +407,29 @@ def _line(index: int, start: float, end: float, text: str, fmt: str) -> str:
     return text + " "
 
 
+def speaker_label(n) -> str:
+    return f"Speaker {n}" if n else ""
+
+
 def paragraphs(segments: List[Segment], pause_gap: float = 1.4,
-               max_chars: int = 400) -> str:
+               max_chars: int = 400, speakers=None) -> str:
     """Join segments into flowing paragraphs. Nothing is dropped; a new
     paragraph starts on a real pause, or at a sentence end once the current
-    paragraph is long."""
-    out, current, size, prev_end = [], [], 0, None
-    for start, end, text in segments:
+    paragraph is long. With *speakers* (a number per segment) each change of
+    speaker starts a paragraph that opens with their name."""
+    out, current, size, prev_end, prev_who = [], [], 0, None, None
+    for i, (start, end, text) in enumerate(segments):
+        who = speakers[i] if speakers and i < len(speakers) else None
         gap = start - prev_end if prev_end is not None else 0.0
         sentence_end = bool(current) and current[-1].endswith(('.', '!', '?', '…', '؟', '。'))
-        if current and (gap >= pause_gap or (sentence_end and size > max_chars)):
+        turn = bool(who) and who != prev_who
+        if current and (turn or gap >= pause_gap or (sentence_end and size > max_chars)):
             out.append(" ".join(current))
             current, size = [], 0
+        if turn:
+            text = f"{speaker_label(who)}: {text}"
+        if who:
+            prev_who = who
         current.append(text)
         size += len(text) + 1
         prev_end = end
@@ -538,25 +550,59 @@ def subtitle_cues(segments: List[Segment], words=None, width: int = SUB_LINE, li
     return out
 
 
-def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=None) -> str:
-    """A finished transcript in *fmt*. *words*: per segment, its timed words (or None)."""
+def _speaker_turns(segments, words, speakers):
+    """Runs of consecutive segments by the same speaker: (speaker, segments, words)."""
+    runs = []
+    for i, seg in enumerate(segments):
+        who = speakers[i] if i < len(speakers) else 0
+        w = words[i] if words and i < len(words) else None
+        if runs and runs[-1][0] == who:
+            runs[-1][1].append(seg)
+            runs[-1][2].append(w)
+        else:
+            runs.append((who, [seg], [w]))
+    return runs
+
+
+def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=None, speakers=None) -> str:
+    """A finished transcript in *fmt*. *words*: per segment, its timed words (or None).
+    *speakers*: per segment, the speaker's number (0 = unknown), or None."""
+    speakers = speakers if speakers and any(speakers) else None
     if fmt == 'txt':
-        return paragraphs(segments) + "\n"
+        return paragraphs(segments, speakers=speakers) + "\n"
     if fmt == 'json':
         doc = dict(meta or {})
-        doc['text'] = paragraphs(segments)
+        doc['text'] = paragraphs(segments, speakers=speakers)
         doc['segments'] = []
         for i, (s, e, t) in enumerate(segments):
             item = {'start': round(s, 3), 'end': round(e, 3), 'text': t}
+            if speakers and speakers[i]:
+                item['speaker'] = speaker_label(speakers[i])
             if words and i < len(words) and words[i]:
                 item['words'] = [{'start': round(a, 3), 'end': round(b, 3), 'word': w.strip()}
                                  for a, b, w in words[i]]
             doc['segments'].append(item)
         return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
     if fmt in ('srt', 'vtt'):
-        segments = subtitle_cues(segments, words)
+        if speakers:                       # cues never mix two speakers; each turn is named
+            cues = []
+            for who, segs, ws in _speaker_turns(segments, words, speakers):
+                turn = subtitle_cues(segs, ws if any(ws) else None)
+                for k, (s, e, t) in enumerate(turn):
+                    name = speaker_label(who)
+                    if name and fmt == 'vtt':
+                        t = f"<v {name}>{t}"
+                    elif name and k == 0:
+                        t = f"{name}: {t}"
+                    cues.append((s, e, t))
+            segments = cues
+        else:
+            segments = subtitle_cues(segments, words)
         if fmt == 'vtt' and not segments:
             return "WEBVTT\n"
+    elif fmt == 'time' and speakers:
+        segments = [(s, e, f"{speaker_label(speakers[i])}: {t}" if speakers[i] else t)
+                    for i, (s, e, t) in enumerate(segments)]
     return "".join(_line(i, s, e, t, fmt) for i, (s, e, t) in enumerate(segments, 1))
 
 
@@ -575,6 +621,16 @@ class Transcript:
     segments: List[Segment]
     words: list = field(default_factory=list)      # per segment: its timed words, or None
     meta: dict = field(default_factory=dict)       # what a JSON transcript says about the recording
+    speakers: list = field(default_factory=list)   # per segment: speaker number (0 = unknown)
+
+    def labelled(self) -> List[Segment]:
+        """The segments, each change of speaker opening with their name."""
+        out, prev = [], None
+        for i, (s, e, t) in enumerate(self.segments):
+            who = self.speakers[i] if i < len(self.speakers) else 0
+            out.append((s, e, f"{speaker_label(who)}: {t}" if who and who != prev else t))
+            prev = who or prev
+        return out
 
     @property
     def timed(self) -> bool:
@@ -611,8 +667,10 @@ def load_transcript(paths) -> Transcript | None:
                 words = [[(float(w["start"]), float(w["end"]), " " + str(w["word"])) for w in s["words"]]
                          if s.get("words") else None for s in segs]
                 meta = {k: v for k, v in doc.items() if k not in ("text", "segments")}
+                who = [int(m.group(1)) if (m := re.match(r"Speaker (\d+)$", str(s.get("speaker", "")))) else 0
+                       for s in segs]
                 return Transcript([(float(s["start"]), float(s["end"]), str(s["text"])) for s in segs],
-                                  words if any(words) else [], meta)
+                                  words if any(words) else [], meta, who if any(who) else [])
             if fmt in ("srt", "vtt"):
                 cues = []
                 for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
@@ -640,7 +698,8 @@ def read_transcript(paths) -> List[Segment] | None:
     return found.segments if found else None
 
 
-def save_transcript(paths, segments: List[Segment], words=None, meta: dict | None = None) -> List[Path]:
+def save_transcript(paths, segments: List[Segment], words=None, meta: dict | None = None,
+                    speakers=None) -> List[Path]:
     """Write an edited transcript back into each of *paths*, every file in its own format.
     Returns the files written (formats that need timings are skipped when there are none)."""
     timed = bool(segments) and all(start >= 0 for start, _, _ in segments)
@@ -653,12 +712,12 @@ def save_transcript(paths, segments: List[Segment], words=None, meta: dict | Non
         tmp = path.with_name(path.name + '.tmp')
         if fmt in DOCUMENT_FORMATS:
             from . import documents
-            paras = paragraphs(segments).split("\n\n") if timed else texts
+            paras = paragraphs(segments, speakers=speakers).split("\n\n") if timed else texts
             tmp.write_bytes((documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes)(paras, meta or {}))
         elif fmt == 'txt' and not timed:
             tmp.write_text("\n\n".join(texts) + "\n", encoding='utf-8')
         else:
-            tmp.write_text(render(segments, fmt, meta, words), encoding='utf-8')
+            tmp.write_text(render(segments, fmt, meta, words, speakers), encoding='utf-8')
         os.replace(tmp, path)
         written.append(path)
     return written
@@ -752,6 +811,7 @@ class TranscriptWriter:
         self.segments: List[Segment] = list(resume.segments) if resume else []
         self.words: list = list(resume.words) if resume else []
         self.words += [None] * (len(self.segments) - len(self.words))
+        self.speakers = None             # per segment, set once speakers are told apart
         out_path.parent.mkdir(parents=True, exist_ok=True)
         self.partial.parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.partial, 'w', encoding='utf-8')
@@ -802,9 +862,9 @@ class TranscriptWriter:
             if fmt in DOCUMENT_FORMATS:
                 from . import documents
                 make = documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes
-                tmp.write_bytes(make(paragraphs(self.segments).split("\n\n"), self.meta))
+                tmp.write_bytes(make(paragraphs(self.segments, speakers=self.speakers).split("\n\n"), self.meta))
             else:
-                tmp.write_text(render(self.segments, fmt, self.meta, self.words), encoding='utf-8')
+                tmp.write_text(render(self.segments, fmt, self.meta, self.words, self.speakers), encoding='utf-8')
             os.replace(tmp, path)
         self.partial.unlink(missing_ok=True)
         if self.state_path is not None:
@@ -1457,8 +1517,9 @@ class Engine:
         if prompt.strip():
             # Without the previous text, the prompt is only remembered as hotwords (every window).
             extra['hotwords' if guard else 'initial_prompt'] = prompt.strip()
+        self.last_audio = decode_audio(media)           # kept for telling speakers apart afterwards
         return self._model.transcribe(
-            decode_audio(media), language=language, beam_size=beam_size, vad_filter=vad,
+            self.last_audio, language=language, beam_size=beam_size, vad_filter=vad,
             task=task if task in TASKS else 'transcribe', word_timestamps=words, **extra)
 
 
@@ -1517,6 +1578,36 @@ class JobQueue:
 
 
 Emit = Callable[..., None]
+
+
+def _label_speakers(settings: Settings, writer: TranscriptWriter, engine, media: Path, emit: Emit,
+                    stop: threading.Event) -> None:
+    """Tell the speakers apart and attach their numbers to the writer's segments. Problems only
+    cost the labels, never the transcript."""
+    from . import speakers
+    if not speakers.available():
+        emit('file_note', media=media, text="Speaker labels need the speaker library, which isn't installed.")
+        return
+    try:
+        if not speakers.models_ready():
+            speakers.ensure_models(lambda d, t: emit('speaker_download', done=d, total=t), stop)
+        emit('diarizing', media=media, pct=0.0)
+        audio = getattr(engine, 'last_audio', None)
+        if audio is None:
+            audio = decode_audio(media)
+        turns = speakers.diarize(audio, settings.speakers,
+                                 lambda f: emit('diarizing', media=media, pct=f * 100), stop)
+    except StopTranscription:
+        raise
+    except Exception as exc:
+        emit('file_note', media=media, text=f"Speaker labels were skipped: {exc}")
+        return
+    if stop.is_set():
+        raise StopTranscription
+    writer.speakers = speakers.assign(writer.segments, turns)
+    found = len(set(writer.speakers) - {0})
+    emit('file_note', media=media, text=f"{found} speaker{'s' if found != 1 else ''} found." if found
+         else "No speakers could be told apart in this recording.")
 
 
 def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Event,
@@ -1640,6 +1731,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                         raise FileCancelled
                     if stop.is_set():
                         raise StopTranscription
+                if settings.speakers >= 0 and writer.segments:
+                    _label_speakers(settings, writer, engine, media, emit, stop)
                 main = writer.finish()
                 emit('file_done', media=media, path=main, paths=[main] + [p for p, _ in todo[1:]])
                 ok += 1

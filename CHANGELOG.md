@@ -14,6 +14,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **Word and PDF transcripts.** Choose *Word* or *PDF* under Save as: a clean document with the recording's name,
   its language, length and date, then the transcript in paragraphs. Persian, Arabic and Hebrew are laid out right
   to left, and the PDF uses your system fonts for every script.
+- **Speaker labels** (off by default). Marks who is talking as Speaker 1, Speaker 2… in every format: paragraphs
+  in text, Word and PDF, voice tags in WebVTT, names on each turn in SRT. Set how many people speak, or let it work
+  it out. Two small models (35 MB) are downloaded the first time; it runs offline after that.
 - **Correct a transcript while listening.** Open a finished transcript and press *Edit*: click a time to hear
   that line, double-click a line to fix it, and *Save* writes the correction into every format it was saved as.
   The audio plays inside the app.

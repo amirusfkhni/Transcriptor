@@ -16,7 +16,7 @@ VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "src/transcriptor/__init
 
 datas, binaries, hiddenimports = [], [], []
 # Packages with native libraries or data files that PyInstaller can't discover by itself.
-for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av"):
+for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av", "sherpa_onnx"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

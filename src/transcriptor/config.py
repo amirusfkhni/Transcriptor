@@ -40,6 +40,8 @@ class AppConfig:
     task: str = "transcribe"          # or "translate" (into English)
     prompt: str = ""                  # names and terms that help recognition
     guard: bool = True                # drop text Whisper makes up over silence and noise
+    speakers: bool = False            # label who speaks (models downloaded on first use)
+    speaker_count: int = 0            # how many people speak; 0 = work it out
     # output
     formats: list = field(default_factory=lambda: ["txt"])
     out_dir: str = ""
@@ -114,6 +116,10 @@ class AppConfig:
             self.split = None
         if not isinstance(self.font_size, int) or not 11 <= self.font_size <= 28:
             self.font_size = d.font_size
+        if not isinstance(self.speakers, bool):
+            self.speakers = False
+        if self.speaker_count not in (0, 2, 3, 4, 5, 6):
+            self.speaker_count = 0
         if not isinstance(self.watch, bool):
             self.watch = False
         for name in ("prompt", "out_dir", "models_dir", "name_pattern", "watch_dir"):
@@ -166,6 +172,6 @@ class AppConfig:
             model=self.model, formats=tuple(self.formats), language=self.language,
             overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
             quality=self.quality, prompt=self.prompt, task=self.task, name_pattern=self.name_pattern,
-            guard=self.guard,
+            guard=self.guard, speakers=self.speaker_count if self.speakers else -1,
             out_dir=Path(self.out_dir) if self.out_dir else None,
             models_dir=Path(self.models_dir) if self.models_dir else None)

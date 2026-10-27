@@ -155,7 +155,17 @@ def self_test(argv) -> int:
             return "ok"
         results = {p: check(p) for p in made}
         lines += [f"{p.name}: {r}" for p, r in results.items()]
-        ok = "file_done" in kinds and all(r == "ok" for r in results.values())
+        try:                                     # speaker labels: a real model download and run
+            from .. import speakers
+            os.environ["TRANSCRIPTOR_DATA_DIR"] = str(work / "data")
+            speakers.ensure_models()
+            turns = speakers.diarize(core.decode_audio(media), 0)
+            labelled = True
+            lines.append(f"speaker labels: ok ({len(turns)} turns in a beep)")
+        except Exception as exc:
+            labelled = False
+            lines.append(f"speaker labels: FAILED {exc!r}")
+        ok = "file_done" in kinds and all(r == "ok" for r in results.values()) and labelled
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:
         lines.append(traceback.format_exc())
