@@ -9,7 +9,7 @@ Requires Python 3.10 or newer.
 ```bash
 git clone https://github.com/amirusfkhni/Transcriptor.git
 cd Transcriptor
-pip install -e .
+pip install -e . --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary llama-cpp-python
 transcriptor            # the desktop app
 transcriptor-cli -h     # the command-line tool
 ```
@@ -19,7 +19,7 @@ On Windows you can also double-click **Run Transcriptor.bat**.
 ## Tests
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary llama-cpp-python
 ruff check src tests
 pytest
 ```

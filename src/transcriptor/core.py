@@ -1368,6 +1368,64 @@ def download_model(name: str, models_dir: Path | None = None,
         lock.release()
 
 
+def hub_files(repo: str, names) -> List[Tuple[str, int | None, str | None]]:
+    """(file name, size, SHA-256 or None) of the named files of a hub repository."""
+    with _open(f"{_hub()}/api/models/{repo}/tree/main") as r:
+        listing = {e.get("path"): e for e in json.loads(r.read().decode("utf-8")) if e.get("type") == "file"}
+    out = []
+    for name in names:
+        entry = listing.get(name)
+        if entry is None:
+            raise RuntimeError(f"{repo} has no file {name}")
+        lfs = entry.get("lfs") or {}
+        sha = lfs.get("oid") or lfs.get("sha256")
+        sha = sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) else None
+        out.append((name, lfs.get("size") or entry.get("size"), sha))
+    return out
+
+
+def files_ready(target: Path) -> bool:
+    """Has download_files() finished *target* (and are its files still whole)?"""
+    return _manifest_ok(target)
+
+
+def download_files(repo: str, names, target: Path, progress: Callable[[int, int], None] | None = None,
+                   cancel: threading.Event | None = None, on_retry=None, on_check=None) -> Path:
+    """Fetch the named files of a hub repository into *target*, the same careful way as the
+    speech models: resumable, retried, size- and checksum-verified, then marked complete."""
+    if files_ready(target):
+        return target
+    lock = _lock_for(target)
+    with lock:
+        if files_ready(target):
+            return target
+        target.mkdir(parents=True, exist_ok=True)
+        files = _with_retries(lambda: hub_files(repo, names), cancel, on_retry)
+        total = sum(size or 0 for _, size, _ in files)
+        done = [0]
+
+        def on_bytes(n):
+            done[0] += n
+            if progress:
+                progress(max(done[0], 0), total)
+
+        for name, size, sha in files:
+            path = target / name
+            if path.exists() and size and path.stat().st_size == size:
+                on_bytes(size)
+                continue
+            path.unlink(missing_ok=True)
+            part = path.with_name(path.name + ".part")
+            if part.exists():
+                on_bytes(part.stat().st_size)
+            url = f"{_hub()}/{repo}/resolve/main/{name}"
+            _with_retries(lambda u=url, p=path, n=size, h=sha: _fetch(u, p, on_bytes, cancel, n, h, on_check),
+                          cancel, on_retry)
+        (target / MANIFEST).write_text(json.dumps({"repo": repo, "files": {n: s for n, s, _ in files}}),
+                                       encoding="utf-8")
+    return target
+
+
 def auto_threads() -> int:
     """About one thread per physical core: more only adds contention."""
     return max(4, min(16, (os.cpu_count() or 8) // 2))
@@ -1757,7 +1815,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     file_start(media,name,index,total) · info(language,probability,duration)
     segment(start,end,text,pct) · file_done(media,path,paths)
     file_skipped(media,reason,total) · file_cancelled(media,count,path)
-    file_partial(media,count,path,resume_at) · file_error(media,name,message)
+    file_partial(media,count,path,resume_at) · file_error(media,name,message,details)
     file_resume(media,at,count,tail) · file_note(text[,media]) · device(device,note)
     done(succeeded,total,elapsed,stopped)
     """
@@ -1893,7 +1951,9 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                     emit('device', device=engine.device, note=why)
                     retry = True
                 else:
-                    emit('file_error', media=media, name=media.name, message=str(exc))
+                    import traceback
+                    emit('file_error', media=media, name=media.name, message=str(exc) or type(exc).__name__,
+                         details=traceback.format_exc())
                     if count:
                         emit('file_partial', media=media, count=count, path=writer.partial,
                              resume_at=writer.last_end)

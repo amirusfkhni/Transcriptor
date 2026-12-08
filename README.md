@@ -20,19 +20,24 @@ Nothing is ever uploaded.
 
 - **Accurate transcripts in about 100 languages**, using OpenAI's Whisper speech models. It detects the language by
   itself, or translates any language into English.
-- **Private.** Everything runs on your computer. It only goes online to download a speech model, once.
+- **Private.** Everything runs on your computer. It only goes online to download a model, once.
 - **Text, Word, PDF and subtitles.** Readable paragraphs, a Word or PDF document, SRT or WebVTT subtitles that are
   easy to read, timestamps or JSON. Pick as many as you like.
 - **Who said what.** Optional speaker labels mark each person as Speaker 1, Speaker 2…
 - **Check and correct by ear.** Click any word of a finished transcript to hear the recording from that moment,
   follow the highlighted words as it plays, fix what you hear, and save the correction into every file at once.
+- **Summaries, answers and translations.** A summary of any recording with its key points, decisions, action items
+  and clickable chapters; ask questions about it ("what was decided about the budget?"); or translate the
+  transcript into another language, line by line, ready to save as subtitles. All of it runs on your computer, or,
+  if you prefer, with your own Claude, ChatGPT, Gemini or Ollama account.
 - **Video links.** Paste a YouTube link (or one from most other video sites) and only the audio is fetched.
 - **Set it and forget it.** Queue as many files as you like, reorder them while it works, stop and resume where you
   left off, or let it watch a folder and transcribe new recordings as they arrive.
 - **Clean results.** Lines Whisper sometimes makes up over silence ("Thanks for watching") are left out.
 
 <div align="center">
-<img src="docs/screenshot-history.png" width="425" alt="The History tab"> <img src="docs/screenshot-settings.png" width="425" alt="Settings">
+<img src="docs/screenshot-history.png" width="425" alt="Listening along while correcting a transcript"> <img src="docs/screenshot-summary.png" width="425" alt="A summary with clickable chapters">
+<img src="docs/screenshot-settings.png" width="425" alt="Settings">
 </div>
 
 ## Download
@@ -66,12 +71,14 @@ speaker labels, a watched folder, and the look of the app.
   where files are kept and troubleshooting.
 - **[Command line](docs/command-line.md)**: transcribe from scripts and batch jobs.
 - **[Run from source and build](docs/development.md)**: for developers.
-- Something not working? **[Report a problem](https://github.com/amirusfkhni/Transcriptor/issues/new/choose)**.
+- Something not working? Click **Report this problem** where the error appears, or *Settings → Report a problem*.
 
 ## Thanks
 
 Built on [OpenAI Whisper](https://github.com/openai/whisper), [faster-whisper](https://github.com/SYSTRAN/faster-whisper),
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [llama.cpp](https://github.com/ggml-org/llama.cpp) with
+[Qwen3](https://huggingface.co/Qwen), Meta's [NLLB-200](https://ai.meta.com/research/no-language-left-behind/)
+translation model (CC BY-NC 4.0, downloaded only if you translate), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and
 [Qt for Python](https://doc.qt.io/qtforpython-6/). Transcriptor is an independent project, not affiliated with OpenAI.
 
 [MIT License](LICENSE) © 2026 amirusfkhni

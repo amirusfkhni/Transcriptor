@@ -3,6 +3,29 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-08
+
+### Added
+- **Summary.** A finished transcript has a Summary tab: a short summary, the key points, decisions and action
+  items (homework and deadlines included), and chapters whose times you can click to hear the recording from there.
+  Written in the recording's own language or any other you choose. Copy it, or save it as Word, Markdown or text.
+- **Ask about this recording.** Type a question under the summary and get an answer that points to the moments
+  it comes from. Follow-up questions remember the conversation.
+- **Translation.** A Translation tab translates the transcript into another language line by line, keeping every
+  time: the line being played is marked, any line can be played, and the translation saves as Word, SRT or WebVTT
+  subtitles, or text. The original can be shown beside it.
+- **On this computer, or with your own AI account.** The assistant runs entirely on your computer by default
+  (a Qwen3 language model through llama.cpp, Better or Standard, and Meta's NLLB-200 for translation, each
+  downloaded once), or with your Claude, ChatGPT, Gemini, Ollama or LM Studio account, or any OpenAI-compatible
+  service. API keys are kept in Windows Credential Manager.
+- **Automatically after transcribing:** optionally summarise and translate each new transcript in the background.
+- **Report a problem.** Wherever an error appears (a failed file, an unexpected error, the assistant) there is a
+  *Report this problem* button, and *Settings → Report a problem* is always there. It shows exactly what will be
+  sent: the error, technical details, versions, relevant settings and recent log lines, never recordings or
+  transcripts. Add a note and an email for a reply; file names can be left out.
+- Command line: `--summary` and `--translate-to LANG`.
+- `Ctrl+1`, `Ctrl+2` and `Ctrl+3` switch between the Transcript, Summary and Translation tabs.
+
 ## [1.3.1] - 2026-12-08
 
 ### Fixed

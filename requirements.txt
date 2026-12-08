@@ -1,4 +1,9 @@
+--extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 faster-whisper>=1.1.0
 PySide6-Essentials>=6.8
 PySide6-Addons>=6.8
 sherpa-onnx>=1.10.30
+tokenizers>=0.15
+llama-cpp-python>=0.3.16
+anthropic>=0.75
+keyring>=24

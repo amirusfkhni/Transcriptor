@@ -8,8 +8,11 @@ Thanks for your interest in Transcriptor! Bug reports, ideas and pull requests a
 git clone https://github.com/amirusfkhni/Transcriptor.git
 cd Transcriptor
 python -m venv .venv && .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[dev]" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary llama-cpp-python
 ```
+
+The extra index provides ready-made llama.cpp wheels (the on-this-computer assistant); without it, pip would
+try to compile llama.cpp.
 
 ## Before you open a pull request
 

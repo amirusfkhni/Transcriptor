@@ -5,6 +5,7 @@
     transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
     transcriptor-cli ./calls --name "{date} {name}"   # name the transcripts
     transcriptor-cli interview.m4a --speakers --people 2 -f docx
+    transcriptor-cli lecture.mp4 --summary --translate-to fa -f srt   # summary and Persian subtitles too
     transcriptor-cli --models             # which models are downloaded
     transcriptor-cli --download turbo     # fetch a model ahead of time
     transcriptor-cli                      # no arguments: interactive menu
@@ -158,6 +159,14 @@ def build_parser():
     p.add_argument("--overwrite", action="store_true", help="Redo files that already have a transcript.")
     p.add_argument("--skip-silence", action="store_true",
                    help="Skip silent parts: faster, but may drop quiet speech.")
+    p.add_argument("--summary", action="store_true",
+                   help='Also write a summary with key points, action items and chapters ("<name> summary.md"), '
+                        "made on this computer.")
+    p.add_argument("--translate-to", metavar="LANG",
+                   help='Also translate each transcript into LANG (e.g. fa, es), saved as "<name> (Language)" '
+                        "in the same formats, on this computer.")
+    p.add_argument("--summary-model", choices=["standard", "better"], default="better",
+                   help="The assistant model for --summary: better (default, 2.5 GB) or standard (1.1 GB).")
     p.add_argument("-q", "--quiet", action="store_true", help="Don't print the live text.")
     p.add_argument("--models", action="store_true", help="List the models and whether they are downloaded.")
     p.add_argument("--download", choices=core.MODEL_NAMES, metavar="MODEL",
@@ -216,14 +225,60 @@ def main(argv=None):
                              quality=args.quality, device=args.device, threads=max(args.threads, 0),
                              models_dir=args.models_dir, name_pattern=args.name, guard=not args.keep_all,
                              speakers=max(args.people, 0) if args.speakers else -1)
+    if args.translate_to and args.translate_to not in core.LANGUAGE_NAMES:
+        print(f"! Unknown language code {args.translate_to!r}", file=sys.stderr)
+        return 2
+    if args.summary or args.translate_to:
+        settings.keep_review = True
     stop = threading.Event()
+    console, finished = Console(args.quiet), []
+
+    def emit(kind, **d):
+        if kind == "file_done":
+            finished.append((d["media"], d.get("paths") or [d["path"]]))
+        console(kind, **d)
     try:
-        core.run_batch(settings, core.JobQueue(files), Console(args.quiet), stop)
+        core.run_batch(settings, core.JobQueue(files), emit, stop)
+        for media, paths in finished:
+            assist(media, paths, args, formats)
     except KeyboardInterrupt:
         stop.set()
         print("\nInterrupted.")
         return 130
     return 0
+
+
+def assist(media, paths, args, formats):
+    """--summary and --translate-to, for one finished file."""
+    from . import assistant
+    found = core.load_review(media, paths) or core.load_transcript(paths)
+    if not found or not found.segments:
+        return
+    language = found.meta.get("language")
+
+    def show(text, frac):
+        if sys.stdout.isatty():
+            print(f"\r  {text}\033[K", end="", flush=True)
+    try:
+        if args.summary:
+            writer = assistant.LocalWriter(args.summary_model, show)
+            text = assistant.summarise(writer, found.segments, found.speakers or None, None, language, show)
+            out = Path(paths[0]).with_name(f"{core.output_stem(media, args.name)} summary.md")
+            out.write_text(text + "\n", encoding="utf-8")
+            print(f"\r  saved {out}\033[K" if sys.stdout.isatty() else f"  saved {out}")
+        target = args.translate_to
+        if target and language and target != language:
+            lines = assistant.translate([t for _, _, t in found.segments], language, target, None, show)
+            name = core.LANGUAGE_NAMES[target].split(" (")[0]
+            stem = f"{core.output_stem(media, args.name)} ({name})"
+            outs = [core.output_path(media, args.out, f, stem) for f in formats]
+            for o in outs:
+                o.touch()
+            translated = [(s, e, lines[i]) for i, (s, e, _) in enumerate(found.segments)]
+            for o in core.save_transcript(outs, translated, meta={"file": media.name, "language": target}):
+                print(f"\r  saved {o}\033[K" if sys.stdout.isatty() else f"  saved {o}")
+    except assistant.AssistantError as exc:
+        print(f"\n  ! {exc}", file=sys.stderr)
 
 
 if __name__ == "__main__":

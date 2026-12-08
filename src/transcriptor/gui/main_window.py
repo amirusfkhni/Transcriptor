@@ -28,10 +28,12 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, core, history, links
 from ..config import AppConfig
 from . import icons, winfx
+from .assistant_view import Helper
 from .history_panel import HistoryPanel
 from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
 from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel, QueueView
+from .report_dialog import ReportDialog
 from .review import ReviewView
 from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
 from .theme import theme
@@ -202,6 +204,7 @@ class MainWindow(QMainWindow):
         shadow.setColor(QColor(0, 0, 0, 110))
         self.settings_panel.setGraphicsEffect(shadow)
         self.settings_panel.closed.connect(self.close_settings)
+        self.settings_panel.report_problem.connect(lambda: self.report_problem())
         self.settings_panel.changed.connect(self._on_settings_changed)
         self.settings_panel.theme_changed.connect(self._on_theme_choice)
         self.settings_panel.accent_changed.connect(self._on_accent_choice)
@@ -331,6 +334,14 @@ class MainWindow(QMainWindow):
         self.review.requeue.connect(lambda media: self._requeue([media]))
         self.review.rate_changed.connect(self._on_rate_changed)
         self.review.zoom.connect(self.transcript.zoom)
+        self.review.cfg = self.cfg
+        self.helper = Helper(self.cfg, self)
+        self.helper.result.connect(self._on_assistant_result)
+        self.helper.status.connect(self._on_helper_status)
+        self.helper.failed.connect(lambda m, d: self.toast.show_message(m, "error", 6000))
+        self.review.report.connect(self.report_problem)
+        self.review.open_settings.connect(self.open_settings)
+        self.review.tab_changed.connect(self._on_review_tab)
         self.body = QStackedWidget()
         self.body.addWidget(self.transcript)
         self.body.addWidget(self.review)
@@ -420,6 +431,7 @@ class MainWindow(QMainWindow):
         self.act_open = self.item_menu.add("Open transcript", lambda: self.open_transcript(), "external")
         self.act_rename = self.item_menu.add("Rename output…", lambda: self.rename_selected(), "text-size")
         self.act_restart = self.item_menu.add("Restart from the beginning", self.restart_selected, "restart")
+        self.act_report = self.item_menu.add("Report this problem…", self._report_selected, "bug")
         self.item_menu.add("Show in folder", self.show_in_folder, "folder")
         self.item_menu.add("Remove", self.remove_selected, "trash", "Del")
 
@@ -915,6 +927,7 @@ class MainWindow(QMainWindow):
             act.setEnabled(pending)
         self.act_restart.setEnabled(any(it.resume_at and it.status == PENDING
                                         for it in self.queue.selected_items()))
+        self.act_report.setVisible(bool(one and one.status == ERROR))
         self.item_menu.exec(global_pos)
 
     def open_transcript(self, item=None):
@@ -1303,9 +1316,9 @@ class MainWindow(QMainWindow):
             self.transcript.add_meta("Nothing to do: every file already has a transcript.")
             self.status_label.setText("Nothing to do")
         elif kind == "fatal":
-            self.transcript.add_result(d["message"], ok=False)
-            QMessageBox.critical(self, APP_NAME, d["message"])
+            self.transcript.add_result(d["message"].strip().splitlines()[-1], ok=False)
             self.status_label.setText("Failed")
+            self._tell_problem("Transcribing stopped because of an unexpected error.", d["message"])
         elif kind == "file_start":
             self.loading = self.downloading = False
             self.file_t0 = time.time()
@@ -1342,6 +1355,8 @@ class MainWindow(QMainWindow):
                 self._record_history(it, it.outputs)       # on disk now: survives even a crash
                 m.touch(it)
             self.redo.discard(d["media"])
+            if it:
+                self.helper.after_transcribing(it.path, it.outputs)
             names = ", ".join(Path(p).name for p in (d.get("paths") or [d["path"]]))
             self.transcript.add_result(f"Saved {names}", ok=True)
             self._update_overall()
@@ -1387,8 +1402,10 @@ class MainWindow(QMainWindow):
             it = m.find(d["media"])
             if it:
                 it.status, it.note = ERROR, d["message"].splitlines()[0][:80]
+                it.details = d.get("details") or d["message"]
                 m.touch(it)
             self.transcript.add_result(f"{d['name']}: {d['message']}", ok=False)
+            self.transcript.add_meta("Right-click the file in the queue to report this problem.")
             self._update_overall()
         elif kind == "done":
             self.completed = not d["stopped"]
@@ -1408,6 +1425,41 @@ class MainWindow(QMainWindow):
                 self.bar.setValue(1000 if self.model.counts()[2] else 0)
                 self._notify_done(d["succeeded"], took)
             self.stats_label.setText("")
+
+    # -- the assistant and problem reports ------------------------------------------- #
+    def _on_review_tab(self, tab: str):
+        self.times_btn.setVisible(tab == "transcript")
+
+    def _on_helper_status(self, text: str):
+        if not self.runner.is_running() and text:
+            self.status_label.setText(text)
+        elif not self.runner.is_running() and not text:
+            self._idle_status()
+
+    def _on_assistant_result(self, media):
+        self.review.results_changed(media)
+
+    def report_problem(self, message: str = "", details: str = ""):
+        names = []
+        for it in self.model.items:
+            names += [it.path.name, it.path.stem] + [Path(p).name for p in it.outputs]
+        if self.shown:
+            names += [self.shown[0].name, self.shown[0].stem] + [Path(p).name for p in self.shown[1]]
+        ReportDialog(message, details, self.cfg, names, self).exec()
+
+    def _report_selected(self):
+        sel = self.queue.selected_items()
+        if sel:
+            it = sel[0]
+            self.report_problem(f"{it.path.name} couldn't be transcribed: {it.note}", it.details or it.note)
+
+    def _tell_problem(self, message: str, details: str):
+        box = QMessageBox(QMessageBox.Critical, APP_NAME, message, QMessageBox.Close, self)
+        box.setInformativeText(details.strip().splitlines()[-1] if details.strip() else "")
+        report = box.addButton("Report this problem…", QMessageBox.ActionRole)
+        box.exec()
+        if box.clickedButton() is report:
+            self.report_problem(message, details)
 
     def _notify_done(self, count: int, took: str):
         if self.isActiveWindow() or not count or not self.cfg.notify:
@@ -1433,6 +1485,7 @@ class MainWindow(QMainWindow):
                 return
             self.runner.stop()
         self.links.cancel_all()
+        self.helper.stop()
         winfx.keep_awake(False)
         g = self.geometry()
         self.cfg.window = [g.x(), g.y(), g.width(), g.height()]

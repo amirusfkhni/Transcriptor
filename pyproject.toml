@@ -30,6 +30,10 @@ dependencies = [
     "PySide6-Essentials>=6.8",
     "PySide6-Addons>=6.8",           # Qt's media player: listening along while checking a transcript
     "sherpa-onnx>=1.10.30",
+    "tokenizers>=0.15",               # the translation model's word pieces
+    "llama-cpp-python>=0.3.16",       # the assistant on this computer (CPU wheels: see CONTRIBUTING.md)
+    "anthropic>=0.75",                # the assistant with a Claude account
+    "keyring>=24",                    # API keys in Windows Credential Manager
 ]
 
 [project.optional-dependencies]

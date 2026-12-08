@@ -8,6 +8,7 @@
 - [Output formats](#output-formats)
 - [Naming and saving transcripts](#naming-and-saving-transcripts)
 - [Reading and correcting a transcript](#reading-and-correcting-a-transcript)
+- [Summaries, questions and translations](#summaries-questions-and-translations)
 - [Speaker labels](#speaker-labels)
 - [Video links](#video-links)
 - [Watching a folder](#watching-a-folder)
@@ -18,6 +19,7 @@
 - [Installing, updating and uninstalling](#installing-updating-and-uninstalling)
 - [Where things are kept](#where-things-are-kept)
 - [Troubleshooting](#troubleshooting)
+- [Reporting a problem](#reporting-a-problem)
 
 ## Adding recordings
 
@@ -137,6 +139,49 @@ Good to know:
 - If you edit a transcript file in another program, Transcriptor notices, and reads the file as it is now.
 - If the recording was moved or renamed, click **Find it…** to show the app where it is now.
 
+## Summaries, questions and translations
+
+A finished transcript has three tabs: **Transcript**, **Summary** and **Translation**. The player stays underneath, so
+you can listen from anything the summary or the translation points to.
+
+**Summary.** Press **Summarise** for a short summary, the key points, the decisions and action items (homework
+and deadlines included), and chapters. Click a chapter's time to hear the recording from there. Choose the
+language it is written in next to the button: its own language, or any other. **Copy** and **Save** (Word,
+Markdown or text) are at the top; **Redo** makes it again. If you correct the transcript afterwards, the summary
+says so and offers to **Update**.
+
+**Ask about this recording.** Type a question in the box at the bottom, such as "What was decided about the
+budget?" or "When is the exam?". The answer points to the moments it comes from: click a time to listen. Answers
+are kept with the summary, and you can ask follow-up questions.
+
+**Translation.** Choose a language and press **Translate**. Every line is translated and keeps its time, so the
+line being played is marked as you listen, and clicking a line plays it. Switch **Original** off to see only the
+translation. **Save** writes it as Word, SRT or WebVTT subtitles, text, or text with timestamps; **Copy** copies it.
+
+Summaries, answers and translations are kept with the recording, so they are there the next time you open it.
+
+### Where it runs
+
+Choose in *Settings → Assistant*:
+
+- **On this computer** (the default). Nothing leaves your computer. The first summary downloads a language model,
+  once: **Better** (2.4 GB, clearer summaries, needs about 4 GB of free memory) or **Standard** (1.1 GB, quicker
+  and lighter). Translation uses its own 640 MB model, downloaded the first time you translate. A summary of a
+  one-hour lecture takes a few minutes on a typical laptop. Summaries in languages other than English are written
+  in English and then translated, which gives more reliable results with these small models.
+- **My AI account.** Uses your own account with **Claude**, **ChatGPT**, **Google Gemini**, **Ollama** or
+  **LM Studio** on this computer, or any other service that speaks the OpenAI-compatible protocol. Paste your API
+  key (*Get a key* opens the right page) and choose a model. Keys are kept in Windows Credential Manager, never in
+  the settings file. With an online service, the transcript is sent to that company when you use the assistant;
+  the recording itself never is. With Claude, if a model declines a request, it is retried on another Claude model
+  automatically.
+
+### Automatically after transcribing
+
+*Settings → Assistant* can also **Summarise new transcripts** and **Translate new transcripts into** a language of
+your choice. These run in the background after each file is transcribed, one at a time, and the results are ready
+when you open the transcript.
+
 ## Speaker labels
 
 Turn on *Settings → Label speakers* to mark who is talking as Speaker 1, Speaker 2 and so on. Choose how many people
@@ -205,6 +250,7 @@ or clear them, or when the app closes. Clearing the history never deletes transc
 | `Esc` | Close Settings or Find, leave a finished transcript, or drop the change to a line |
 | `Space` or `Ctrl+Space` / `Alt+←` / `Alt+→` | In a finished transcript: play or pause / back 5 s / forward 5 s |
 | `Enter` / `Ctrl+S` | In a finished transcript: correct the selected line / save the corrections |
+| `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | In a finished transcript: the Transcript, Summary or Translation tab |
 
 ## Graphics cards
 
@@ -238,6 +284,9 @@ Every release is built by the public CI workflow, and each one lists SHA-256 che
 | Settings, history and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
 | Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*) | `data\models\` |
 | Speaker models and the link helper | `%LOCALAPPDATA%\Transcriptor\speakers` and `…\tools` | `data\speakers\`, `data\tools\` |
+| Assistant and translation models | `%LOCALAPPDATA%\Transcriptor\assistant` | `data\assistant\` |
+| Summaries, answers and translations | `%LOCALAPPDATA%\Transcriptor\assistant-results` | `data\assistant-results\` |
+| API keys for AI accounts | Windows Credential Manager | Windows Credential Manager |
 | Transcripts | next to each recording, or the folder you chose | same |
 
 The uninstaller offers to remove models, settings and history too. Your transcripts are never touched.
@@ -251,6 +300,20 @@ The uninstaller offers to remove models, settings and history too. Your transcri
   later: the link helper updates itself once a day.
 - **The transcript has odd repeated lines or text during music.** Make sure *Remove made-up text* is on. For
   difficult audio, try *Best* quality.
+- **A summary or translation fails with "not enough free memory".** Close other programs, or choose the
+  **Standard** model in *Settings → Assistant*.
+- **"Couldn't reach Ollama" (or LM Studio).** Start it first, and check the address in *Settings → Assistant*.
 - **Something else went wrong.** Details are saved to `error.log` and `transcriptor.log` in the settings folder
-  (*Settings → Open the settings and log folder*). Please attach them when you
-  [report a problem](https://github.com/amirusfkhni/Transcriptor/issues/new/choose).
+  (*Settings → Open the settings and log folder*). See [Reporting a problem](#reporting-a-problem).
+
+## Reporting a problem
+
+Wherever an error appears there is a **Report this problem** button: on a failed file (right-click it in the
+queue), in the message after an unexpected error, and on the Summary and Translation tabs. You can also use
+*Settings → Report a problem* at any time.
+
+The report window shows **exactly what will be sent**: the error and its technical details, the Transcriptor and
+Windows versions, the relevant settings and the last lines of the log. Your recordings, transcripts, API keys and
+the *Names and terms* you typed are never included. Add a note about what you were doing and, if you'd like a
+reply, your email. File names are included because they can help find the cause; untick **Include file names** to
+remove them. Then press **Send**, or **Copy** or **Save** the report to send it yourself.
