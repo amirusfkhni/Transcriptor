@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from .. import core, history
 from . import icons, winfx
-from .queue import ListenMixin, listen_rect, paint_listen
+from .queue import LISTEN_ROOM, ListenMixin, listen_rect, paint_listen
 from .settings_panel import FORMAT_SHORT, LANGUAGE_BY_CODE
 from .theme import theme
 from .widgets import IconButton, Menu
@@ -166,6 +166,10 @@ class HistoryDelegate(QStyledItemDelegate):
                      icons.pixmap(glyph, "#FFFFFF" if not t.dark or missing else "#10210E", 14, 2.6))
 
         left, right = r.left() + 48, r.right() - 14
+        view = option.widget
+        listen = (selected or hovered) and not missing and view is not None
+        if listen:
+            right -= LISTEN_ROOM
         meta = core.format_duration(e.duration) if e.duration else ""
         meta_font = self._font(option.font, 12)
         meta_w = QFontMetrics(meta_font).horizontalAdvance(meta) + 4
@@ -184,9 +188,7 @@ class HistoryDelegate(QStyledItemDelegate):
         sub = "Transcript moved or deleted" if missing else describe(e)
         if not missing and out.stem != Path(e.media).stem:
             sub = f"Saved as {out.stem}  ·  " + sub
-        view = option.widget
-        listen = (selected or hovered) and not missing and view is not None
-        room = right - left - (34 if listen else 0)
+        room = right - left
         f = self._font(option.font, 12)
         p.setFont(f)
         p.setPen(QColor(t.warning if missing else t.text3))

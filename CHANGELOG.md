@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-08
+
+### Fixed
+- The play button on a finished file in the Queue and History no longer covers the recording's length: it sits
+  centred on the right and the text makes room for it.
+
 ## [1.4.0] - 2026-12-08
 
 ### Added

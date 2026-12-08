@@ -201,7 +201,10 @@ class QueueModel(QAbstractListModel):
 def listen_rect(row_rect) -> QRectF:
     """The round Listen button on a finished row: on the right, beside the second line."""
     r = QRectF(row_rect).adjusted(8, 2, -8, -2)
-    return QRectF(r.right() - 14 - 26, r.top() + 24, 26, 26)
+    return QRectF(r.right() - 10 - 28, r.center().y() - 14, 28, 28)
+
+
+LISTEN_ROOM = 40                          # the row's text keeps clear of the Listen button
 
 
 def paint_listen(p: QPainter, rect: QRectF, playing: bool, hot: bool):
@@ -302,6 +305,10 @@ class QueueDelegate(QStyledItemDelegate):
 
         left = r.left() + 48
         right = r.right() - 14
+        view = option.widget
+        listen = (selected or hovered) and view is not None and it.status == DONE and bool(it.outputs)
+        if listen:
+            right -= LISTEN_ROOM
         base = option.font
         # right-hand meta (length, else size)
         meta = core.format_duration(it.duration) if it.duration else human_size(it.path)
@@ -339,9 +346,7 @@ class QueueDelegate(QStyledItemDelegate):
                 p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4, bar.width() * it.pct / 100), 4), 2, 2)
         else:
             text, color = self._status_text(it)
-            view = option.widget
-            listen = (selected or hovered) and view is not None and it.status == DONE and bool(it.outputs)
-            room = right - left - (34 if listen else 0)
+            room = right - left
             f = self._font(base, 12)
             p.setFont(f)
             p.setPen(QColor(color))
