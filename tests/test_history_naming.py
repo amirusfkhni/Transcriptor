@@ -142,8 +142,10 @@ def test_history_from_an_earlier_run_is_listed(window, media_dir):
     window.refresh_history()
     assert len(window.history.model.visible_entries()) == 1
     window.history_search.setText("zzz")
+    window._search_soon.timeout.emit()                 # searching waits a moment after typing
     assert window.history.model.visible_entries() == []
     window.history_search.setText("b.w")
+    window._search_soon.timeout.emit()
     assert len(window.history.model.visible_entries()) == 1
 
 

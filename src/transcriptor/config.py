@@ -40,6 +40,7 @@ class AppConfig:
     task: str = "transcribe"          # or "translate" (into English)
     prompt: str = ""                  # names and terms that help recognition
     guard: bool = True                # drop text Whisper makes up over silence and noise
+    denoise: bool = False             # turn down steady background noise before transcribing
     speakers: bool = False            # label who speaks (models downloaded on first use)
     speaker_count: int = 0            # how many people speak; 0 = work it out
     # output
@@ -76,6 +77,10 @@ class AppConfig:
     show_times: bool = True           # timestamps in the live transcript
     playback_rate: float = 1.0        # listening speed when checking a transcript
     highlight_unsure: bool = True     # underline words Whisper wasn't sure of
+    last_export: str = "docx"         # the format chosen last time in Export
+    link_subs: bool = False           # links: use the video's own subtitles when it has them
+    link_video: bool = False          # links: also make a copy of the video with subtitles
+    saved_presets: dict = field(default_factory=dict)     # name -> the settings below, saved by the user
     window: list | None = None        # [x, y, width, height]
     split: float | None = None        # the queue's share of the window width (None = default)
 
@@ -155,6 +160,11 @@ class AppConfig:
         for name in ("summary_language", "translate_to", "auto_translate"):
             if getattr(self, name) not in core.LANGUAGE_NAMES:
                 setattr(self, name, "")
+        if not isinstance(self.saved_presets, dict):
+            self.saved_presets = {}
+        self.saved_presets = {str(k): v for k, v in self.saved_presets.items() if isinstance(v, dict)}
+        if not isinstance(self.denoise, bool):
+            self.denoise = False
         if not isinstance(self.highlight_unsure, bool):
             self.highlight_unsure = True
         if not isinstance(self.auto_summary, bool):
@@ -162,6 +172,23 @@ class AppConfig:
         if not isinstance(self.recent_out_dirs, list):
             self.recent_out_dirs = []
         self.recent_out_dirs = [p for p in self.recent_out_dirs if isinstance(p, str) and p][:RECENT_DIRS]
+
+    PRESET_FIELDS = ("preset", "model", "quality", "language", "task", "prompt", "guard", "denoise", "speakers",
+                     "speaker_count", "formats", "out_dir", "name_pattern", "vad", "auto_summary", "auto_translate")
+
+    def save_preset(self, name: str) -> None:
+        """Remember the current transcription and output settings under *name*."""
+        self.saved_presets[name] = {k: getattr(self, k) for k in self.PRESET_FIELDS}
+
+    def use_preset(self, name: str) -> bool:
+        values = self.saved_presets.get(name)
+        if not isinstance(values, dict):
+            return False
+        for k in self.PRESET_FIELDS:
+            if k in values:
+                setattr(self, k, values[k])
+        self._validate()
+        return True
 
     def apply_preset(self) -> None:
         """Fast, Balanced and Best each stand for a model and a speed."""
@@ -204,6 +231,6 @@ class AppConfig:
             model=self.model, formats=tuple(self.formats), language=self.language,
             overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
             quality=self.quality, prompt=self.prompt, task=self.task, name_pattern=self.name_pattern,
-            guard=self.guard, speakers=self.speaker_count if self.speakers else -1, keep_review=True,
+            guard=self.guard, denoise=self.denoise, speakers=self.speaker_count if self.speakers else -1, keep_review=True,
             out_dir=Path(self.out_dir) if self.out_dir else None,
             models_dir=Path(self.models_dir) if self.models_dir else None)

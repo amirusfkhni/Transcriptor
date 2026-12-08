@@ -34,10 +34,16 @@ Nothing is ever uploaded.
   and clickable chapters; ask questions about it ("what was decided about the budget?"); or translate the
   transcript into another language, line by line, ready to save as subtitles. All of it runs on your computer, or,
   if you prefer, with your own Claude, ChatGPT, Gemini or Ollama account.
-- **Video links.** Paste a YouTube link (or one from most other video sites) and only the audio is fetched.
+- **Every format, and a video with subtitles.** Export to Word, PDF, Markdown, subtitles (SRT, WebVTT, ASS, LRC),
+  a spreadsheet, a web page that plays the recording, or a copy of a video with the subtitles burned in. Convert
+  subtitle files made elsewhere, too.
+- **A Library that remembers what was said.** Search every transcript for a word, and tag them to find them later.
+- **Video links.** Paste a YouTube link (or one from most other video sites) and only the audio is fetched, or use
+  the video's own subtitles when it has them.
 - **Set it and forget it.** Queue as many files as you like, reorder them while it works, stop and resume where you
   left off, or let it watch a folder and transcribe new recordings as they arrive.
-- **Clean results.** Lines Whisper sometimes makes up over silence ("Thanks for watching") are left out.
+- **Clean results.** Lines Whisper sometimes makes up over silence ("Thanks for watching") are left out, and
+  background noise can be turned down first.
 
 <div align="center">
 <img src="docs/screenshot-history.png" width="425" alt="Listening along while correcting a transcript"> <img src="docs/screenshot-summary.png" width="425" alt="A summary with clickable chapters">

@@ -216,8 +216,31 @@ def self_test(argv) -> int:
         except Exception as exc:
             helped = False
             lines.append(f"assistant: FAILED {exc!r}")
+        try:                                     # a video with subtitles burned in (H.264 + AAC)
+            import av
+            import numpy as np
+
+            from .. import exports, video
+            clip = work / "clip.mp4"
+            with av.open(str(clip), "w") as c:
+                v = c.add_stream("libx264", rate=25)
+                v.width, v.height, v.pix_fmt = 320, 180, "yuv420p"
+                for _ in range(25):
+                    for p in v.encode(av.VideoFrame.from_ndarray(np.zeros((180, 320, 3), np.uint8), format="rgb24")):
+                        c.mux(p)
+                for p in v.encode(None):
+                    c.mux(p)
+            made = video.burn(clip, [(0.1, 0.9, "Hello")], work / "subtitled.mp4", audio=media)
+            with av.open(str(made)) as c:
+                kinds_out = sorted(s.type for s in c.streams)
+            page = exports.render("html", [(0.0, 1.0, "Hello")], media=media, include_audio=True)
+            filmed = kinds_out == ["audio", "video"] and "data:audio/mp4" in page
+            lines.append(f"video and exports: {'ok' if filmed else 'FAILED'} ({kinds_out})")
+        except Exception as exc:
+            filmed = False
+            lines.append(f"video and exports: FAILED {exc!r}")
         ok = ("file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
-              and helped)
+              and helped and filmed)
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:
         lines.append(traceback.format_exc())

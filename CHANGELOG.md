@@ -3,6 +3,25 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-08
+
+### Added
+- **Export** (`Ctrl+E`) above a finished transcript: one place for every format, with your corrections and the
+  speakers' names. New formats: Markdown, a **web page** that plays the recording (click a line to hear it), ASS
+  and LRC subtitles, a spreadsheet (TSV), oTranscribe and ELAN.
+- **A copy of a video with the subtitles burned in**, so they show in any player and on any site. Persian, Arabic
+  and other scripts are drawn correctly.
+- **Convert a transcript or subtitle file** from anywhere (SRT, WebVTT, ASS, LRC, JSON, TSV, oTranscribe, text or
+  Word) into any format (*Add files → Convert…*).
+- **The Library** (formerly History) **searches what was said** in every transcript, shows the words around each
+  match and opens the transcript right at them. **Tags** label files; search `#tag` to list them.
+- **Saved settings** at the top of Settings: save a set-up under a name ("Lectures", "Interviews") and switch to
+  it in one click.
+- Video links can **use the video's own subtitles** instead of transcribing, and can **also make a copy of the
+  video with subtitles**.
+- **Reduce background noise** before transcribing: turns down a steady hum, fan, hiss or room noise. Command
+  line: `--denoise`.
+
 ## [1.5.0] - 2026-12-08
 
 ### Added

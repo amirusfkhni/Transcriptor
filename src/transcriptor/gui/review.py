@@ -1315,6 +1315,23 @@ class ReviewView(QWidget):
             self.model.query = ""
             self.table.viewport().update()
 
+    def export_source(self):
+        """The transcript as it is shown, with its recording, for Export."""
+        from .export_dialog import Source
+        m = self.model
+        meta = dict(m.meta or {})
+        meta.setdefault("file", self.media.name)
+        if self.language:
+            meta.setdefault("language", self.language)
+        if self.tab == "translation" and self.translation.lines:
+            segs = self.translation.translated_segments()
+            meta["language"] = self.translation.code
+            return Source(segs, None, m.speakers(), meta, self.playing_from or self.media,
+                          f"{self.media.stem} ({core.LANGUAGE_NAMES.get(self.translation.code, '')})")
+        media = self.playing_from or self.media
+        return Source(m.segments(), m.words(), m.speakers(), meta, media if media and media.exists() else None,
+                      self.media.stem)
+
     # -- correcting tools ---------------------------------------------------------- #
     def _changed(self):
         """After any edit: the save bar, undo buttons and the other tabs follow."""
