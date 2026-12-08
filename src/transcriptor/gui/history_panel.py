@@ -250,6 +250,7 @@ class HistoryPanel(QWidget):
 
     requeue = Signal(list)                 # media paths to transcribe again
     message = Signal(str, str)             # toast text, kind
+    renamed = Signal(object, list)         # recording, its transcript files under their new names
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -363,6 +364,7 @@ class HistoryPanel(QWidget):
         entry.outputs = [str(p) for p in renamed]
         history.update(entry)
         self.model.reload()
+        self.renamed.emit(entry.media_path, list(renamed))
         self.message.emit(f"Renamed to {core.clean_name(new_name)}", "ok")
 
     def remove_selected(self):

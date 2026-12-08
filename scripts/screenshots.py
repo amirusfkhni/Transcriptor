@@ -76,12 +76,39 @@ PAST = [  # (recording, hours ago, length, model, language, formats, saved as)
 ]
 
 
-SAMPLE = {"Entrevista con Lucía.mp3": (
-    "Gracias por venir hoy, Lucía. Para empezar, ¿cómo llegaste a la fotografía?\n\n"
-    "Pues empezó casi por casualidad. Mi abuelo tenía una cámara vieja en el desván "
-    "y un verano decidí probarla.\n\n"
-    "¿Y cuándo supiste que querías dedicarte a ello?\n\n"
-    "Cuando vi mis primeras fotos reveladas. Eran terribles, pero me encantó el proceso.\n")}
+INTERVIEW = "Entrevista con Lucía.mp3"
+LINES = [  # (start, end, text, speaker): the interview shown in the History screenshot
+    (0.0, 4.2, "Gracias por venir hoy, Lucía. Para empezar, ¿cómo llegaste a la fotografía?", 1),
+    (4.6, 10.8, "Pues empezó casi por casualidad. Mi abuelo tenía una cámara vieja en el desván "
+                "y un verano decidí probarla.", 2),
+    (11.2, 14.0, "¿Y cuándo supiste que querías dedicarte a ello?", 1),
+    (14.5, 21.0, "Cuando vi mis primeras fotos reveladas. Eran terribles, pero me encantó el proceso.", 2),
+    (21.4, 26.0, "Desde entonces no he dejado de fotografiar.", 2),
+]
+
+
+def write_interview(media: Path, outs):
+    """A real (quiet) recording and the app's timing copy, so the review view can play along."""
+    import wave
+
+    import numpy as np
+    rate = 16000
+    t = np.arange(rate * 30) / rate
+    with wave.open(str(media), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((0.05 * np.sin(2 * np.pi * 220 * t) * 32767).astype("<i2").tobytes())
+    segs = [(s, e, x) for s, e, x, _ in LINES]
+    words = []
+    for s, e, x, _ in LINES:
+        ws = x.split()
+        step = (e - s) / len(ws)
+        words.append([(s + i * step, s + (i + 1) * step, " " + w) for i, w in enumerate(ws)])
+    who = [w for *_, w in LINES]
+    for o in outs:
+        o.write_text(core.render(segs, "txt", speakers=who), encoding="utf-8")
+    core.write_review(media, segs, words, who, {"file": media.name, "language": "es"}, outs)
 
 
 def seed_history(folder: Path):
@@ -92,7 +119,9 @@ def seed_history(folder: Path):
         media.write_bytes(b"")
         outs = [core.output_path(media, None, f, saved_as) for f in fmts]
         for o in outs:
-            o.write_text(SAMPLE.get(name, ""), encoding="utf-8")
+            o.write_text("", encoding="utf-8")
+        if name == INTERVIEW:
+            write_interview(media, outs)
         history.add(history.Entry(media=str(media), outputs=[str(o) for o in outs], finished=now - ago * 3600,
                                   duration=length, model=model, language=lang, session="earlier"))
 
@@ -126,6 +155,9 @@ def main():
         if mode == "light":
             win.show_page(1)
             win.history.view.setCurrentIndex(win.history.model.index(2))
+            pump(app, 1200)
+            win.review.player.seek(7.4)                         # "una": the word being said
+            win.review._hide_banner()                            # "no speakers": only this headless machine
             pump(app, 300)
             snap(win, out / "screenshot-history.png")
             win.show_page(0)

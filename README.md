@@ -24,8 +24,8 @@ Nothing is ever uploaded.
 - **Text, Word, PDF and subtitles.** Readable paragraphs, a Word or PDF document, SRT or WebVTT subtitles that are
   easy to read, timestamps or JSON. Pick as many as you like.
 - **Who said what.** Optional speaker labels mark each person as Speaker 1, Speaker 2…
-- **Check and correct.** Click any line of a finished transcript to hear it, fix the wording, and save the
-  correction into every file at once.
+- **Check and correct by ear.** Click any word of a finished transcript to hear the recording from that moment,
+  follow the highlighted words as it plays, fix what you hear, and save the correction into every file at once.
 - **Video links.** Paste a YouTube link (or one from most other video sites) and only the audio is fetched.
 - **Set it and forget it.** Queue as many files as you like, reorder them while it works, stop and resume where you
   left off, or let it watch a folder and transcribe new recordings as they arrive.
@@ -55,7 +55,7 @@ To update, run the new installer: your settings, history and downloaded models a
 2. **Press Start.** The first time, the speech model is downloaded (1.6 GB for the recommended *Balanced* quality).
 3. **Read along** as the text appears. Finished transcripts are saved next to each recording, or in the folder you
    choose with the button next to Start.
-4. **Click a finished file** to read its transcript in the app, or press **Edit** to listen and correct it.
+4. **Click a finished file** to check it: click any word to hear it, and double-click a line to correct it.
 
 Everything else is in **Settings** (the button at the top right): quality, language, output formats, file names,
 speaker labels, a watched folder, and the look of the app.

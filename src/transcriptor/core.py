@@ -9,6 +9,7 @@ The batch runner reports everything through a plain ``emit(kind, **data)``
 callback, so front-ends never have to scrape stdout.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -143,6 +144,7 @@ class Settings:
     redo: set = field(default_factory=set)              # media to re-transcribe even if done
     guard: bool = True                  # drop text Whisper invents from silence and noise
     speakers: int = -1                  # label speakers: -1 off, 0 work out how many, n = n people
+    keep_review: bool = False           # keep a private copy of the timings (see write_review)
 
     def __post_init__(self):
         self.model = model_for(self.model, self.task)
@@ -647,6 +649,75 @@ def _by_format(paths) -> dict:
     return found
 
 
+def _transcript_from_json(doc: dict) -> Transcript:
+    segs = doc["segments"]
+    words = [[(float(w["start"]), float(w["end"]), " " + str(w["word"])) for w in s["words"]]
+             if s.get("words") else None for s in segs]
+    meta = {k: v for k, v in doc.items() if k not in ("text", "segments", "media", "outputs")}
+    who = [int(m.group(1)) if (m := re.match(r"Speaker (\d+)$", str(s.get("speaker", "")))) else 0
+           for s in segs]
+    return Transcript([(float(s["start"]), float(s["end"]), str(s["text"])) for s in segs],
+                      words if any(words) else [], meta, who if any(who) else [])
+
+
+# --------------------------------------------------------------------------- #
+# Review copies: every transcript's timings, kept privately whatever formats were chosen,
+# so a finished transcript can always be played along to and corrected.
+# --------------------------------------------------------------------------- #
+def review_path(media: Path) -> Path:
+    key = hashlib.sha1(_norm_path(media).encode("utf-8")).hexdigest()[:20]
+    return app_data_dir() / "reviews" / f"{key}.json"
+
+
+def _norm_path(p) -> str:
+    return os.path.normcase(os.path.abspath(str(p)))
+
+
+def _fingerprint(p: Path) -> list:
+    st = Path(p).stat()
+    return [st.st_size, st.st_mtime_ns]
+
+
+def write_review(media: Path, segments: List[Segment], words=None, speakers=None, meta: dict | None = None,
+                 outputs=()) -> None:
+    """Keep *media*'s timings (lines, words, speakers) with a fingerprint of the transcript files
+    they belong to. Never fails a transcription: problems only cost the review copy."""
+    try:
+        doc = json.loads(render(segments, "json", meta, words, speakers))
+        doc["media"] = str(media)
+        doc["outputs"] = {_norm_path(p): _fingerprint(p) for p in outputs if Path(p).exists()}
+        path = review_path(media)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except (OSError, ValueError):
+        pass
+
+
+def load_review(media: Path, outputs) -> Transcript | None:
+    """The review copy of *media*'s transcript, unless the transcript files were changed since
+    (edited in another program, or transcribed again elsewhere): then None."""
+    try:
+        doc = json.loads(review_path(media).read_text(encoding="utf-8"))
+        listed = doc.get("outputs") or {}
+        given = [Path(p) for p in outputs if Path(p).exists()]
+        matched = False
+        for p in given:
+            fp = listed.get(_norm_path(p))
+            if fp is not None:
+                if _fingerprint(p) != list(fp):
+                    return None                       # changed since the review copy was made
+                matched = True
+        if not matched:                               # renamed since? the same kind and size
+            known = {(format_suffix(Path(k)), v[0]) for k, v in listed.items()}
+            if not any((format_suffix(p), p.stat().st_size) in known for p in given):
+                return None
+        return _transcript_from_json(doc)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def load_transcript(paths) -> Transcript | None:
     """Load a finished transcript back from whichever of its files is best: JSON, timestamps,
     SRT, WebVTT, plain text or Word (in that order). Plain text and Word have no timings: their
@@ -662,15 +733,7 @@ def load_transcript(paths) -> Transcript | None:
                 return Transcript([(-1.0, -1.0, p) for p in documents.read_docx(path)])
             text = path.read_text(encoding="utf-8-sig")
             if fmt == "json":
-                doc = json.loads(text)
-                segs = doc["segments"]
-                words = [[(float(w["start"]), float(w["end"]), " " + str(w["word"])) for w in s["words"]]
-                         if s.get("words") else None for s in segs]
-                meta = {k: v for k, v in doc.items() if k not in ("text", "segments")}
-                who = [int(m.group(1)) if (m := re.match(r"Speaker (\d+)$", str(s.get("speaker", "")))) else 0
-                       for s in segs]
-                return Transcript([(float(s["start"]), float(s["end"]), str(s["text"])) for s in segs],
-                                  words if any(words) else [], meta, who if any(who) else [])
+                return _transcript_from_json(json.loads(text))
             if fmt in ("srt", "vtt"):
                 cues = []
                 for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
@@ -799,9 +862,10 @@ class TranscriptWriter:
     def __init__(self, out_path: Path, fmt: str, state_path: Path | None = None,
                  media: Path | None = None, duration: float | None = None,
                  resume: Resume | None = None, extra=(), meta: dict | None = None,
-                 partial: Path | None = None):
+                 partial: Path | None = None, review_media: Path | None = None):
         """*extra*: further (path, format) pairs written by finish(); *meta* goes into JSON;
-        *partial*: where the in-progress copy goes (default: next to *out_path*)."""
+        *partial*: where the in-progress copy goes (default: next to *out_path*);
+        *review_media*: keep a review copy of the timings for this recording."""
         self.out_path, self.fmt = out_path, fmt
         self.stream_fmt = fmt if fmt not in DOCUMENT_FORMATS else 'txt'   # the in-progress copy's format
         self.extra = list(extra)
@@ -812,6 +876,7 @@ class TranscriptWriter:
         self.words: list = list(resume.words) if resume else []
         self.words += [None] * (len(self.segments) - len(self.words))
         self.speakers = None             # per segment, set once speakers are told apart
+        self.review_media = review_media
         out_path.parent.mkdir(parents=True, exist_ok=True)
         self.partial.parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.partial, 'w', encoding='utf-8')
@@ -866,6 +931,9 @@ class TranscriptWriter:
             else:
                 tmp.write_text(render(self.segments, fmt, self.meta, self.words, self.speakers), encoding='utf-8')
             os.replace(tmp, path)
+        if self.review_media is not None:
+            write_review(self.review_media, self.segments, self.words, self.speakers, self.meta,
+                         [self.out_path] + [p for p, _ in self.extra])
         self.partial.unlink(missing_ok=True)
         if self.state_path is not None:
             self.state_path.unlink(missing_ok=True)
@@ -1688,7 +1756,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 discard_resume(media, settings.out_dir)
             writer, retry = None, False
             opts = dict(beam_size=settings.beam_size, prompt=settings.prompt, task=settings.task,
-                        words=settings.subtitles or settings.guard, guard=settings.guard)
+                        words=settings.subtitles or settings.guard or settings.keep_review, guard=settings.guard)
             guard = Guard() if settings.guard else None
             try:
                 segments, info = engine.transcribe(media, settings.language, settings.vad,
@@ -1709,7 +1777,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 writer = TranscriptWriter(out, fmt, state, media, info.duration, resume,
                                           extra=todo[1:], meta=meta,
                                           partial=partial_path(output_path(
-                                              media, settings.out_dir, fmt if fmt not in DOCUMENT_FORMATS else 'txt')))
+                                              media, settings.out_dir, fmt if fmt not in DOCUMENT_FORMATS else 'txt')),
+                                          review_media=media if settings.keep_review else None)
                 if resume:
                     emit('file_resume', media=media, at=resume.at, count=len(resume.segments),
                          tail=resume.segments[-3:])

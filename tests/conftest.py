@@ -86,6 +86,7 @@ def window(tmp_path, monkeypatch):
     win = MainWindow(config.AppConfig())
     yield win
     win.runner._thread = None
+    win.review.close()                     # unsaved corrections would ask before closing
     win.close()
     win.deleteLater()                      # or its theme connections pile up across tests
     from PySide6.QtCore import QCoreApplication, QEvent

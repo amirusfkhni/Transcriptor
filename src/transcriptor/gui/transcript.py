@@ -31,8 +31,7 @@ class TranscriptView(QTextEdit):
         self.setFrameShape(QTextEdit.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.document().setDocumentMargin(18)
-        self._live = []                        # the batch log, kept so it can be re-coloured / shown again
-        self._file = None                      # entries of the finished file on show, if any
+        self._live = []                        # the batch log, kept so it can be re-coloured
         self.font_px = 15
         self.show_times = True
         self.empty_hint = "Add files, then press Start"
@@ -98,11 +97,7 @@ class TranscriptView(QTextEdit):
     # -- public API ------------------------------------------------------- #
     @property
     def _entries(self):
-        return self._file if self._file is not None else self._live
-
-    @property
-    def showing_file(self) -> bool:
-        return self._file is not None
+        return self._live
 
     def add_file(self, name: str):
         """A heading for the next recording in the live log."""
@@ -119,20 +114,11 @@ class TranscriptView(QTextEdit):
 
     def clear_all(self):
         self._live.clear()
-        if self._file is None:
-            self.clear()
-
-    def show_file(self, segments):
-        """Show a finished transcript (from core.read_transcript) instead of the live log."""
-        self._file = [("seg", start, text) for start, _end, text in segments]
-        self.rerender()
-        self.verticalScrollBar().setValue(0)
+        self.clear()
 
     def show_live(self):
-        if self._file is not None:
-            self._file = None
-            self.rerender()
-            self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
+        """Back from a finished transcript: the log, scrolled to its newest lines."""
+        self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
 
     def plain(self) -> str:
         """Only the transcript, as shown: no status lines; timestamps only when they are visible.
@@ -151,8 +137,6 @@ class TranscriptView(QTextEdit):
     # -- rendering ---------------------------------------------------------- #
     def _add(self, entry):
         self._live.append(entry)
-        if self._file is not None:            # a finished file is on show: the log grows unseen
-            return
         bar = self.verticalScrollBar()
         stick = bar.value() >= bar.maximum() - 6
         self._render(entry, first=len(self._live) == 1)
@@ -225,13 +209,11 @@ class TranscriptView(QTextEdit):
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(QColor(t.text2))
-        empty_file = self._file is not None
-        title = "This transcript is empty" if empty_file else "Your transcript will appear here"
-        hint = "No speech was found in the recording." if empty_file else self.empty_hint
-        p.drawText(QRectF(0, h / 2 - 8, w, 26), Qt.AlignCenter, title)
+        p.drawText(QRectF(0, h / 2 - 8, w, 26), Qt.AlignCenter, "Your transcript will appear here")
         f.setPixelSize(13)
         f.setWeight(QFont.Normal)
         p.setFont(f)
         p.setPen(QColor(t.text3))
-        p.drawText(QRectF(24, h / 2 + 18, w - 48, 44), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, hint)
+        p.drawText(QRectF(24, h / 2 + 18, w - 48, 44), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
+                   self.empty_hint)
         p.end()
