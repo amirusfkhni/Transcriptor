@@ -840,6 +840,7 @@ class ReviewView(QWidget):
         self.player.ready.connect(self._on_ready)
         self.player.position.connect(self._on_position)
         self.player.playing_changed.connect(self._on_playing)
+        self.player.output_changed.connect(self._on_output)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -1244,6 +1245,12 @@ class ReviewView(QWidget):
             self.slider.setValue(int(seconds * 1000))
             self.slider.blockSignals(False)
             self.clock.setText(self._clock_text(seconds))
+
+    def _on_output(self, name: str):
+        if self._banner_kind == "speakers" and not self.player.no_speakers:
+            self._hide_banner()
+        if name:
+            self.toast.emit(tr("Playing through {name}").format(name=name))
 
     def _on_playing(self, playing: bool):
         self.play_btn.set_icon_name("pause" if playing else "play")

@@ -274,13 +274,14 @@ def assist(media, paths, args, formats):
             print(f"\r  saved {out}\033[K" if sys.stdout.isatty() else f"  saved {out}")
         target = args.translate_to
         if target and language and target != language:
-            lines = assistant.translate([t for _, _, t in found.segments], language, target, None, show)
+            sentences = assistant.join_sentences(found.segments, assistant.sentences(found.segments))
+            lines = assistant.translate([t for _, _, t in sentences], language, target, None, show)
             name = core.LANGUAGE_NAMES[target].split(" (")[0]
             stem = f"{core.output_stem(media, args.name)} ({name})"
             outs = [core.output_path(media, args.out, f, stem) for f in formats]
             for o in outs:
                 o.touch()
-            translated = [(s, e, lines[i]) for i, (s, e, _) in enumerate(found.segments)]
+            translated = [(s, e, lines[i]) for i, (s, e, _) in enumerate(sentences)]
             for o in core.save_transcript(outs, translated, meta={"file": media.name, "language": target}):
                 print(f"\r  saved {o}\033[K" if sys.stdout.isatty() else f"  saved {o}")
     except assistant.AssistantError as exc:

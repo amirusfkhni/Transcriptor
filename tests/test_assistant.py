@@ -419,3 +419,35 @@ def test_an_old_processor_is_told_to_use_an_account_instead(monkeypatch):
     monkeypatch.setattr(A, "cpu_can_run_local", lambda: False)
     with pytest.raises(A.AssistantError, match="processor is too old"):
         A.LocalWriter("standard")
+
+
+def test_lines_are_translated_as_whole_sentences():
+    segs = [(0.0, 2.0, "Today we are going to talk about"), (2.0, 4.0, "the light reactions, which happen"),
+            (4.0, 6.0, "in the thylakoid membranes."), (6.5, 8.0, "Any questions?"),
+            (12.0, 13.0, "After a long pause"), (13.0, 14.0, "Okay")]
+    groups = A.sentences(segs)
+    assert groups == [(0, 2), (3, 3), (4, 5)]          # punctuation, then a 4-second pause
+    whole = A.join_sentences(segs, groups)
+    assert whole[0] == (0.0, 6.0, "Today we are going to talk about the light reactions, which happen in the "
+                                  "thylakoid membranes.")
+    assert A.sentences([(0, 1, "x " * 300)] * 3) == [(0, 0), (1, 1), (2, 2)]   # too long: never one huge piece
+
+
+def test_the_translation_tab_shows_sentences(window, finished, scripted):  # noqa: F811
+    media, outs = finished
+    window.cfg.assistant = "account"
+    split = [(0.0, 1.0, "Hello there,"), (1.0, 2.0, "my friend."), (2.5, 5.0, "This is a tset.")]
+    core.write_review(media, split, None, None, {"file": media.name, "language": "en"}, outs)
+    outs[0].write_text(core.render(split, "txt"), encoding="utf-8")
+    core.write_review(media, split, None, None, {"file": media.name, "language": "en"}, outs)
+    scripted.answer = lambda system, messages: "\n".join(
+        f"{n}| ES {line.split('| ', 1)[1]}" for n, line in enumerate(messages[0]["content"].splitlines(), 1))
+    review = open_review(window, media, outs)
+    review.show_tab("translation")
+    page = review.translation
+    page.target.setCurrentIndex(page.target.findData("es"))
+    page.translate()
+    pump(lambda: not page.working)
+    assert page.lines == ["ES Hello there, my friend.", "ES This is a tset."]
+    assert page.table.rowCount() == 2 and page.translated_segments()[0][:2] == (0.0, 2.0)
+    assert A.load_results(media)["translations"]["es"]["groups"] == [[0, 1], [2, 2]]

@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-08
+
+### Added
+- **Models made for one language**: Japanese (Kotoba Whisper), Hebrew (ivrit.ai), Swedish (KB Whisper) and
+  Persian (experimental). When *Spoken language* is set to one of them, its model is used, noticeably more accurate
+  for that language; a switch right under the language turns it off. *Manage models* lists them. Command line: used
+  with `-l`, or the general model with `--general-model`.
+- A notice when a new version is out, with *Download*, *Not now* and *Skip this version* (switched on once the app
+  is published).
+
+### Changed
+- **Translations go sentence by sentence.** Whisper cuts lines by time, often in the middle of a sentence, and a
+  half sentence translated on its own can lose its meaning. Lines are now joined into whole sentences before they
+  are translated, so the translation reads naturally; each sentence keeps its time.
+- **The player follows your headphones.** Connect Bluetooth headphones (or unplug them) while Transcriptor is open
+  and the sound moves to them straight away, without losing your place.
+- The interface is ready to be translated into other languages.
+
 ## [1.6.0] - 2026-12-08
 
 ### Added

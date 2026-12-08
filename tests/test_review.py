@@ -340,3 +340,31 @@ def test_the_listen_button_on_a_finished_row(window, finished):
     assert window.reviewing and window.shown[0] == media
     window.queue.listenRequested.emit(0)                                       # again: pause
     assert not window.review.player.is_playing
+
+
+def test_new_headphones_are_used_without_restarting(window, finished):
+    review = open_review(window, *finished)
+    out = review.player._output
+    told = []
+    review.toast.connect(told.append)
+
+    class Device:                                       # what Windows now plays through
+        def isNull(self):
+            return False
+
+        def id(self):
+            return b"headphones"
+
+        def description(self):
+            return "Bluetooth headphones"
+    import PySide6.QtMultimedia as qm
+    real = qm.QMediaDevices.defaultAudioOutput
+    used = []
+    try:
+        qm.QMediaDevices.defaultAudioOutput = staticmethod(lambda: Device())
+        out.setDevice = used.append
+        review.player._follow_default_output()
+    finally:
+        qm.QMediaDevices.defaultAudioOutput = real
+    assert used and used[0].description() == "Bluetooth headphones"
+    assert told == ["Playing through Bluetooth headphones"]
