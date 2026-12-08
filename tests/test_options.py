@@ -481,3 +481,63 @@ def test_gpu_library_errors_are_not_mistaken_for_a_damaged_model():
     exc = RuntimeError("Failed to load library cublas64_12.dll")
     assert core.looks_like_gpu_error(exc)
     assert core.looks_like_damaged_model(RuntimeError("Variable 'x' has an invalid payload size"))
+
+
+def test_long_recordings_are_transcribed_in_parts(monkeypatch):
+    """A 90-minute lecture made faster-whisper ask for 1.6 GB in one block: it now gets ten
+    minutes at a time, cut where it is quiet, and the times still count from the start."""
+    from dataclasses import dataclass
+
+    import numpy as np
+
+    @dataclass
+    class Word:
+        start: float
+        end: float
+        word: str
+
+    @dataclass
+    class Seg:
+        start: float
+        end: float
+        text: str
+        words: list
+
+    @dataclass
+    class Info:
+        duration: float
+        language: str
+        language_probability: float
+
+    calls = []
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            calls.append((len(audio), kw.get("language"), kw.get("clip_timestamps")))
+            secs = len(audio) / core.SAMPLE_RATE
+            return iter([Seg(1.0, 2.0, "Hi.", [Word(1.0, 2.0, " Hi.")])]), Info(secs, "it", 0.9)
+
+    rate = core.SAMPLE_RATE
+    audio = np.full(rate * 25 * 60, 0.3, dtype=np.float32)      # 25 minutes of steady sound
+    audio[rate * 603: rate * 603 + rate // 2] = 0                  # a pause 3 s after the 10-minute mark
+    monkeypatch.setattr(core, "decode_audio", lambda media: audio)
+    eng = core.Engine()
+    eng._model = Model()
+    segments, info = eng.transcribe(core.Path("lecture.m4a"), None, False, words=True)
+    got = list(segments)
+    assert info.duration == pytest.approx(25 * 60) and info.language == "it"
+    assert len(calls) == 2 and calls[1][1] == "it"                  # the first part's language is kept
+    cut = calls[0][0] / rate
+    assert 603 <= cut <= 603.5                                      # cut in the pause, not mid-word
+    assert [s.start for s in got] == [1.0, pytest.approx(cut + 1.0)]
+    assert got[1].words[0].start == pytest.approx(cut + 1.0)        # word times move too
+
+    calls.clear()                                                   # resuming in the second part
+    segments, _ = eng.transcribe(core.Path("lecture.m4a"), None, False, start=700.0)
+    list(segments)
+    assert len(calls) == 1 and calls[0][2] == [pytest.approx(700.0 - cut)]
+
+
+def test_short_recordings_are_one_part():
+    import numpy as np
+    assert core.split_points(np.zeros(core.SAMPLE_RATE * 60 * 14, dtype=np.float32)) == [(0, core.SAMPLE_RATE * 840)]

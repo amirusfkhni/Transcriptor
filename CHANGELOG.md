@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-08
+
+### Fixed
+- **Long recordings could fail with "Unable to allocate 1.59 GiB for an array".** Whisper analysed the whole
+  recording at once, which for a lecture of an hour and a half needs well over a gigabyte of memory in one block.
+  Long recordings are now transcribed ten minutes at a time, each part cut at a quiet moment so no word is split,
+  with the language of the first part kept for the rest. Memory use stays small whatever the length.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added
@@ -162,6 +170,7 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.3.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.3.1
 [1.3.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.3.0
 [1.2.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.2.0
 [1.1.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.1.1

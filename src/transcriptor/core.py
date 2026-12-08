@@ -1576,8 +1576,12 @@ class Engine:
         With *start* > 0 transcription begins at that second; segment times stay
         relative to the whole file. (faster-whisper ignores VAD for such a run.)
         *words*: time every word. *guard*: decode each window afresh, so one mistake can't
-        start a loop, and skip text found in long silences."""
-        extra = {'clip_timestamps': [float(start)]} if start > 0 else {}
+        start a loop, and skip text found in long silences.
+
+        Long recordings are transcribed in parts of about PART_SECONDS, cut at a quiet moment:
+        faster-whisper analyses everything it is given at once, which for a 90-minute lecture
+        needs well over a gigabyte of memory in one block."""
+        extra = {}
         if guard:
             extra['condition_on_previous_text'] = False
             if words:
@@ -1585,10 +1589,75 @@ class Engine:
         if prompt.strip():
             # Without the previous text, the prompt is only remembered as hotwords (every window).
             extra['hotwords' if guard else 'initial_prompt'] = prompt.strip()
-        self.last_audio = decode_audio(media)           # kept for telling speakers apart afterwards
-        return self._model.transcribe(
-            self.last_audio, language=language, beam_size=beam_size, vad_filter=vad,
-            task=task if task in TASKS else 'transcribe', word_timestamps=words, **extra)
+        self.last_audio = audio = decode_audio(media)    # kept for telling speakers apart afterwards
+        options = dict(beam_size=beam_size, vad_filter=vad, task=task if task in TASKS else 'transcribe',
+                       word_timestamps=words, **extra)
+        parts = [(a, b) for a, b in split_points(audio) if b / SAMPLE_RATE > start + 0.05]
+        if not parts:                                    # resuming at the very end
+            parts = [(max(len(audio) - SAMPLE_RATE, 0), len(audio))]
+        first_a, first_b = parts[0]
+        offset = first_a / SAMPLE_RATE
+        clip = {'clip_timestamps': [float(start - offset)]} if start > offset else {}
+        segments, info = self._model.transcribe(audio[first_a:first_b], language=language, **options, **clip)
+        info = _with_duration(info, len(audio) / SAMPLE_RATE)
+        if len(parts) == 1 and offset == 0:
+            return segments, info
+        language = language or info.language             # one language for the whole recording
+
+        def all_parts():
+            yield from _shifted(segments, offset)
+            for a, b in parts[1:]:
+                more, _ = self._model.transcribe(audio[a:b], language=language, **options)
+                yield from _shifted(more, a / SAMPLE_RATE)
+        return all_parts(), info
+
+
+PART_SECONDS = 600            # long recordings are transcribed ten minutes at a time
+PART_SEARCH = 15              # looking this far either side of the cut for a quiet moment
+
+
+def split_points(audio, part: float = PART_SECONDS, search: float = PART_SEARCH) -> List[Tuple[int, int]]:
+    """Sample ranges of about *part* seconds covering *audio*, each cut at the quietest
+    50 ms within *search* seconds of the nominal boundary, so no word is cut in half."""
+    import numpy as np
+    n, size = len(audio), int(part * SAMPLE_RATE)
+    if n <= size * 1.5:
+        return [(0, n)]
+    cuts, at = [0], size
+    hop = SAMPLE_RATE // 20
+    while at < n - size // 2:
+        lo, hi = max(at - int(search * SAMPLE_RATE), cuts[-1] + hop), min(at + int(search * SAMPLE_RATE), n - hop)
+        window = np.asarray(audio[lo:hi], dtype=np.float32)
+        frames = len(window) // hop
+        if frames:
+            energy = (window[:frames * hop].reshape(frames, hop) ** 2).mean(axis=1)
+            at = lo + int(energy.argmin()) * hop + hop // 2
+        cuts.append(at)
+        at += size
+    cuts.append(n)
+    return list(zip(cuts[:-1], cuts[1:], strict=True))
+
+
+def _shifted(segments, offset: float):
+    """faster-whisper segments with their (and their words') times moved by *offset* seconds."""
+    from dataclasses import replace
+    for seg in segments:
+        if not offset:
+            yield seg
+            continue
+        moved = [replace(w, start=w.start + offset, end=w.end + offset) for w in seg.words] if seg.words else seg.words
+        yield replace(seg, start=seg.start + offset, end=seg.end + offset, words=moved)
+
+
+def _with_duration(info, duration: float):
+    """The info of the first part, but with the whole recording's length."""
+    from dataclasses import is_dataclass, replace
+    if info is None:
+        return info
+    if is_dataclass(info):
+        return replace(info, duration=duration)
+    info.duration = duration
+    return info
 
 
 # --------------------------------------------------------------------------- #
