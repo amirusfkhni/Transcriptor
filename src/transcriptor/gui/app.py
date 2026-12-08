@@ -165,7 +165,27 @@ def self_test(argv) -> int:
         except Exception as exc:
             labelled = False
             lines.append(f"speaker labels: FAILED {exc!r}")
-        ok = "file_done" in kinds and all(r == "ok" for r in results.values()) and labelled
+        try:                                     # listening along: Qt's media player in the built app
+            from PySide6.QtCore import QCoreApplication
+
+            from .. import documents
+            from .player import AudioPlayer
+            documents._qt()                      # an application object for Qt
+            player, answers = AudioPlayer(), []
+            player.ready.connect(answers.append)
+            player.load(media)
+            end = time.time() + 20
+            while not answers and time.time() < end:
+                QCoreApplication.processEvents()
+                time.sleep(0.02)
+            player.seek(2.0)
+            playable = answers == [""] and abs(player.duration - secs) < 0.2 and abs(player.current() - 2.0) < 0.1
+            lines.append(f"player: {'ok' if playable else 'FAILED'} ({answers}, {player.duration:.2f} s)")
+            player.close()
+        except Exception as exc:
+            playable = False
+            lines.append(f"player: FAILED {exc!r}")
+        ok = "file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:
         lines.append(traceback.format_exc())

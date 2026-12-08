@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-08
+
+### Added
+- **Listen while you correct.** Click a finished file and its transcript opens next to its recording, ready to
+  play: click any word to hear the recording from that exact word. The line being played is shaded, the word being
+  said is highlighted, and the view follows along. Double-click a line, or press Enter, to correct it while it keeps
+  playing; Save writes the correction into every format.
+- **A proper player:** play and pause (Space, or Ctrl+Space while typing), back and forward 5 seconds (Alt+← / →),
+  a seek bar, repeat the current line, and speeds from 0.5× to 2× that keep the voice's natural pitch. Playback
+  resumes a second before where it paused, so no words are missed.
+- Find highlights what you look for in a finished transcript too, and Copy copies it.
+
+### Changed
+- **Listening along works for every new transcript, whatever formats you save as.** Before, it needed SRT, VTT,
+  JSON or Timestamps; plain TXT (the default) had no timings. The app now keeps each transcript's word timings
+  privately, and notices if a transcript file was edited in another program.
+- There is no separate Edit mode any more: a finished transcript can always be played and corrected.
+- Playback uses Qt's own media player, which reads every format Transcriptor transcribes. Older transcripts
+  without timings offer to be transcribed again; a recording that was moved can be found again.
+
 ## [1.2.0] - 2026-10-27
 
 ### Added
@@ -142,6 +162,7 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.3.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.3.0
 [1.2.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.2.0
 [1.1.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.1.1
 [1.1.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.1.0

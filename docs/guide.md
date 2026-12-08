@@ -105,19 +105,37 @@ another folder, pick one you used recently, or open the output folder.
 
 ## Reading and correcting a transcript
 
-Click a finished file, in the queue or in History, to read its transcript in the right-hand pane. **Back to live**
-(or `Esc`) returns to the file being transcribed. **Copy** copies the transcript text only.
+Click a finished file, in the queue or in History, to open its transcript next to its recording. **Back to live**
+(or `Esc`) returns to the file being transcribed.
 
-Press **Edit** to check and correct it:
+**Listen along.** Click any word and the recording plays from that exact word. The line being played is shaded,
+the word being said is highlighted, and the list follows along. Click a line's time to play it from its start.
 
-- Click a **time** to hear that line. The line being played is highlighted, and the list follows along.
-  **Play/Pause** or `Ctrl+Space` starts and stops.
-- **Double-click** a line (or select it and press `F2`) to change the wording. Press `Enter` to keep the change.
-- **Save** (`Ctrl+S`) writes the corrections into every format the transcript was saved as: TXT, Word, PDF,
-  subtitles and so on. **Cancel** (`Esc`) asks before throwing corrections away.
+| Control | What it does |
+| --- | --- |
+| **Play / Pause** (`Space`, or `Ctrl+Space` while typing) | Starts and stops. After a pause it resumes a second earlier, so you catch the last words again. Choose another line first and it plays from there. |
+| **Back 5 s / Forward 5 s** (`Alt+←` / `Alt+→`) | Jumps back or ahead. |
+| **Seek bar** | Drag to any moment. |
+| **Repeat** | Plays the current line over and over, for a passage that is hard to make out. |
+| **Speed** | 0.5× to 2×. Slowed down or sped up, the voice keeps its natural pitch. |
 
-The audio plays inside the app. Transcripts saved only as TXT or Word have no timings, so they can be corrected but
-not played line by line.
+**Correct while it plays.** Double-click a line (or press `Enter` on it) to change the wording: the cursor lands
+where you clicked. `Enter` keeps the change and `Esc` drops it. `Tab` keeps it and goes straight on to the next
+line (`Shift+Tab`: the previous one). The recording keeps playing while you type. Corrected lines are marked with a dot until you save.
+
+**Save** (`Ctrl+S`) writes the corrections into every format the transcript was saved as: TXT, Word, PDF, subtitles
+and so on. **Discard** throws them away. If you leave a transcript with unsaved corrections, Transcriptor asks first.
+
+**Find** (`Ctrl+F`) highlights the words you look for and jumps between the lines that have them. **Copy** copies the
+transcript text.
+
+Good to know:
+
+- Listening along works with every transcript made by Transcriptor 1.3 or later, whatever formats you save as: the
+  app keeps the timings of each word privately. Older transcripts saved only as TXT or Word have no timings; the app
+  offers to **Transcribe again** so you can listen along.
+- If you edit a transcript file in another program, Transcriptor notices, and reads the file as it is now.
+- If the recording was moved or renamed, click **Find it…** to show the app where it is now.
 
 ## Speaker labels
 
@@ -184,8 +202,9 @@ or clear them, or when the app closes. Clearing the history never deletes transc
 | `Ctrl+F`, `F3` / `Shift+F3` | Find in the transcript, next / previous match |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or `Ctrl`+wheel) | Larger / smaller / default transcript text |
 | `Ctrl+,` | Settings |
-| `Esc` | Close Settings or Find, leave a finished transcript, or cancel editing |
-| `Ctrl+Space` / `Ctrl+S` | While editing: play or pause / save |
+| `Esc` | Close Settings or Find, leave a finished transcript, or drop the change to a line |
+| `Space` or `Ctrl+Space` / `Alt+←` / `Alt+→` | In a finished transcript: play or pause / back 5 s / forward 5 s |
+| `Enter` / `Ctrl+S` | In a finished transcript: correct the selected line / save the corrections |
 
 ## Graphics cards
 

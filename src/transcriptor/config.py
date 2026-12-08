@@ -64,6 +64,7 @@ class AppConfig:
     accent: str = "system"            # "system" or a #rrggbb colour
     font_size: int = 15               # transcript text, in pixels
     show_times: bool = True           # timestamps in the live transcript
+    playback_rate: float = 1.0        # listening speed when checking a transcript
     window: list | None = None        # [x, y, width, height]
     split: float | None = None        # the queue's share of the window width (None = default)
 
@@ -112,6 +113,8 @@ class AppConfig:
             self.device = d.device
         if not isinstance(self.threads, int) or not 0 <= self.threads <= 64:
             self.threads = d.threads
+        if self.playback_rate not in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0):
+            self.playback_rate = 1.0
         if self.split is not None and (not isinstance(self.split, (int, float)) or not 0.1 <= self.split <= 0.9):
             self.split = None
         if not isinstance(self.font_size, int) or not 11 <= self.font_size <= 28:
@@ -172,6 +175,6 @@ class AppConfig:
             model=self.model, formats=tuple(self.formats), language=self.language,
             overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
             quality=self.quality, prompt=self.prompt, task=self.task, name_pattern=self.name_pattern,
-            guard=self.guard, speakers=self.speaker_count if self.speakers else -1,
+            guard=self.guard, speakers=self.speaker_count if self.speakers else -1, keep_review=True,
             out_dir=Path(self.out_dir) if self.out_dir else None,
             models_dir=Path(self.models_dir) if self.models_dir else None)

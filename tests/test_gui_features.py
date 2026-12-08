@@ -296,25 +296,6 @@ def test_copy_takes_only_the_transcript(window):
     t.add_file("call.m4a")
     t.add_segment(3725.0, "Second file.")
     assert t.plain() == "talk.mp3\n0:01   Hello everyone.\n\ncall.m4a\n1:02:05   Second file."
-
-
-def test_clicking_a_finished_file_shows_its_transcript(window, media_dir):
-    media = media_dir / "a.mp3"
-    window.add_paths([media])
-    srt = media_dir / "a.srt"
-    srt.write_text("1\n00:00:01,000 --> 00:00:02,500\nBonjour à tous.\n\n2\n00:00:03,000 --> 00:00:04,000\n"
-                   "Ciao!\n", encoding="utf-8")
-    window.on_event("file_start", {"media": media, "name": "a.mp3", "index": 0, "total": 1})
-    window.transcript.add_segment(1.0, "live text")
-    window.on_event("file_done", {"media": media, "path": srt, "paths": [srt]})
-    window.queue.selectAll()
-    assert window.transcript.showing_file and window.view_title.text() == "Transcript"
-    assert window.transcript.plain() == "0:01   Bonjour à tous.\n0:03   Ciao!"
-    assert not window.live_btn.isHidden()
-    window.show_live()
-    assert not window.transcript.showing_file and "live text" in window.transcript.plain()
-
-
 def test_finished_transcripts_are_read_back_from_any_format(tmp_path):
     a = tmp_path / "a.timestamps.txt"
     a.write_text("[00:01.00 --> 00:02.50] One.\n[61:02.25 --> 61:03.00] Two.\n", encoding="utf-8")
@@ -438,81 +419,3 @@ def test_watched_folder_picks_up_finished_recordings(window, tmp_path, monkeypat
     window._on_watched([inbox / "new.wav"])
     assert [it.path.name for it in window.model.items] == ["new.wav"] and started
     assert window._needs_nothing(inbox / "new.wav") and window._needs_nothing(inbox / "old.mp3")
-
-
-def test_edit_a_finished_transcript_and_save_every_format(window, media_dir):
-    media = media_dir / "a.mp3"
-    outs = [core.output_path(media, None, f) for f in ("json", "srt", "txt", "docx")]
-    segs = [(0.0, 2.0, "Hello there."), (2.5, 5.0, "This is a tset."), (6.0, 8.0, "Goodbye.")]
-    words = [[(0.0, 1.0, " Hello"), (1.0, 2.0, " there.")], None, None]
-    meta = {"file": "a.mp3", "language": "en"}
-    from transcriptor import documents
-    for p, fmt in zip(outs[:3], ("json", "srt", "txt"), strict=True):
-        p.write_text(core.render(segs, fmt, meta, words), encoding="utf-8")
-    outs[3].write_bytes(documents.docx_bytes(core.paragraphs(segs).split("\n\n"), meta))
-    assert window.show_transcript_of(media, outs) and not window.edit_btn.isHidden()
-    window.edit_transcript()
-    assert window.editing and window.editor.model.rowCount() == 3
-    assert window.editor.found.words[0][0] == (0.0, 1.0, " Hello")      # word timings came from the JSON
-    assert not window.editor.save_btn.isEnabled()
-    m = window.editor.model
-    assert m.setData(m.index(1, 1), "This is a test.") and window.editor.save_btn.isEnabled()
-    assert not m.setData(m.index(1, 0), "9:99")                          # times can't be typed over
-    window.editor.save()
-    assert not window.editing and window.transcript.showing_file
-    for p in outs:                                                       # every format has the fix
-        text = " ".join(t for _, _, t in core.load_transcript([p]).segments)
-        assert "This is a test." in text and "tset" not in text, p
-    reloaded = core.load_transcript([outs[0]])
-    assert reloaded.words[0] and reloaded.words[1] is None               # the edited line lost its word timings only
-
-
-def test_cancelling_edits_asks_first(window, media_dir, monkeypatch):
-    from PySide6.QtWidgets import QMessageBox
-    media = media_dir / "a.mp3"
-    out = core.output_path(media, None, "srt")
-    out.write_text(core.render([(0.0, 2.0, "One.")], "srt"), encoding="utf-8")
-    window.show_transcript_of(media, [out])
-    window.edit_transcript()
-    window.editor.model.setData(window.editor.model.index(0, 1), "Two.")
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
-    window._escape()
-    assert window.editing                                                # kept: the user said no
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
-    window._escape()
-    assert not window.editing and "One." in out.read_text(encoding="utf-8")
-
-
-def test_player_on_windows(window, tmp_path):
-    """Real waveOut calls on Windows: plays, or says plainly that there is no sound output (CI machines)."""
-    import time
-
-    from PySide6.QtCore import QCoreApplication
-
-    from test_options import _tone
-    from transcriptor.gui import player
-    p = player.AudioPlayer()
-    problems = []
-    p.ready.connect(problems.append)
-    if not player.AVAILABLE:
-        p.load(tmp_path / "x.wav")
-        assert problems == ["Listening is available in the Windows app"]
-        return
-    p.load(_tone(tmp_path / "tone.wav", secs=3.0))
-    deadline = time.time() + 20
-    while not problems and time.time() < deadline:
-        QCoreApplication.processEvents()
-        time.sleep(0.02)
-    assert problems, "the recording never finished loading"
-    if problems[0]:
-        assert problems[0] == "No sound output was found", problems[0]
-        return
-    positions = []
-    p.position.connect(positions.append)
-    p.play(1.0)
-    deadline = time.time() + 2
-    while time.time() < deadline:
-        QCoreApplication.processEvents()
-        time.sleep(0.02)
-    p.close()
-    assert positions and positions[-1] > 1.0

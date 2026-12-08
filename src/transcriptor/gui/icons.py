@@ -32,6 +32,12 @@ _ICONS = {
     "play":        (_FILL,   '<path d="M8 5.6v12.8a1 1 0 0 0 1.5.86l10.2-6.4a1 1 0 0 0 0-1.72L9.5 4.74A1 1 0 0 0 8 5.6z"/>'),
     "pause":       (_FILL,   '<rect x="6.5" y="5.5" width="4" height="13" rx="1.6"/>'
                              '<rect x="13.5" y="5.5" width="4" height="13" rx="1.6"/>'),
+    "back-5":      (_STROKE, '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 3.8v4h4"/>'
+                             '<path d="M13.6 9H11l-.4 3.1a2.2 2.2 0 1 1-.2 3.1"/>'),
+    "forward-5":   (_STROKE, '<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 3.8v4h-4"/>'
+                             '<path d="M13.6 9H11l-.4 3.1a2.2 2.2 0 1 1-.2 3.1"/>'),
+    "repeat":      (_STROKE, '<path d="M4 11V9.5A2.5 2.5 0 0 1 6.5 7H19M16 4l3 3-3 3"/>'
+                             '<path d="M20 13v1.5a2.5 2.5 0 0 1-2.5 2.5H5M8 20l-3-3 3-3"/>'),
     "restart":     (_STROKE, '<path d="M4 12a8 8 0 1 1 2.6 5.9"/><path d="M4 19v-5.2h5.2"/>'),
     "stop":        (_FILL,   '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/>'),
     "trash":       (_STROKE, '<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 11.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7"/>'

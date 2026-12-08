@@ -227,9 +227,20 @@ QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
 QTextEdit {{ background: transparent; border: 0; selection-background-color: {t.accent};
             selection-color: {t.on_accent}; }}
 QListView {{ background: transparent; border: 0; }}
-#EditorTable {{ background: transparent; border: 0; border-top: 1px solid {t.border}; outline: 0; }}
-#EditorTable {{ selection-background-color: {css(t.row_hover)}; selection-color: {t.text}; }}
-#EditorTable QLineEdit {{ padding: 4px 6px; }}
+#ReviewTable {{ background: transparent; border: 0; outline: 0; }}
+#ReviewTable {{ selection-background-color: transparent; selection-color: {t.text}; }}
+#LineEditor {{ background: {t.surface}; border: 1px solid {t.accent}; border-radius: 6px; padding: 2px 4px; }}
+#PlayerBar {{ background: transparent; border-top: 1px solid {t.border}; }}
+#ReviewBanner {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 8px; }}
+#SaveBar {{ background: {css(t.accent_soft)}; border-radius: 8px; }}
+QSlider::groove:horizontal {{ height: 4px; background: {t.control_border}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {t.accent}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px;
+    background: {t.accent}; border: 2px solid {t.surface}; }}
+QSlider::handle:horizontal:hover {{ background: {t.accent_hover}; }}
+QSlider::groove:horizontal:disabled {{ background: {t.control_disabled}; }}
+QSlider::sub-page:horizontal:disabled {{ background: {t.control_disabled}; }}
+QSlider::handle:horizontal:disabled {{ background: {t.text_disabled}; }}
 
 #Toast {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 10px; }}
 #Toast QLabel {{ font-size: 14px; }}
