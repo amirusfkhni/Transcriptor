@@ -40,6 +40,7 @@ transcriptor-cli                                        # no arguments: a short 
 | `--models-dir` | Where models are stored. |
 | `--overwrite` | Transcribe again even when a transcript exists. |
 | `--skip-silence` | Skip silent parts: faster, but may drop very quiet speech. |
+| `--general-model` | With `-l ja`, `he`, `sv` or `fa`: use the general model instead of the one made for that language. |
 | `--denoise` | Turn down steady background noise (a hum, a fan, hiss) before transcribing. |
 | `--summary` | Also write a summary, with key points, decisions and action items and chapters, as `<name> summary.md`. Made on this computer. |
 | `--summary-model` | `better` (default, 2.4 GB) or `standard` (1.1 GB): the assistant model for `--summary`, downloaded once. |

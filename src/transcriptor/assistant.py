@@ -538,6 +538,31 @@ def _local_translator(progress: Progress | None, cancel):
     return _translator["model"], _translator["tok"]
 
 
+_SENTENCE_END = (".", "!", "?", "…", "؟", "。", "！", "？", "۔")
+
+
+def sentences(segments, max_chars: int = 400, max_gap: float = 2.0) -> List[tuple]:
+    """Consecutive lines that make up one sentence, as (first, last) line numbers. Whisper cuts lines
+    by time, often mid-sentence; translated on their own, the pieces lose their meaning. A sentence
+    ends with its punctuation, a long pause, or once it grows past *max_chars*."""
+    groups, first, size = [], 0, 0
+    for i, (_s, end, text) in enumerate(segments):
+        size += len(text) + 1
+        tail = text.rstrip().rstrip("\"'”’»)]")
+        last = i == len(segments) - 1
+        pause = not last and end >= 0 and segments[i + 1][0] - end > max_gap
+        if last or tail.endswith(_SENTENCE_END) or pause or size >= max_chars:
+            groups.append((first, i))
+            first, size = i + 1, 0
+    return groups
+
+
+def join_sentences(segments, groups) -> List[tuple]:
+    """The sentences as segments: (start of the first line, end of the last, the whole text)."""
+    return [(segments[a][0], segments[b][1], " ".join(t.strip() for _s, _e, t in segments[a:b + 1]))
+            for a, b in groups]
+
+
 def translate(lines: List[str], source: str, target: str, writer: Writer | None = None,
               progress: Progress | None = None, cancel=None, on_line: Callable[[int, str], None] | None = None
               ) -> List[str]:

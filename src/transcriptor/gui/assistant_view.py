@@ -574,6 +574,7 @@ class TranslationPage(_Page):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.lines: list[str] = []
+        self.units: list = []                 # what is translated: whole sentences, with their times
         self._starts: list[float] = []
         self._current = -1
 
@@ -670,9 +671,22 @@ class TranslationPage(_Page):
         if not self.working:
             self._show_stored()
 
+    def _units_for(self, t) -> list:
+        """The sentences a stored translation was made of (older ones went line by line)."""
+        groups = t.get("groups") if t else None
+        if groups and all(isinstance(g, list) and len(g) == 2 for g in groups) and \
+                groups[-1][1] == len(self.segments) - 1:
+            return A.join_sentences(self.segments, [tuple(g) for g in groups])
+        if t and len(t.get("lines", [])) == len(self.segments):
+            return list(self.segments)
+        return A.join_sentences(self.segments, A.sentences(self.segments))
+
     def _show_stored(self):
         t = self.stored
-        self.lines = list(t["lines"]) if t and len(t["lines"]) == len(self.segments) else []
+        self.units = self._units_for(t)
+        self.lines = list(t["lines"]) if t and len(t["lines"]) == len(self.units) else []
+        if not self.lines:
+            self.units = A.join_sentences(self.segments, A.sentences(self.segments))
         self._fill()
         if self.lines:
             when = time.strftime("%d %b %Y", time.localtime(t.get("when", 0)))
@@ -695,10 +709,10 @@ class TranslationPage(_Page):
         self.stack.setCurrentWidget(self.table if show else self.empty)
         for w in (self.copy, self.export, self.both_label, self.both_switch):
             w.setVisible(bool(self.lines) and not self.working)
-        self.table.setRowCount(len(self.segments) if show else 0)
-        self._starts = [s for s, _, _ in self.segments]
+        self.table.setRowCount(len(self.units) if show else 0)
+        self._starts = [s for s, _, _ in self.units]
         rtl = self.code in RTL
-        for i, (start, _end, text) in enumerate(self.segments if show else []):
+        for i, (start, _end, text) in enumerate(self.units if show else []):
             when = QTableWidgetItem(core.format_clock(start) if start >= 0 else "")
             when.setTextAlignment(Qt.AlignRight | Qt.AlignTop)
             orig = QTableWidgetItem(text)
@@ -730,7 +744,9 @@ class TranslationPage(_Page):
     def translate(self):
         if not self.segments or self.cfg is None or not self.code:
             return
-        texts = [t for _, _, t in self.segments]
+        groups = A.sentences(self.segments)               # whole sentences translate far better than pieces
+        self.units = A.join_sentences(self.segments, groups)
+        texts = [t for _, _, t in self.units]
         source, target, segments = self.language or "", self.code, list(self.segments)
         if not source:
             self._on_failed_now(tr("The recording's language isn't known, so it can't be translated. Transcribe it again with its language chosen in Settings."))
@@ -741,7 +757,7 @@ class TranslationPage(_Page):
         def work(job):
             writer = self._writer(job) if self.cfg.assistant == "account" else None
             lines = A.translate(texts, source, target, writer, job.progress.emit, job.cancel, job.line.emit)
-            return {"lines": lines, **A.stamp(writer, A.fingerprint(segments))}
+            return {"lines": lines, "groups": [list(g) for g in groups], **A.stamp(writer, A.fingerprint(segments))}
 
         def done(result):
             self.results.setdefault("translations", {})[target] = result
@@ -789,7 +805,7 @@ class TranslationPage(_Page):
                 item.setBackground(color if on else QColor(0, 0, 0, 0))
 
     def translated_segments(self):
-        return [(s, e, self.lines[i]) for i, (s, e, _) in enumerate(self.segments)]
+        return [(s, e, self.lines[i]) for i, (s, e, _) in enumerate(self.units) if i < len(self.lines)]
 
     def text(self) -> str:
         return "\n".join(self.lines)
@@ -873,8 +889,11 @@ class Helper(QObject):
                     (results.get("translations", {}).get(target) or {}).get("source") != fp:
                 writer = A.writer_for(cfg, job.progress.emit, job.cancel) if cfg.assistant == "account" else None
                 job.progress.emit(tr("Translating {name}…").format(name=media.name), -1)
-                lines = A.translate([t for _, _, t in segments], source, target, writer, cancel=job.cancel)
-                results.setdefault("translations", {})[target] = {"lines": lines, **A.stamp(writer, fp)}
+                groups = A.sentences(segments)
+                texts = [t for _, _, t in A.join_sentences(segments, groups)]
+                lines = A.translate(texts, source, target, writer, cancel=job.cancel)
+                results.setdefault("translations", {})[target] = {"lines": lines, "groups": [list(g) for g in groups],
+                                                                  **A.stamp(writer, fp)}
                 A.save_results(media, results)
                 self.result.emit(media)
 

@@ -81,6 +81,18 @@ best wording (*Fastest*, *Balanced* or *Accurate*).
 
 Turbo can't translate, so when *Result* is set to *English*, the Large model is used instead.
 
+**Models made for one language.** For Japanese, Hebrew, Swedish and Persian there are models trained further for
+that language, which are noticeably more accurate for it. Set *Spoken language* to one of them and its model is used
+(downloaded the first time); a switch right under the language turns it off. The Persian model is marked
+experimental: if results look worse, switch it off.
+
+| Language | Model | Download |
+| --- | --- | --- |
+| Japanese | Kotoba Whisper | 1.4 GB |
+| Hebrew | ivrit.ai Whisper | 1.5 GB |
+| Swedish | KB Whisper | 2.9 GB |
+| Persian (experimental) | Persian Whisper | 1.5 GB |
+
 A model is downloaded once, the first time you use it. *Settings → Manage models* shows which ones you have, lets you
 download or delete them, and lets you keep them in another folder. Models you already have from another
 faster-whisper app, in the shared Hugging Face folder (`%USERPROFILE%\.cache\huggingface\hub`), are used from there
@@ -187,8 +199,9 @@ says so and offers to **Update**.
 budget?" or "When is the exam?". The answer points to the moments it comes from: click a time to listen. Answers
 are kept with the summary, and you can ask follow-up questions.
 
-**Translation.** Choose a language and press **Translate**. Every line is translated and keeps its time, so the
-line being played is marked as you listen, and clicking a line plays it. Switch **Original** off to see only the
+**Translation.** Choose a language and press **Translate**. The transcript is translated sentence by sentence (lines
+that are parts of one sentence are joined first, so nothing is translated out of context), and every sentence keeps
+its time: the one being played is marked as you listen, and clicking one plays it. Switch **Original** off to see only the
 translation. **Save** writes it as Word, SRT or WebVTT subtitles, text, or text with timestamps; **Copy** copies it.
 
 Summaries, answers and translations are kept with the recording, so they are there the next time you open it.

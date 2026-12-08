@@ -29,6 +29,7 @@ class AudioPlayer(QObject):
     ready = Signal(str)               # "" when the recording can play, otherwise why not
     position = Signal(float)          # seconds into the recording: often while playing, once on a seek
     playing_changed = Signal(bool)
+    output_changed = Signal(str)      # the sound now goes to this device (headphones plugged in…)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -64,10 +65,26 @@ class AudioPlayer(QObject):
             self._player.positionChanged.connect(self._on_position)
             self._player.durationChanged.connect(lambda ms: setattr(self, "duration", ms / 1000))
             self._player.playbackStateChanged.connect(self._on_state)
+            self._devices = QMediaDevices(self)
+            self._devices.audioOutputsChanged.connect(self._follow_default_output)
+        self._output.setDevice(QMediaDevices.defaultAudioOutput())
         self.no_speakers = not QMediaDevices.audioOutputs()
         self._loading = True
         self._player.setSource(QUrl.fromLocalFile(str(self.media)))
         self.set_rate(self.rate)
+
+    def _follow_default_output(self):
+        """Headphones connected or removed while the app is open: play through whatever Windows now
+        uses, as every other player does, without losing the place."""
+        from PySide6.QtMultimedia import QMediaDevices
+        if self._output is None:
+            return
+        device = QMediaDevices.defaultAudioOutput()
+        self.no_speakers = not QMediaDevices.audioOutputs()
+        if device.isNull() or device.id() == self._output.device().id():
+            return
+        self._output.setDevice(device)
+        self.output_changed.emit(device.description())
 
     def _on_status(self, status):
         from PySide6.QtMultimedia import QMediaPlayer
