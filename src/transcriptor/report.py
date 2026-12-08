@@ -129,7 +129,7 @@ def send(report: dict, url: str | None = None, timeout: float = 30) -> None:
     from urllib.error import HTTPError, URLError
     from urllib.request import Request, urlopen
 
-    from .core import _ssl_context
+    from .core import _USER_AGENT, _ssl_context
     url = url or endpoint()
     if not url:
         raise OSError("Sending isn't set up in this copy of Transcriptor. Copy the report or save it instead.")
@@ -138,7 +138,8 @@ def send(report: dict, url: str | None = None, timeout: float = 30) -> None:
     if report.get("reply to"):
         body["email"] = report["reply to"]
     req = Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
-                  headers={"Content-Type": "application/json", "Accept": "application/json"})
+                  headers={"Content-Type": "application/json", "Accept": "application/json",
+                           **_USER_AGENT})                   # the default "Python-urllib" is refused
     try:
         with urlopen(req, timeout=timeout, context=_ssl_context()) as r:
             r.read()
