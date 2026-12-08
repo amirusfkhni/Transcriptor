@@ -3,6 +3,19 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.1] - 2026-12-08
+
+### Fixed
+- A long file name above a transcript no longer runs into the buttons beside it: it is shortened in the middle to
+  fit, and the full path shows when you point at it.
+- On the Translation tab, long sentences were sometimes cut off at the end of their row. Every row now grows to
+  show the whole sentence, with a little more space between them.
+- Stray spaces at the start or end of a live line are removed.
+- A message about a transcript that couldn't be saved now points to the Library, where the History used to be.
+
+### Changed
+- New screenshots in the README showing the Library, the player, summaries, translation and Export.
+
 ## [1.7.0] - 2026-12-08
 
 ### Added

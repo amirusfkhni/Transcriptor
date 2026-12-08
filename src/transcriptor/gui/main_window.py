@@ -42,7 +42,7 @@ from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
 from .theme import theme
 from .transcript import TranscriptView
 from .watcher import FolderWatcher
-from .widgets import IconButton, Menu, Splitter, Toast, UpdateBar, label
+from .widgets import ElidedLabel, IconButton, Menu, Splitter, Toast, UpdateBar, label
 from .worker import BatchRunner
 
 DEFAULT_SPLIT = 0.4                    # the queue's share of the width (the transcript gets the rest)
@@ -318,7 +318,7 @@ class MainWindow(QMainWindow):
         head = QHBoxLayout()
         head.setContentsMargins(20, 16, 12, 4)
         head.setSpacing(10)
-        self.view_title = label(tr("Live transcript"), "heading")
+        self.view_title = ElidedLabel(tr("Live transcript"), "heading")
         head.addWidget(self.view_title)
         self.file_label = label("", "muted")
         self.file_label.setMinimumWidth(10)
@@ -842,8 +842,9 @@ class MainWindow(QMainWindow):
         self.review.set_view(self.cfg.font_size, self.cfg.show_times)
         self.review.set_rate(self.cfg.playback_rate)
         self.body.setCurrentWidget(self.review)
-        self.view_title.setText(tr("Transcript"))
-        self.file_label.setText(Path(media).name)
+        self.view_title.setText(Path(media).stem)          # shortened to fit; the full path is in the tooltip
+        self.view_title.setToolTip(str(media))
+        self.file_label.setText("")
         self.live_btn.setText(tr("Back to live") if self.runner.is_running() else tr("Close"))
         self.live_btn.show()
         self.export_btn.show()
@@ -859,6 +860,7 @@ class MainWindow(QMainWindow):
         self.body.setCurrentWidget(self.transcript)
         self.transcript.show_live()
         self.view_title.setText(tr("Live transcript"))
+        self.view_title.setToolTip("")
         self.file_label.setText(self.running.path.name if self.running and self.runner.is_running() else "")
         self.live_btn.hide()
         self.export_btn.hide()

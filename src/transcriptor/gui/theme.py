@@ -236,6 +236,9 @@ QListWidget#ExportList::item:selected, QListWidget#IssueList::item:selected {{ b
 QListWidget#ExportList::item:disabled {{ color: {t.text_disabled}; }}
 #ReviewTable {{ background: transparent; border: 0; outline: 0; }}
 #ReviewTable {{ selection-background-color: transparent; selection-color: {t.text}; }}
+#TranslationTable {{ background: transparent; border: 0; outline: 0; }}
+#TranslationTable::item {{ padding: 7px 8px; color: {t.text}; border-bottom: 1px solid {t.divider}; }}
+#TranslationTable::item:selected {{ background: transparent; color: {t.text}; }}
 #LineEditor {{ background: {t.surface}; border: 1px solid {t.accent}; border-radius: 6px; padding: 2px 4px; }}
 #PlayerBar {{ background: transparent; border-top: 1px solid {t.border}; }}
 #ReviewBanner {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 8px; }}

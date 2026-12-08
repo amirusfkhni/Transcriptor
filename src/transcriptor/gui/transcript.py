@@ -108,7 +108,7 @@ class TranscriptView(QTextEdit):
         self._add(("file", name, media))
 
     def add_segment(self, start: float, text: str):
-        self._add(("seg", start, text))
+        self._add(("seg", start, text.strip()))
 
     def add_meta(self, text: str):
         self._add(("meta", text))

@@ -48,7 +48,7 @@ def finished(media_dir, monkeypatch):
 
 def open_review(window, media, outs):
     assert window.show_transcript_of(media, outs)
-    assert window.reviewing and window.view_title.text() == "Transcript"
+    assert window.reviewing and window.view_title.text() == media.stem
     pump(lambda: window.review.player.loaded or window.review.banner.isVisible())
     return window.review
 
@@ -215,7 +215,7 @@ def test_clicking_a_finished_file_in_the_queue_opens_it(window, finished):
     window.transcript.add_segment(1.0, "live text")
     window.on_event("file_done", {"media": media, "path": outs[0], "paths": outs})
     window.queue.selectAll()
-    assert window.reviewing and window.file_label.text() == media.name and not window.live_btn.isHidden()
+    assert window.reviewing and window.view_title.text() == media.stem and not window.live_btn.isHidden()
     pump(lambda: window.review.player.loaded)
     window.review.table.setFocus()
     from PySide6.QtCore import Qt

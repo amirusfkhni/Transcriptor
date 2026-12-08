@@ -129,9 +129,9 @@ another folder, pick one you used recently, or open the output folder.
 There are three ways to open a finished file's transcript next to its recording:
 
 - **Click any line of it in the live transcript.** It opens right there and plays from that line.
-- **Press the round play button** on a finished file in the Queue or History (it appears when you point at the
+- **Press the round play button** on a finished file in the Queue or Library (it appears when you point at the
   file or select it). Press it again to pause.
-- **Click the file** in the Queue or History to open it without playing.
+- **Click the file** in the Queue or Library to open it without playing.
 
 **Back to live** (or `Esc`) returns to the file being transcribed.
 
@@ -324,7 +324,7 @@ remove or clear them, or when the app closes. Removing them from the Library nev
 | `Ctrl+Enter` | Start / Stop |
 | `Ctrl+↑` / `Ctrl+↓` | Move the selected files up / down |
 | `Delete` | Remove the selected files |
-| `Ctrl+H` | Switch between Queue and History |
+| `Ctrl+H` | Switch between Queue and Library |
 | `Ctrl+F`, `F3` / `Shift+F3` | Find in the transcript, next / previous match |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or `Ctrl`+wheel) | Larger / smaller / default transcript text |
 | `Ctrl+,` | Settings |
