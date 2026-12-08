@@ -201,10 +201,10 @@ class QueueModel(QAbstractListModel):
 def listen_rect(row_rect) -> QRectF:
     """The round Listen button on a finished row: on the right, beside the second line."""
     r = QRectF(row_rect).adjusted(8, 2, -8, -2)
-    return QRectF(r.right() - 10 - 28, r.center().y() - 14, 28, 28)
+    return QRectF(r.right() - 14 - 22, r.top() + 28, 22, 22)
 
 
-LISTEN_ROOM = 40                          # the row's text keeps clear of the Listen button
+LISTEN_ROOM = 30                          # the second line's text keeps clear of the Listen button
 
 
 def paint_listen(p: QPainter, rect: QRectF, playing: bool, hot: bool):
@@ -216,8 +216,13 @@ def paint_listen(p: QPainter, rect: QRectF, playing: bool, hot: bool):
     p.setBrush(fill)
     p.drawEllipse(rect)
     color = t.on_accent if hot else t.accent
-    px = icons.pixmap("pause" if playing else "play", color, 12, 2.0)
-    p.drawPixmap(int(rect.center().x() - 6 + (0 if playing else 1)), int(rect.center().y() - 6), px)
+    size = 12
+    px = icons.pixmap("pause" if playing else "play", color, size, 2.0)
+    # The play triangle is drawn right of the middle of its 24-unit grid (x 8..19.7): shift it back
+    # so the triangle itself is centred, leaving a hair to the right, as the eye expects.
+    dx = 0.0 if playing else -(13.85 - 12) / 24 * size + 0.35
+    p.drawPixmap(QRectF(rect.center().x() - size / 2 + dx, rect.center().y() - size / 2, size, size), px,
+                 QRectF(px.rect()))
 
 
 class ListenMixin:
@@ -307,8 +312,6 @@ class QueueDelegate(QStyledItemDelegate):
         right = r.right() - 14
         view = option.widget
         listen = (selected or hovered) and view is not None and it.status == DONE and bool(it.outputs)
-        if listen:
-            right -= LISTEN_ROOM
         base = option.font
         # right-hand meta (length, else size)
         meta = core.format_duration(it.duration) if it.duration else human_size(it.path)
@@ -346,7 +349,7 @@ class QueueDelegate(QStyledItemDelegate):
                 p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4, bar.width() * it.pct / 100), 4), 2, 2)
         else:
             text, color = self._status_text(it)
-            room = right - left
+            room = right - left - (LISTEN_ROOM if listen else 0)
             f = self._font(base, 12)
             p.setFont(f)
             p.setPen(QColor(color))

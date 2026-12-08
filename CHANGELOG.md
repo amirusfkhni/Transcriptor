@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **Errors open a small window with "Report this problem"**, the error already filled in. Several errors at
   once are gathered in one window and reported together.
 - The JSON format includes how sure the model was of each word, and speakers' names and numbers.
+- The play button on finished files sits under the recording's length, with its triangle centred.
 
 ## [1.4.1] - 2026-12-08
 
