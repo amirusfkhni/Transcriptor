@@ -82,7 +82,15 @@ class ModelRow(QFrame):
         top.addWidget(self.badge)
         top.addStretch()
         text.addLayout(top)
-        text.addWidget(label(MODEL_HINT[name], "caption"))
+        lang = next((code for code, v in core.SPECIAL_MODELS.items() if v[0] == name), None)
+        self.special = lang is not None
+        if self.special:
+            note = core.SPECIAL_MODELS[lang]
+            hint = (f"Used automatically when the spoken language is {core.LANGUAGE_NAMES[lang].split(' (')[0]}"
+                    f"  ·  {note[2]} licence" + ("  ·  experimental" if note[3] else ""))
+        else:
+            hint = MODEL_HINT[name]
+        text.addWidget(label(hint, "caption", wrap=True))
         self.state = label("", "caption")
         text.addWidget(self.state)
         self.bar = QProgressBar()
@@ -134,7 +142,7 @@ class ModelRow(QFrame):
         self.bar.setVisible(downloading)
         self.get_btn.setVisible(not have and not downloading)
         self.cancel_btn.setVisible(downloading)
-        self.use_btn.setVisible(not current)
+        self.use_btn.setVisible(not current and not self.special)
         in_use = busy_model == self.name
         self.del_btn.setVisible(have and not downloading)
         self.del_btn.setEnabled(not in_use)
@@ -174,6 +182,13 @@ class ModelsDialog(QDialog):
         self.rows = {name: ModelRow(name, self) for name in core.MODEL_NAMES}
         for row in self.rows.values():
             col.addWidget(row)
+        col.addSpacing(6)
+        col.addWidget(label("For one language", "heading"))
+        col.addWidget(label("Models trained further for a single language: noticeably more accurate for it. "
+                            "Choose the language under Settings › Spoken language.", "caption", wrap=True))
+        for key, *_rest in core.SPECIAL_MODELS.values():
+            self.rows[key] = ModelRow(key, self)
+            col.addWidget(self.rows[key])
         col.addStretch()
         scroll.setWidget(holder)
         root.addWidget(scroll, 1)
@@ -223,7 +238,7 @@ class ModelsDialog(QDialog):
         self.folder.setText(str(path))
         self.folder.setToolTip(str(path))
         self.reset_folder.setVisible(bool(self.cfg.models_dir))
-        used = sum(core.folder_size(w) for w in (core.locate_model(n, path) for n in core.MODEL_NAMES) if w)
+        used = sum(core.folder_size(w) for w in (core.locate_model(n, path) for n in core.MODEL_FILES) if w)
         self.total.setText(f"{human_mb(used / 1048576)} used by models" if used else "No models downloaded yet")
 
     # -- actions --------------------------------------------------------------- #
@@ -256,7 +271,7 @@ class ModelsDialog(QDialog):
             self._set_folder(folder)
 
     def _set_folder(self, folder):
-        if any(self.downloads.active(n) for n in core.MODEL_NAMES):
+        if any(self.downloads.active(n) for n in core.MODEL_FILES):
             QMessageBox.information(self, "Models", "Please wait for the download to finish first.")
             return
         self.cfg.models_dir = folder
