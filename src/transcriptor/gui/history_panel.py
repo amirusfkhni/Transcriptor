@@ -169,8 +169,6 @@ class HistoryDelegate(QStyledItemDelegate):
         left, right = r.left() + 48, r.right() - 14
         view = option.widget
         listen = (selected or hovered) and not missing and view is not None
-        if listen:
-            right -= LISTEN_ROOM
         meta = core.format_duration(e.duration) if e.duration else ""
         meta_font = self._font(option.font, 12)
         meta_w = QFontMetrics(meta_font).horizontalAdvance(meta) + 4
@@ -189,7 +187,7 @@ class HistoryDelegate(QStyledItemDelegate):
         sub = "Transcript moved or deleted" if missing else describe(e)
         if not missing and out.stem != Path(e.media).stem:
             sub = f"Saved as {out.stem}  ·  " + sub
-        room = right - left
+        room = right - left - (LISTEN_ROOM if listen else 0)
         f = self._font(option.font, 12)
         p.setFont(f)
         p.setPen(QColor(t.warning if missing else t.text3))
