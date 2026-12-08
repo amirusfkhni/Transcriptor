@@ -53,6 +53,12 @@ def fail_on_qt_callback_errors(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_reports(monkeypatch):
+    """Tests never deliver a problem report to the real inbox."""
+    monkeypatch.setenv("TRANSCRIPTOR_REPORT_URL", "")
+
+
+@pytest.fixture(autouse=True)
 def quick_retries(monkeypatch):
     """Network retries pause for seconds in the app; not in tests."""
     from transcriptor import core
