@@ -9,17 +9,19 @@ Requires Python 3.10 or newer.
 ```bash
 git clone https://github.com/amirusfkhni/Transcriptor.git
 cd Transcriptor
-pip install -e . --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary llama-cpp-python
+pip install -e .
 transcriptor            # the desktop app
 transcriptor-cli -h     # the command-line tool
 ```
 
-On Windows you can also double-click **Run Transcriptor.bat**.
+On Windows you can also double-click **Run Transcriptor.bat**. For the on-this-computer assistant, run
+`scripts\llama-wheel.ps1` once (it needs the Visual Studio C++ Build Tools): it builds llama.cpp for every AVX2
+processor, rather than the ready-made wheels, which target the processor they were built on.
 
 ## Tests
 
 ```bash
-pip install -e ".[dev]" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary llama-cpp-python
+pip install -e ".[dev]"
 ruff check src tests
 pytest
 ```

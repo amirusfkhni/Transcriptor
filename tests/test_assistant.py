@@ -413,3 +413,9 @@ def test_the_command_line_can_summarise_and_translate_too(media_dir, monkeypatch
     assert (media_dir / "a summary.md").read_text(encoding="utf-8") == "## Summary\nHi.\n"
     assert "FA Hello there." in (media_dir / "a (Persian).srt").read_text(encoding="utf-8")
     assert cli.main([str(media_dir / "a.mp3"), "--translate-to", "zz"]) == 2
+
+
+def test_an_old_processor_is_told_to_use_an_account_instead(monkeypatch):
+    monkeypatch.setattr(A, "cpu_can_run_local", lambda: False)
+    with pytest.raises(A.AssistantError, match="processor is too old"):
+        A.LocalWriter("standard")

@@ -31,7 +31,8 @@ Write-Host "Building Transcriptor $version"
 
 Step "Installing build requirements"
 python -m pip install --quiet --upgrade pip
-python -m pip install --quiet -e ".[dev]" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary llama-cpp-python
+& (Join-Path $PSScriptRoot "llama-wheel.ps1")       # llama.cpp built for every AVX2 processor
+python -m pip install --quiet -e ".[dev]"
 Check "pip install"
 
 if (-not $SkipTests) {
