@@ -41,6 +41,7 @@ class AppConfig:
     prompt: str = ""                  # names and terms that help recognition
     guard: bool = True                # drop text Whisper makes up over silence and noise
     denoise: bool = False             # turn down steady background noise before transcribing
+    special_model: bool = True        # use a model made for the spoken language, when there is one
     speakers: bool = False            # label who speaks (models downloaded on first use)
     speaker_count: int = 0            # how many people speak; 0 = work it out
     # output
@@ -163,6 +164,8 @@ class AppConfig:
         if not isinstance(self.saved_presets, dict):
             self.saved_presets = {}
         self.saved_presets = {str(k): v for k, v in self.saved_presets.items() if isinstance(v, dict)}
+        if not isinstance(self.special_model, bool):
+            self.special_model = True
         if not isinstance(self.denoise, bool):
             self.denoise = False
         if not isinstance(self.highlight_unsure, bool):
@@ -173,7 +176,7 @@ class AppConfig:
             self.recent_out_dirs = []
         self.recent_out_dirs = [p for p in self.recent_out_dirs if isinstance(p, str) and p][:RECENT_DIRS]
 
-    PRESET_FIELDS = ("preset", "model", "quality", "language", "task", "prompt", "guard", "denoise", "speakers",
+    PRESET_FIELDS = ("preset", "model", "quality", "language", "task", "prompt", "guard", "denoise", "special_model", "speakers",
                      "speaker_count", "formats", "out_dir", "name_pattern", "vad", "auto_summary", "auto_translate")
 
     def save_preset(self, name: str) -> None:
@@ -202,8 +205,9 @@ class AppConfig:
 
     @property
     def run_model(self) -> str:
-        """The model that will actually run (translation needs Large rather than Turbo)."""
-        return core.model_for(self.model, self.task)
+        """The model that will actually run (translation needs Large rather than Turbo; a language
+        with a model of its own uses that one, when chosen)."""
+        return core.model_for(self.model, self.task, self.language, self.special_model)
 
     def save(self) -> None:
         try:
@@ -228,7 +232,7 @@ class AppConfig:
 
     def to_core(self) -> core.Settings:
         return core.Settings(
-            model=self.model, formats=tuple(self.formats), language=self.language,
+            model=self.run_model, formats=tuple(self.formats), language=self.language,
             overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
             quality=self.quality, prompt=self.prompt, task=self.task, name_pattern=self.name_pattern,
             guard=self.guard, denoise=self.denoise, speakers=self.speaker_count if self.speakers else -1, keep_review=True,

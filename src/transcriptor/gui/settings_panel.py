@@ -155,6 +155,21 @@ class SettingsPanel(QFrame):
             self.language.addItem(name, code)
         self.language.insertSeparator(TOP_LANGUAGES)
         self._field("Spoken language", self.language)
+        self.special_box = QWidget()
+        sp = QVBoxLayout(self.special_box)
+        sp.setContentsMargins(0, 6, 0, 0)
+        self.special = ToggleSwitch()
+        self.special_title = label("")
+        self.special_desc = label("", "caption", wrap=True)
+        row = QHBoxLayout()
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        text.addWidget(self.special_title)
+        text.addWidget(self.special_desc)
+        row.addLayout(text, 1)
+        row.addWidget(self.special, 0, Qt.AlignTop)
+        sp.addLayout(row)
+        self._col.addWidget(self.special_box)
 
         col.addSpacing(8)
         col.addWidget(label("Result", "label"))
@@ -429,7 +444,7 @@ class SettingsPanel(QFrame):
         for combo in (self.language, self.device, self.threads, self.speaker_count):
             combo.currentIndexChanged.connect(lambda *_: self._emit())
         for switch in (self.overwrite, self.vad, self.keep_awake, self.notify, self.guard, self.speakers,
-                       self.denoise):
+                       self.denoise, self.special):
             switch.toggled.connect(lambda *_: self._emit())
         self.task.changed.connect(lambda *_: self._emit())
         self.quality.changed.connect(lambda *_: self._emit())
@@ -477,7 +492,8 @@ class SettingsPanel(QFrame):
     def _inputs(self):
         return (self.model, self.language, self.device, self.threads, self.overwrite, self.vad,
                 self.keep_awake, self.notify, self.task, self.quality, self.formats, self.prompt,
-                self.name_edit, self.preset, self.guard, self.speakers, self.speaker_count, self.denoise)
+                self.name_edit, self.preset, self.guard, self.speakers, self.speaker_count, self.denoise,
+                self.special)
 
     def load(self, cfg: AppConfig):
         self.cfg = cfg
@@ -500,6 +516,7 @@ class SettingsPanel(QFrame):
         self.preset.set_value(cfg.preset)
         self.guard.setChecked(cfg.guard)
         self.denoise.setChecked(cfg.denoise)
+        self.special.setChecked(cfg.special_model)
         self.speakers.setChecked(cfg.speakers)
         self.speaker_count.setCurrentIndex(max(0, self.speaker_count.findData(cfg.speaker_count)))
         self.formats.set_values(cfg.formats)
@@ -540,6 +557,7 @@ class SettingsPanel(QFrame):
         c.task = self.task.value() or "transcribe"
         c.guard = self.guard.isChecked()
         c.denoise = self.denoise.isChecked()
+        c.special_model = self.special.isChecked()
         c.speakers = self.speakers.isChecked() and self._speakers_ok
         c.speaker_count = self.speaker_count.currentData()
         c.formats = self.formats.values() or ["txt"]
@@ -560,6 +578,16 @@ class SettingsPanel(QFrame):
         self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state(c.model)}")
         self.preset_hint.setText(f"{PRESET_HINT.get(c.preset, '')}\n{core.model_label(model)} model  ·  {state(model)}")
         self.custom_box.setVisible(c.preset == "custom")
+        special = core.SPECIAL_MODELS.get(c.language or "")
+        self.special_box.setVisible(bool(special) and c.task == "transcribe")
+        if special:
+            key, name, _lic, experimental = special
+            lang = core.LANGUAGE_NAMES[c.language].split(" (")[0]
+            self.special_title.setText(f"Use the {lang} model" + ("  (experimental)" if experimental else ""))
+            self.special_desc.setText(f"{name}, trained further for {lang}: usually more accurate than the general "
+                                      f"model  ·  {state(key)}."
+                                      + (" Still being tested; turn it off if results look worse." if experimental
+                                         else ""))
         self.speaker_box.setVisible(c.speakers and self._speakers_ok)
         self.preset_hint.setVisible(c.preset != "custom")
         if c.task == "translate":
@@ -872,7 +900,7 @@ class SettingsPanel(QFrame):
         """While transcribing, everything except the look and feel is read-only."""
         for w in (self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
                   self.vad, self.task, self.quality, self.formats, self.prompt, self.device,
-                  self.preset, self.guard, self.speakers, self.speaker_count, self.denoise,
+                  self.preset, self.guard, self.speakers, self.speaker_count, self.denoise, self.special,
                   self.presets, self.preset_save, self.preset_delete,
                   self.threads, self.manage, self.name_edit, self.name_reset, *self._token_buttons):
             w.setEnabled(not locked)

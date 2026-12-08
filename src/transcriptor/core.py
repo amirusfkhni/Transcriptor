@@ -41,7 +41,21 @@ MODEL_NAMES = [name for name, _ in MODELS]
 
 def model_label(name: str) -> str:
     """How a model is named to people: 'Medium' for the key 'medium'."""
+    if name in SPECIAL_LABELS:
+        return SPECIAL_LABELS[name]
     return (name or "").capitalize()
+
+
+# Models trained further for one language: noticeably more accurate for it. language ->
+# (key, name, licence note, experimental). Used instead of the general model when the spoken
+# language is set to that language (Settings › Spoken language).
+SPECIAL_MODELS = {
+    "ja": ("ja-kotoba", "Kotoba Whisper (Japanese)", "MIT", False),
+    "he": ("he-ivrit", "ivrit.ai Whisper (Hebrew)", "Apache 2.0", False),
+    "sv": ("sv-kb", "KB Whisper (Swedish)", "Apache 2.0", False),
+    "fa": ("fa-whisper", "Persian Whisper", "Apache 2.0", True),
+}
+SPECIAL_LABELS = {key: name for key, name, _l, _e in SPECIAL_MODELS.values()}
 
 # name -> (Hugging Face repository, approximate download size in MB)
 MODEL_FILES = {
@@ -51,6 +65,10 @@ MODEL_FILES = {
     'medium': ('Systran/faster-whisper-medium', 1530),
     'turbo':  ('mobiuslabsgmbh/faster-whisper-large-v3-turbo', 1620),
     'large':  ('Systran/faster-whisper-large-v3', 3090),
+    'ja-kotoba': ('kotoba-tech/kotoba-whisper-v2.0-faster', 1447),
+    'he-ivrit':  ('ivrit-ai/whisper-large-v3-turbo-ct2', 1548),
+    'sv-kb':     ('KBLab/kb-whisper-large', 2950),
+    'fa-whisper': ('AmirMohseni/whisper-large-v3-persian-ct2-int8', 1485),
 }
 
 # key -> (file suffix, description). Distinct suffixes so formats never
@@ -86,8 +104,11 @@ def preset_for(model: str, quality: str) -> str:
     return next((k for k, v in PRESETS.items() if v == (model, quality)), 'custom')
 
 
-def model_for(model: str, task: str) -> str:
-    """The model that actually runs: Turbo was trained without translation, so Large translates."""
+def model_for(model: str, task: str, language: str | None = None, special: bool = False) -> str:
+    """The model that actually runs: Turbo was trained without translation, so Large translates;
+    with *special*, a model made for the spoken *language* when there is one."""
+    if special and task == 'transcribe' and language in SPECIAL_MODELS:
+        return SPECIAL_MODELS[language][0]
     return 'large' if task == 'translate' and model == 'turbo' else model
 
 # Common languages first, then every other language Whisper knows, alphabetically.

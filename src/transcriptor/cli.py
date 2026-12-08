@@ -150,6 +150,8 @@ def build_parser():
     p.add_argument("--speakers", action="store_true", help="Label who is talking: Speaker 1, Speaker 2...")
     p.add_argument("--people", type=int, default=0, metavar="N",
                    help="With --speakers: how many people speak (default: work it out).")
+    p.add_argument("--general-model", action="store_true",
+                   help="With -l ja, he, sv or fa: use the general model, not the one made for that language.")
     p.add_argument("--denoise", action="store_true",
                    help="Turn down steady background noise (hum, fan, hiss) before transcribing.")
     p.add_argument("--keep-all", action="store_true",
@@ -221,6 +223,8 @@ def main(argv=None):
         formats = [_choose("Output format:", [(k, d) for k, _, d in core.FORMATS], "txt")]
         lang = _ask("\nLanguage code (e.g. en, fa) or blank to auto-detect") or None
 
+    if not args.general_model and not args.translate:
+        model = core.model_for(model, "transcribe", lang, special=True)
     settings = core.Settings(model=model, formats=tuple(formats), language=lang, out_dir=args.out,
                              overwrite=args.overwrite, vad=args.skip_silence,
                              task="translate" if args.translate else "transcribe", prompt=args.prompt,
