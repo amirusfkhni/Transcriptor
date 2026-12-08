@@ -391,6 +391,45 @@ def label(text="", role="", wrap=False, parent=None) -> QLabel:
     return lb
 
 
+class ElidedLabel(QLabel):
+    """A one-line label that shortens its text in the middle when there isn't room, instead of clipping it."""
+
+    def __init__(self, text="", role="", parent=None):
+        super().__init__(parent)
+        if role:
+            self.setProperty("role", role)
+        self._full = text
+        self.setMinimumWidth(40)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        super().setText(text)
+
+    def setText(self, text):
+        self._full = text
+        self._fit()
+
+    def text(self):
+        return self._full
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        hint.setWidth(self.fontMetrics().horizontalAdvance(self._full) + 4)
+        return hint
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        hint.setWidth(40)
+        return hint
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        shown = self.fontMetrics().elidedText(self._full, Qt.ElideMiddle, max(self.width(), 40))
+        if shown != super().text():
+            super().setText(shown)
+
+
 class Toast(QFrame):
     """A transient message that fades in over the window, then disappears."""
 

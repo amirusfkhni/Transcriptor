@@ -1614,7 +1614,7 @@ class ReviewView(QWidget):
         meta = self.model.meta or {"file": self.media.name}
         outputs = [p for p in self.outputs if p.exists()]       # never re-create a renamed or deleted file
         if not outputs:
-            self.problem.emit(tr("Couldn't save: the transcript files were moved, renamed or deleted, so the corrections have nowhere to go. Open the transcript again from History."), "")
+            self.problem.emit(tr("Couldn't save: the transcript files were moved, renamed or deleted, so the corrections have nowhere to go. Open the transcript again from the Library."), "")
             return False
         try:
             written = core.save_transcript(outputs, segments, words, meta, speakers)

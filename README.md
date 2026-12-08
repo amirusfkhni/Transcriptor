@@ -12,7 +12,7 @@ Nothing is ever uploaded.
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4.svg)](#download)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-<img src="docs/screenshot-light.png" width="860" alt="Transcriptor transcribing a French lecture">
+<img src="docs/screenshot-review.png" width="860" alt="Checking an interview by ear in Transcriptor: the Library on the left, the transcript with speakers and the player on the right">
 
 </div>
 
@@ -32,8 +32,8 @@ Nothing is ever uploaded.
   subtitles are easy to read. Everything can be undone.
 - **Summaries, answers and translations.** A summary of any recording with its key points, decisions, action items
   and clickable chapters; ask questions about it ("what was decided about the budget?"); or translate the
-  transcript into another language, line by line, ready to save as subtitles. All of it runs on your computer, or,
-  if you prefer, with your own Claude, ChatGPT, Gemini or Ollama account.
+  transcript into another language a whole sentence at a time, so it reads naturally, ready to save as subtitles.
+  All of it runs on your computer, or, if you prefer, with your own Claude, ChatGPT, Gemini or Ollama account.
 - **Every format, and a video with subtitles.** Export to Word, PDF, Markdown, subtitles (SRT, WebVTT, ASS, LRC),
   a spreadsheet, a web page that plays the recording, or a copy of a video with the subtitles burned in. Convert
   subtitle files made elsewhere, too.
@@ -46,8 +46,8 @@ Nothing is ever uploaded.
   background noise can be turned down first.
 
 <div align="center">
-<img src="docs/screenshot-history.png" width="425" alt="Listening along while correcting a transcript"> <img src="docs/screenshot-summary.png" width="425" alt="A summary with clickable chapters">
-<img src="docs/screenshot-settings.png" width="425" alt="Settings">
+<img src="docs/screenshot-summary.png" width="425" alt="A summary with key points, decisions and clickable chapters"> <img src="docs/screenshot-translation.png" width="425" alt="A Spanish interview translated into English, side by side">
+<img src="docs/screenshot-export.png" width="280" alt="The Export window with every format"> <img src="docs/screenshot-dark.png" width="425" alt="The queue while transcribing, in the dark theme">
 </div>
 
 ## Download
@@ -59,7 +59,7 @@ Under *Assets* on that page, pick one:
 - **`Transcriptor-…-setup.exe`** (recommended): installs in seconds, no administrator rights needed.
 - **`Transcriptor-…-portable.zip`**: no installation. Unzip anywhere and run `Transcriptor.exe`.
 
-To update, run the new installer: your settings, history and downloaded models are kept.
+To update, run the new installer: your settings, Library and downloaded models are kept.
 
 > **Windows may warn you** because the app isn't code-signed yet. If you see "Windows protected your PC", click
 > **More info → Run anyway**. The full source is here and every release is built in the open by GitHub Actions.
@@ -70,7 +70,7 @@ To update, run the new installer: your settings, history and downloaded models a
 2. **Press Start.** The first time, the speech model is downloaded (1.6 GB for the recommended *Balanced* quality).
 3. **Read along** as the text appears. Finished transcripts are saved next to each recording, or in the folder you
    choose with the button next to Start.
-4. **Click a finished file** to check it: click any word to hear it, and double-click a line to correct it.
+4. **Open a transcript from the Library** to check it: click any word to hear it, and double-click a line to correct it.
 
 Everything else is in **Settings** (the button at the top right): quality, language, output formats, file names,
 speaker labels, a watched folder, and the look of the app.

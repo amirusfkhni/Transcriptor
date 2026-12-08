@@ -144,6 +144,14 @@ The board reviewed a strong quarter, decided to open an office in Lisbon, and ag
 
 
 def write_board(media: Path, outs):
+    import wave
+
+    import numpy as np
+    with wave.open(str(media), "wb") as w:                      # a quiet stand-in for the meeting
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes((np.zeros(8000 * 60)).astype("<i2").tobytes())
     segs = [(s, e, x) for s, e, x in BOARD_LINES]
     for o in outs:
         o.write_text(core.render(segs, "srt" if o.suffix == ".srt" else "txt"), encoding="utf-8")
@@ -184,20 +192,39 @@ def snap(win, path: Path):
     print("wrote", path.relative_to(ROOT))
 
 
+INTERVIEW_EN = ["Thank you for coming today, Lucía. To begin with, how did you get into photography?",
+                "It started almost by chance. My grandfather had an old camera in the attic, and one summer I "
+                "decided to try it.",
+                "And when did you know you wanted to do it for a living?",
+                "When I saw my first developed photos. They were terrible, but I loved the process.",
+                "I haven't stopped taking pictures since."]
+
+
+def seed_translation(media: Path):
+    from transcriptor import assistant
+    segs = [(s, e, x) for s, e, x, _ in LINES]
+    groups = assistant.sentences(segs)
+    assistant.save_results(media, {"translations": {"en": {
+        "lines": INTERVIEW_EN, "groups": [list(g) for g in groups], "by": "on this computer (translation model)",
+        "when": time.time() - 3600, "source": assistant.fingerprint(segs)}}})
+
+
 def main():
+    """Every screenshot at twice the size, so they stay sharp on high-resolution screens."""
+    os.environ.setdefault("QT_SCALE_FACTOR", "2")
     scratch = Path(tempfile.mkdtemp())
     config.config_dir = lambda: scratch                        # never touch the real settings
     os.environ["TRANSCRIPTOR_DATA_DIR"] = str(scratch)
     media = scratch / "Media"
     media.mkdir()
     seed_history(media)
+    seed_translation(media / INTERVIEW)
     app = create_app([])
     out = ROOT / "docs"
     out.mkdir(exist_ok=True)
     for mode in ("light", "dark"):
         win = build(app, mode)
         pump(app, 700)
-        snap(win, out / f"screenshot-{mode}.png")
         if mode == "light":
             win.show_page(1)
             win.history.view.setCurrentIndex(win.history.model.index(2))
@@ -205,15 +232,32 @@ def main():
             win.review.player.seek(7.4)                         # "una": the word being said
             win.review._hide_banner()                            # "no speakers": only this headless machine
             pump(app, 300)
-            snap(win, out / "screenshot-history.png")
+            snap(win, out / "screenshot-review.png")
+            win.review.show_tab("translation")
+            win.cfg.translate_to = "en"
+            win.review.translation.refresh()
+            win.review.player.seek(5.0)
+            pump(app, 500)
+            snap(win, out / "screenshot-translation.png")
+            win.review.show_tab("transcript")
+            from transcriptor.gui.export_dialog import ExportDialog
+            dialog = ExportDialog(win.review.export_source(), win, False, "html")
+            dialog.resize(600, 600)
+            dialog.path.setText(r"C:\Users\you\Documents\Entrevista con Lucía.html")
+            dialog.show()
+            pump(app, 500)
+            snap(dialog, out / "screenshot-export.png")
+            dialog.close()
             win.history.view.setCurrentIndex(win.history.model.index(1))
-            pump(app, 800)
+            pump(app, 900)
             win.review.show_tab("summary")
             win.review._hide_banner()
             pump(app, 300)
             snap(win, out / "screenshot-summary.png")
+            win.review.close()
             win.show_page(0)
         if mode == "dark":
+            snap(win, out / "screenshot-dark.png")
             win.runner._thread = None
             win.settings_panel.set_locked(False)
             win.open_settings()

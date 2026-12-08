@@ -627,7 +627,7 @@ class TranslationPage(_Page):
         self.empty_go.hide()                      # the header has the button
         self.stack.addWidget(self.empty)
         self.table = QTableWidget(0, 3)
-        self.table.setObjectName("ReviewTable")
+        self.table.setObjectName("TranslationTable")
         self.table.setHorizontalHeaderLabels(["", tr("Original"), tr("Translation")])
         self.table.horizontalHeader().hide()
         self.table.verticalHeader().hide()
@@ -638,6 +638,7 @@ class TranslationPage(_Page):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setFrameShape(QFrame.NoFrame)
+        self.table.setTextElideMode(Qt.ElideNone)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.Fixed)
         hh.setSectionResizeMode(1, QHeaderView.Stretch)
@@ -721,7 +722,7 @@ class TranslationPage(_Page):
             self.table.setItem(i, 1, orig)
             self._set_line(i, self.lines[i] if i < len(self.lines) else "", rtl)
         self.table.setColumnHidden(1, not self.both_switch.isChecked())
-        self.table.resizeRowsToContents()
+        self._fit_rows()
         self._current = -1
 
     def _set_line(self, row, text, rtl=None):
@@ -732,7 +733,13 @@ class TranslationPage(_Page):
 
     def _show_original(self, on):
         self.table.setColumnHidden(1, not on)
-        self.table.resizeRowsToContents()
+        self._fit_rows()
+
+    def _fit_rows(self, rows=None):
+        """Tall enough for every wrapped line, plus the padding around the text."""
+        for row in (range(self.table.rowCount()) if rows is None else rows):
+            self.table.resizeRowToContents(row)
+            self.table.setRowHeight(row, self.table.rowHeight(row) + 16)
 
     def _busy_changed(self, busy):
         self.target.setEnabled(not busy)
@@ -771,7 +778,7 @@ class TranslationPage(_Page):
         if self.sender() is not self.job or row >= self.table.rowCount():
             return
         self._set_line(row, text)
-        self.table.resizeRowToContents(row)
+        self._fit_rows([row])
 
     def _on_failed_now(self, message):
         self._details = ""
