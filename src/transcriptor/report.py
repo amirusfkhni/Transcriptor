@@ -16,7 +16,7 @@ from . import __version__
 
 # Where reports are delivered: a form endpoint (e.g. https://formspree.io/f/xxxxxxx) that forwards
 # each report to the developer's inbox. Empty: reports can be copied or saved, not sent.
-REPORT_ENDPOINT = ""
+REPORT_ENDPOINT = "https://formspree.io/f/xaejnkon"
 LOG_LINES = 60
 SETTINGS = ("preset", "model", "quality", "language", "task", "device", "threads", "formats", "vad", "guard",
             "speakers", "speaker_count", "assistant", "local_model", "service", "auto_summary", "auto_translate",
