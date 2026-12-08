@@ -22,6 +22,7 @@ for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av", 
     binaries += b
     hiddenimports += h
 datas += collect_data_files("certifi")
+datas += [(str(ROOT / "src" / "transcriptor" / "locales"), "transcriptor/locales")]   # interface translations
 hiddenimports += collect_submodules("huggingface_hub")   # imported lazily by faster_whisper
 hiddenimports += collect_submodules("keyring.backends")  # found by entry point, invisible to PyInstaller
 hiddenimports += ["win32ctypes.core", "anthropic"]

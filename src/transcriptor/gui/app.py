@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .. import APP_NAME, __version__, core
 from ..config import AppConfig, config_dir
+from ..i18n import tr
 
 _LOG_LIMIT = 2 * 1024 * 1024
 _log_file = None
@@ -78,7 +79,7 @@ def install_crash_handler():
             except Exception:
                 QMessageBox.critical(
                     None, APP_NAME,
-                    f"Something went wrong:\n\n{exc}\n\nDetails were saved to:\n{config_dir() / 'error.log'}")
+                    tr("Something went wrong:\n\n{exc}\n\nDetails were saved to:\n{value}").format(exc=exc, value=config_dir() / 'error.log'))
     sys.excepthook = hook
     # Background threads must not open dialogs; their errors are logged only.
     threading.excepthook = lambda a: traceback.print_exception(a.exc_type, a.exc_value, a.exc_traceback)
@@ -272,12 +273,15 @@ def main(argv=None) -> int:
 
     from PySide6.QtGui import QFont
 
+    from .. import i18n
+    cfg = AppConfig.load()
+    i18n.set_language(cfg.ui_language)              # before the interface is built
+
     from .main_window import MainWindow
     from .theme import theme
 
     app = create_app(argv)
     install_crash_handler()
-    cfg = AppConfig.load()
     theme.start(app, cfg.theme, cfg.accent)
     app.setFont(QFont(theme.font_family, 10))
 

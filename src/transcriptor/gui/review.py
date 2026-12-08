@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import core, editing
+from ..i18n import tr
 from . import icons
 from .assistant_view import SummaryPage, TranslationPage
 from .edit_dialogs import SpeakersDialog, SubtitleCheckDialog, TimesDialog, clock
@@ -141,10 +142,10 @@ class ReviewModel(QAbstractTableModel):
                 return core.format_clock(row["start"]) if row["start"] >= 0 else ""
             return row["text"]
         if role == Qt.ToolTipRole and index.column() == 0 and row["start"] >= 0:
-            notes = [f"{core.format_clock(m['at'])}  {m['note'] or 'Marked'}" for m in self.moments_in(index.row())]
-            return "\n".join(["Play from here" + ("  ·  corrected" if row["edited"] else "")] + notes)
+            notes = [f"{core.format_clock(m['at'])}  {m['note'] or tr('Marked')}" for m in self.moments_in(index.row())]
+            return "\n".join([tr("Play from here") + (tr("  ·  corrected") if row["edited"] else "")] + notes)
         if role == Qt.ToolTipRole and index.column() == 1 and self.show_unsure and self.unsure(index.row()):
-            return "Words underlined with dots may be wrong: Whisper wasn't sure of them. Click one to hear it."
+            return tr("Words underlined with dots may be wrong: Whisper wasn't sure of them. Click one to hear it.")
         return None
 
     def setData(self, index, value, role=Qt.EditRole):
@@ -433,7 +434,7 @@ class ReviewModel(QAbstractTableModel):
         who = self.rows[row]["who"]
         if not who or (row and self.rows[row - 1]["who"] == who):
             return ""
-        return core.speaker_label(who, self.names)
+        return self.names.get(str(who)) or tr("Speaker {who}").format(who=who)
 
     # -- results --------------------------------------------------------------- #
     @property
@@ -845,19 +846,19 @@ class ReviewView(QWidget):
         outer.setSpacing(0)
         tabs = QHBoxLayout()
         tabs.setContentsMargins(12, 0, 12, 4)
-        self.tabs = Segmented([("transcript", "Transcript", "text-size"), ("summary", "Summary", "sparkle"),
-                               ("translation", "Translation", "globe")])
+        self.tabs = Segmented([("transcript", tr("Transcript"), "text-size"), ("summary", tr("Summary"), "sparkle"),
+                               ("translation", tr("Translation"), "globe")])
         self.tabs.setFixedWidth(400)
         self.tabs.set_value("transcript")
         self.tabs.changed.connect(self.show_tab)
         tabs.addWidget(self.tabs)
         tabs.addStretch()
-        self.undo_btn = IconButton("", "undo", variant="ghost", color="text2", size=16, tooltip="Undo  (Ctrl+Z)")
+        self.undo_btn = IconButton("", "undo", variant="ghost", color="text2", size=16, tooltip=tr("Undo  (Ctrl+Z)"))
         self.undo_btn.clicked.connect(self.undo)
-        self.redo_btn = IconButton("", "redo", variant="ghost", color="text2", size=16, tooltip="Redo  (Ctrl+Y)")
+        self.redo_btn = IconButton("", "redo", variant="ghost", color="text2", size=16, tooltip=tr("Redo  (Ctrl+Y)"))
         self.redo_btn.clicked.connect(self.redo)
-        self.tools_btn = IconButton("Edit", "wand", variant="ghost", color="text2", size=15,
-                                    tooltip="Tools for correcting the transcript")
+        self.tools_btn = IconButton(tr("Edit"), "wand", variant="ghost", color="text2", size=15,
+                                    tooltip=tr("Tools for correcting the transcript"))
         self.tools_btn.clicked.connect(self._show_tools)
         for b in (self.undo_btn, self.redo_btn, self.tools_btn):
             tabs.addWidget(b)
@@ -886,11 +887,11 @@ class ReviewView(QWidget):
         bar.setContentsMargins(14, 6, 8, 6)
         self.save_note = label("")
         bar.addWidget(self.save_note, 1)
-        discard = IconButton("Discard", variant="link", tooltip="Throw away the corrections")
+        discard = IconButton(tr("Discard"), variant="link", tooltip=tr("Throw away the corrections"))
         discard.clicked.connect(self.discard)
         bar.addWidget(discard)
-        self.save_btn = IconButton("Save", "check", variant="primary", color="on_accent", size=15,
-                                   tooltip="Save the corrections into every file  (Ctrl+S)")
+        self.save_btn = IconButton(tr("Save"), "check", variant="primary", color="on_accent", size=15,
+                                   tooltip=tr("Save the corrections into every file  (Ctrl+S)"))
         self.save_btn.clicked.connect(self.save)
         bar.addWidget(self.save_btn)
         wrap = QHBoxLayout()
@@ -929,7 +930,7 @@ class ReviewView(QWidget):
         self.table.menu_requested.connect(self._line_menu)
         self.table.mark_pressed.connect(self.mark_moment)
         self.table.zoom.connect(self.zoom.emit)
-        self.back_to_line = IconButton("Back to the playing line", "arrow-down", variant="primary",
+        self.back_to_line = IconButton(tr("Back to the playing line"), "arrow-down", variant="primary",
                                        color="on_accent", size=14, parent=self.table)
         self.back_to_line.clicked.connect(self.follow_playhead)
         self.back_to_line.hide()
@@ -948,17 +949,18 @@ class ReviewView(QWidget):
     def _build_player_bar(self):
         bar = QFrame()
         bar.setObjectName("PlayerBar")
+        bar.setLayoutDirection(Qt.LeftToRight)         # time runs left to right in every language
         row = QHBoxLayout(bar)
         row.setContentsMargins(12, 8, 12, 10)
         row.setSpacing(6)
         self.back_btn = IconButton("", "back-5", variant="ghost", color="text2", size=18,
-                                   tooltip="Back 5 seconds  (Alt+Left)")
+                                   tooltip=tr("Back 5 seconds  (Alt+Left)"))
         self.back_btn.clicked.connect(lambda: self._skip(-5))
         self.play_btn = IconButton("", "play", variant="ghost", color="accent", size=20,
-                                   tooltip="Play or pause  (Space, or Ctrl+Space while typing)")
+                                   tooltip=tr("Play or pause  (Space, or Ctrl+Space while typing)"))
         self.play_btn.clicked.connect(self.toggle_play)
         self.fwd_btn = IconButton("", "forward-5", variant="ghost", color="text2", size=18,
-                                  tooltip="Forward 5 seconds  (Alt+Right)")
+                                  tooltip=tr("Forward 5 seconds  (Alt+Right)"))
         self.fwd_btn.clicked.connect(lambda: self._skip(5))
         for b in (self.back_btn, self.play_btn, self.fwd_btn):
             b.setFixedSize(36, 34)
@@ -967,18 +969,18 @@ class ReviewView(QWidget):
         self.clock.setAlignment(Qt.AlignCenter)
         self.slider = SeekSlider(Qt.Horizontal)
         self.slider.setCursor(Qt.PointingHandCursor)
-        self.slider.setToolTip("Click or drag to jump to any moment")
+        self.slider.setToolTip(tr("Click or drag to jump to any moment"))
         self.slider.sliderReleased.connect(lambda: self._seek(self.slider.value() / 1000))
         self.slider.sliderMoved.connect(lambda v: self.clock.setText(self._clock_text(v / 1000)))
         self.repeat_btn = IconButton("", "repeat", variant="toggle", color="text2", size=17,
-                                     tooltip="Repeat the line being played")
+                                     tooltip=tr("Repeat the line being played"))
         self.repeat_btn.setCheckable(True)
         self.repeat_btn.setFixedSize(36, 34)
         self.repeat_btn.toggled.connect(self._on_repeat)
         self.speed = ComboBox()
         for r in RATES:
             self.speed.addItem(f"{r:g}×", r)
-        self.speed.setToolTip("Playback speed (the voice keeps its pitch)")
+        self.speed.setToolTip(tr("Playback speed (the voice keeps its pitch)"))
         self.speed.setMinimumContentsLength(4)
         self.speed.setFixedWidth(84)
         self.speed.currentIndexChanged.connect(self._on_speed)
@@ -991,7 +993,7 @@ class ReviewView(QWidget):
         row.addWidget(self.clock)
         row.addWidget(self.slider, 1)
         self.mark_btn = IconButton("", "flag", variant="ghost", color="text2", size=17,
-                                   tooltip="Mark this moment with a note  (M)  ·  your marked moments")
+                                   tooltip=tr("Mark this moment with a note  (M)  ·  your marked moments"))
         self.mark_btn.setFixedSize(36, 34)
         self.mark_btn.clicked.connect(self._show_moments)
         row.addWidget(self.mark_btn)
@@ -1031,11 +1033,10 @@ class ReviewView(QWidget):
         self._loop_row = -1
         self.follow = True
         if not found.segments:
-            self._show_banner("empty", "This transcript is empty: no speech was found in the recording.", "")
+            self._show_banner("empty", tr("This transcript is empty: no speech was found in the recording."), "")
         elif not found.timed:
-            self._show_banner("untimed", "This transcript was saved without timings, so it can't play along. "
-                              "Transcribe it again to listen while you correct it.",
-                              "Transcribe again" if media.exists() else "")
+            self._show_banner("untimed", tr("This transcript was saved without timings, so it can't play along. Transcribe it again to listen while you correct it."),
+                              tr("Transcribe again") if media.exists() else "")
         else:
             self._hide_banner()
             self.player.load(media)
@@ -1106,14 +1107,13 @@ class ReviewView(QWidget):
         if self.model is None:
             return
         if problem == "missing":
-            self._show_banner("missing", f"The recording “{self.media.name}” was moved or deleted, so it "
-                              "can't be played.", "Find it…")
+            self._show_banner("missing", tr("The recording “{name}” was moved or deleted, so it can't be played.").format(name=self.media.name), tr("Find it…"))
             return
         if problem:
             self._show_banner("problem", problem, "")
             return
         if self.player.no_speakers:
-            self._show_banner("speakers", "No speakers or headphones found: it plays, but you won't hear it.", "")
+            self._show_banner("speakers", tr("No speakers or headphones found: it plays, but you won't hear it."), "")
         self._enable_player(True)
         self.slider.setRange(0, int(self.player.duration * 1000))
         self._on_position(0.0)
@@ -1142,7 +1142,7 @@ class ReviewView(QWidget):
             self.requeue.emit(self.media)
         elif self._banner_kind == "missing":
             start = str(self.media.parent) if self.media and self.media.parent.exists() else ""
-            path, _ = QFileDialog.getOpenFileName(self, f"Where is “{self.media.name}”?", start)
+            path, _ = QFileDialog.getOpenFileName(self, tr("Where is “{name}”?").format(name=self.media.name), start)
             if path:
                 self.playing_from = Path(path)
                 self._hide_banner()
@@ -1251,7 +1251,7 @@ class ReviewView(QWidget):
     def _on_repeat(self, on: bool):
         if on and self.model is not None and self._loop_row < 0:
             self._loop_row = max(self.model.current, self.table.currentIndex().row(), 0)
-        self.repeat_btn.setToolTip("Stop repeating this line" if on else "Repeat the line being played")
+        self.repeat_btn.setToolTip(tr("Stop repeating this line") if on else tr("Repeat the line being played"))
 
     def _on_speed(self):
         rate = self.speed.currentData()
@@ -1362,19 +1362,19 @@ class ReviewView(QWidget):
         if self.model is None:
             return
         m = Menu(self)
-        m.add("Undo", self.undo, "undo", "Ctrl+Z", enabled=self.model.can_undo)
-        m.add("Redo", self.redo, "redo", "Ctrl+Y", enabled=self.model.can_redo)
+        m.add(tr("Undo"), self.undo, "undo", tr("Ctrl+Z"), enabled=self.model.can_undo)
+        m.add(tr("Redo"), self.redo, "redo", tr("Ctrl+Y"), enabled=self.model.can_redo)
         m.addSeparator()
-        m.add("Find and replace…", self.replace_requested.emit, "search", "Ctrl+R")
-        m.add("Remove filler words…", self.remove_fillers, "wand")
-        m.add("Name the speakers…", self.name_speakers, "edit", enabled=bool(self.model.speaker_ids()))
-        act = m.add("Underline words Whisper wasn't sure of", self._toggle_unsure, "info")
+        m.add(tr("Find and replace…"), self.replace_requested.emit, "search", tr("Ctrl+R"))
+        m.add(tr("Remove filler words…"), self.remove_fillers, "wand")
+        m.add(tr("Name the speakers…"), self.name_speakers, "edit", enabled=bool(self.model.speaker_ids()))
+        act = m.add(tr("Underline words Whisper wasn't sure of"), self._toggle_unsure, "info")
         act.setCheckable(True)
         act.setChecked(self.model.show_unsure)
         m.addSeparator()
-        m.add("Check the subtitles…", self.check_subtitles, "check", enabled=self.model.timed)
+        m.add(tr("Check the subtitles…"), self.check_subtitles, "check", enabled=self.model.timed)
         rows = self.table.selected_rows()
-        m.add("Save the selected lines as audio…" if len(rows) > 1 else "Save this line as audio…",
+        m.add(tr("Save the selected lines as audio…") if len(rows) > 1 else tr("Save this line as audio…"),
               self.save_clip, "scissors", enabled=bool(rows) and self.player.loaded)
         m.exec(self.tools_btn.mapToGlobal(self.tools_btn.rect().bottomLeft()))
 
@@ -1395,40 +1395,41 @@ class ReviewView(QWidget):
             return
         r, timed = self.model.rows[row], self.model.timed
         m = Menu(self)
-        m.add("Play from here", lambda: self._play_at(r["start"]), "play", enabled=timed and self.player.loaded)
-        m.add("Correct this line", lambda: self._edit_row(row, char), "edit", "Enter")
+        m.add(tr("Play from here"), lambda: self._play_at(r["start"]), "play", enabled=timed and self.player.loaded)
+        m.add(tr("Correct this line"), lambda: self._edit_row(row, char), "edit", tr("Enter"))
         m.addSeparator()
-        m.add("Split the line here", lambda: self._split(row, char), "scissors",
+        m.add(tr("Split the line here"), lambda: self._split(row, char), "scissors",
               enabled=0 < char < len(r["text"]))
-        m.add("Join with the next line", lambda: self._merge(row), "arrow-down",
+        m.add(tr("Join with the next line"), lambda: self._merge(row), "arrow-down",
               enabled=row + 1 < len(self.model.rows))
         if timed:
             here = self.playhead
-            m.add(f"Start it at {clock(here)}", lambda: self._times(row, start=here), "clock",
+            m.add(tr("Start it at {clock}").format(clock=clock(here)), lambda: self._times(row, start=here), "clock",
                   enabled=self.player.loaded)
-            m.add(f"End it at {clock(here)}", lambda: self._times(row, end=here), "clock",
+            m.add(tr("End it at {clock}").format(clock=clock(here)), lambda: self._times(row, end=here), "clock",
                   enabled=self.player.loaded)
-            m.add("Adjust the times…", lambda: self._times_dialog(row), "sliders")
+            m.add(tr("Adjust the times…"), lambda: self._times_dialog(row), "sliders")
         ids = self.model.speaker_ids()
         if ids:
             m.addSeparator()
-            sub = m.addMenu("Speaker")
+            sub = m.addMenu(tr("Speaker"))
             for who in ids + [max(ids) + 1]:
-                name = core.speaker_label(who, self.model.names) + ("  (new)" if who not in ids else "")
+                name = (self.model.names.get(str(who)) or tr("Speaker {who}").format(who=who)) + \
+                    (tr("  (new)") if who not in ids else "")
                 act = sub.addAction(name, lambda w=who: self._set_speaker(row, w))
                 act.setCheckable(True)
                 act.setChecked(r["who"] == who)
             sub.addSeparator()
-            sub.addAction("Name the speakers…", self.name_speakers)
+            sub.addAction(tr("Name the speakers…"), self.name_speakers)
         m.addSeparator()
-        m.add("Mark this moment…", lambda: self.mark_moment(r["start"] if not self.player.loaded or
+        m.add(tr("Mark this moment…"), lambda: self.mark_moment(r["start"] if not self.player.loaded or
                                                             not r["start"] <= self.playhead < r["end"]
                                                             else self.playhead), "flag", "M")
         for note in self.model.moments_in(row):
-            m.add(f"Remove the mark at {core.format_clock(note['at'])}",
+            m.add(tr("Remove the mark at {format_clock}").format(format_clock=core.format_clock(note['at'])),
                   lambda a=note["at"]: self._remove_moment(a), "close")
         rows = self.table.selected_rows() or [row]
-        m.add("Save the selected lines as audio…" if len(rows) > 1 else "Save this line as audio…",
+        m.add(tr("Save the selected lines as audio…") if len(rows) > 1 else tr("Save this line as audio…"),
               self.save_clip, "scissors", enabled=timed and self.player.loaded)
         m.exec(where)
 
@@ -1452,7 +1453,7 @@ class ReviewView(QWidget):
 
     def _times(self, row, start=None, end=None):
         if not self.model.set_times(row, start, end):
-            self.toast.emit("That would put the line out of order, or make it end before it starts")
+            self.toast.emit(tr("That would put the line out of order, or make it end before it starts"))
             return
         self._changed()
 
@@ -1487,14 +1488,13 @@ class ReviewView(QWidget):
             return
         found = self.model.fillers(self.language)
         if not found:
-            QMessageBox.information(self, "Remove filler words", "No filler words such as “um” or “uh” were found.")
+            QMessageBox.information(self, tr("Remove filler words"), tr("No filler words such as “um” or “uh” were found."))
             return
         count, lines = sum(n for *_x, n in found), len(found)
         ok = QMessageBox.question(
-            self, "Remove filler words",
-            f"Remove {count} filler word{'s' if count != 1 else ''} such as “um” and “uh” from {lines} "
-            f"line{'s' if lines != 1 else ''}?\n\nYou can undo it with Ctrl+Z, and nothing is saved until you "
-            "press Save.")
+            self, tr("Remove filler words"),
+            tr("Remove {count} filler word{s} such as “um” and “uh” from {lines} line{s2}?\n\nYou can undo it with Ctrl+Z, and nothing is saved until you press Save.").format(
+                count=count, s='s' if count != 1 else '', lines=lines, s2='s' if lines != 1 else ''))
         if ok == QMessageBox.Yes:
             self.model.remove_fillers(self.language)
             self._changed()
@@ -1528,7 +1528,7 @@ class ReviewView(QWidget):
         at = self.playhead if at is None or isinstance(at, bool) else at
         playing = self.player.is_playing
         self.player.pause()
-        note, ok = QInputDialog.getText(self, "Mark this moment", f"A note for {clock(at)} (optional):")
+        note, ok = QInputDialog.getText(self, tr("Mark this moment"), tr("A note for {clock} (optional):").format(clock=clock(at)))
         if ok:
             self.model.add_moment(at, note)
             self._changed()
@@ -1545,12 +1545,12 @@ class ReviewView(QWidget):
         if self.model is None:
             return
         m = Menu(self)
-        m.add("Mark this moment…", lambda: self.mark_moment(), "flag", "M", enabled=self.model.timed)
+        m.add(tr("Mark this moment…"), lambda: self.mark_moment(), "flag", "M", enabled=self.model.timed)
         moments = self.model.moments
         if moments:
             m.addSeparator()
             for x in moments:
-                note = x["note"] or "Marked"
+                note = x["note"] or tr("Marked")
                 m.add(f"{core.format_clock(x['at'])}   {note[:48]}", lambda a=x["at"]: self._play_at(a), "play")
         m.exec(self.mark_btn.mapToGlobal(self.mark_btn.rect().topLeft()) - QPoint(0, m.sizeHint().height()))
 
@@ -1572,8 +1572,8 @@ class ReviewView(QWidget):
         start, end = self.model.rows[rows[0]]["start"], self.model.rows[rows[-1]]["end"]
         stem = f"{self.media.stem} {core.format_clock(start).replace(':', '.')}"
         path, chosen = QFileDialog.getSaveFileName(
-            self, "Save as audio", str(self.media.with_name(stem + ".m4a")),
-            "M4A audio (*.m4a);;MP3 audio (*.mp3);;WAV audio (*.wav)")
+            self, tr("Save as audio"), str(self.media.with_name(stem + ".m4a")),
+            tr("M4A audio (*.m4a);;MP3 audio (*.mp3);;WAV audio (*.wav)"))
         if not path:
             return
         out = Path(path)
@@ -1584,17 +1584,17 @@ class ReviewView(QWidget):
             editing.export_clip(self.playing_from or self.media, start - 0.1, end + 0.15, out)
         except Exception as exc:
             QGuiApplication.restoreOverrideCursor()
-            self.problem.emit(f"Couldn't save the audio: {exc}", traceback.format_exc())
+            self.problem.emit(tr("Couldn't save the audio: {exc}").format(exc=exc), traceback.format_exc())
             return
         QGuiApplication.restoreOverrideCursor()
-        self.toast.emit(f"Saved {out.name}")
+        self.toast.emit(tr("Saved {name}").format(name=out.name))
 
     # -- saving ---------------------------------------------------------------- #
     def _refresh_save(self):
         n = sum(r["edited"] for r in self.model.rows) if self.model else 0
         dirty = bool(self.model and self.model.dirty)
-        self.save_note.setText(f"{n} line{'s' if n != 1 else ''} changed, not saved yet" if n
-                               else "Changes not saved yet")
+        self.save_note.setText(tr("{n} line{value} changed, not saved yet").format(n=n, value='s' if n != 1 else '') if n
+                               else tr("Changes not saved yet"))
         self.save_bar.setVisible(dirty)
         self.table.viewport().update()
 
@@ -1607,13 +1607,12 @@ class ReviewView(QWidget):
         meta = self.model.meta or {"file": self.media.name}
         outputs = [p for p in self.outputs if p.exists()]       # never re-create a renamed or deleted file
         if not outputs:
-            self.problem.emit("Couldn't save: the transcript files were moved, renamed or deleted, so the "
-                              "corrections have nowhere to go. Open the transcript again from History.", "")
+            self.problem.emit(tr("Couldn't save: the transcript files were moved, renamed or deleted, so the corrections have nowhere to go. Open the transcript again from History."), "")
             return False
         try:
             written = core.save_transcript(outputs, segments, words, meta, speakers)
         except OSError as exc:
-            self.problem.emit(f"The corrections could not be saved: {exc}", traceback.format_exc())
+            self.problem.emit(tr("The corrections could not be saved: {exc}").format(exc=exc), traceback.format_exc())
             return False
         core.write_review(self.media, segments, words, speakers, meta, written)
         for r in self.model.rows:
@@ -1641,8 +1640,8 @@ class ReviewView(QWidget):
         self.commit_typing()
         if not self.dirty:
             return True
-        box = QMessageBox(QMessageBox.Question, "Unsaved corrections",
-                          f"Save your corrections to “{self.media.name}”?",
+        box = QMessageBox(QMessageBox.Question, tr("Unsaved corrections"),
+                          tr("Save your corrections to “{name}”?").format(name=self.media.name),
                           QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, self)
         box.setDefaultButton(QMessageBox.Save)
         answer = box.exec()

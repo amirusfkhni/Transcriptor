@@ -7,8 +7,9 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from .. import REPO_URL, __version__, assistant, core, keys, speakers, updates
+from .. import REPO_URL, __version__, assistant, core, i18n, keys, speakers, updates
 from ..config import AppConfig, config_dir
+from ..i18n import tr
 from .widgets import (
     AccentSwatches,
     ChipGroup,
@@ -20,19 +21,20 @@ from .widgets import (
     label,
 )
 
-LANGUAGES = core.LANGUAGES
+LANGUAGES = [(tr(name), code) for name, code in core.LANGUAGES]     # in the app's own language
 TOP_LANGUAGES = 12                # Auto-detect + common languages, above a separator
 LANGUAGE_BY_CODE = {code: name for name, code in LANGUAGES}
 FORMAT_SHORT = {"txt": "TXT", "docx": "Word", "pdf": "PDF", "time": "Timestamps", "srt": "SRT",
                 "vtt": "VTT", "json": "JSON"}
-FORMAT_TIPS = {k: d for k, _, d in core.FORMATS}
-MODEL_HINT = dict(core.MODELS)
+FORMAT_SHORT = {k: tr(v) for k, v in FORMAT_SHORT.items()}
+FORMAT_TIPS = {k: tr(d) for k, _, d in core.FORMATS}
+MODEL_HINT = {k: tr(d) for k, d in core.MODELS}
 PRESET_HINT = {
-    "fast": "Quickest; fine for clear speech",
-    "balanced": "Fast and accurate; right for most recordings",
-    "best": "Most accurate, but much slower",
+    "fast": tr("Quickest; fine for clear speech"),
+    "balanced": tr("Fast and accurate; right for most recordings"),
+    "best": tr("Most accurate, but much slower"),
 }
-TEXT_SIZES = [("13", "Small", ""), ("15", "Medium", ""), ("18", "Large", ""), ("22", "Huge", "")]
+TEXT_SIZES = [("13", tr("Small"), ""), ("15", tr("Medium"), ""), ("18", tr("Large"), ""), ("22", tr("Huge"), "")]
 KEY_PAGES = {"claude": "https://console.anthropic.com/settings/keys",
              "openai": "https://platform.openai.com/api-keys",
              "gemini": "https://aistudio.google.com/apikey"}
@@ -51,7 +53,7 @@ def _hide_layout(layout):
 def human_mb(mb: float) -> str:
     if mb >= 1000:
         return f"{mb / 1024:.1f} GB"
-    return f"{mb:.0f} MB" if mb >= 1 else "under 1 MB"
+    return f"{mb:.0f} MB" if mb >= 1 else tr("under 1 MB")
 
 
 class SettingsPanel(QFrame):
@@ -61,6 +63,7 @@ class SettingsPanel(QFrame):
     view_changed = Signal()             # transcript text size
     manage_models = Signal()
     report_problem = Signal()
+    restart_requested = Signal()
     closed = Signal()
 
     def __init__(self, cfg: AppConfig, parent=None):
@@ -76,9 +79,9 @@ class SettingsPanel(QFrame):
 
         head = QHBoxLayout()
         head.setContentsMargins(20, 18, 14, 10)
-        head.addWidget(label("Settings", "title"))
+        head.addWidget(label(tr("Settings"), "title"))
         head.addStretch()
-        close = IconButton("", "close", variant="ghost", tooltip="Close (Esc)", color="text2", size=16)
+        close = IconButton("", "close", variant="ghost", tooltip=tr("Close (Esc)"), color="text2", size=16)
         close.clicked.connect(self.closed.emit)
         head.addWidget(close)
         root.addLayout(head)
@@ -95,7 +98,7 @@ class SettingsPanel(QFrame):
         col.setSpacing(6)
         self._col = col
 
-        self.lock_note = label("Locked while transcribing. Stop to change these.", "warn", wrap=True)
+        self.lock_note = label(tr("Locked while transcribing. Stop to change these."), "warn", wrap=True)
         col.addWidget(self.lock_note)
         self.lock_note.hide()
 
@@ -103,30 +106,30 @@ class SettingsPanel(QFrame):
         presets = QHBoxLayout()
         presets.setSpacing(6)
         self.presets = ComboBox()
-        self.presets.setToolTip("Settings you saved for a kind of recording, e.g. lectures or interviews")
+        self.presets.setToolTip(tr("Settings you saved for a kind of recording, e.g. lectures or interviews"))
         self.presets.activated.connect(self._use_preset)
         presets.addWidget(self.presets, 1)
-        self.preset_save = IconButton("Save as…", "plus", variant="ghost", color="text2", size=15,
-                                      tooltip="Save the settings below under a name, to switch back in one click")
+        self.preset_save = IconButton(tr("Save as…"), "plus", variant="ghost", color="text2", size=15,
+                                      tooltip=tr("Save the settings below under a name, to switch back in one click"))
         self.preset_save.clicked.connect(self._save_preset)
         self.preset_delete = IconButton("", "trash", variant="ghost", color="text2", size=15,
-                                        tooltip="Delete this saved setting")
+                                        tooltip=tr("Delete this saved setting"))
         self.preset_delete.clicked.connect(self._delete_preset)
         presets.addWidget(self.preset_save)
         presets.addWidget(self.preset_delete)
-        col.addWidget(label("Saved settings", "label"))
+        col.addWidget(label(tr("Saved settings"), "label"))
         col.addLayout(presets)
 
         # -- Transcription ------------------------------------------------- #
-        col.addWidget(self._section("Transcription"))
+        col.addWidget(self._section(tr("Transcription")))
         model_head = QHBoxLayout()
-        model_head.addWidget(label("Quality", "label"))
+        model_head.addWidget(label(tr("Quality"), "label"))
         model_head.addStretch()
-        self.manage = IconButton("Manage models", "box", variant="link", color="accent", size=14)
+        self.manage = IconButton(tr("Manage models"), "box", variant="link", color="accent", size=14)
         self.manage.clicked.connect(self.manage_models.emit)
         model_head.addWidget(self.manage)
         col.addLayout(model_head)
-        self.preset = Segmented([(k, core.PRESET_LABELS[k], "") for k in ("fast", "balanced", "best", "custom")])
+        self.preset = Segmented([(k, tr(core.PRESET_LABELS[k]), "") for k in ("fast", "balanced", "best", "custom")])
         col.addWidget(self.preset)
         self.preset_hint = label("", "caption", wrap=True)
         col.addWidget(self.preset_hint)
@@ -135,7 +138,7 @@ class SettingsPanel(QFrame):
         custom = QVBoxLayout(self.custom_box)
         custom.setContentsMargins(0, 2, 0, 0)
         custom.setSpacing(6)
-        custom.addWidget(label("Model", "label"))
+        custom.addWidget(label(tr("Model"), "label"))
         self.model = ComboBox()
         for name, _desc in core.MODELS:
             self.model.addItem(core.model_label(name), name)
@@ -143,9 +146,9 @@ class SettingsPanel(QFrame):
         self.model_hint = label("", "caption", wrap=True)
         custom.addWidget(self.model_hint)
         custom.addSpacing(2)
-        custom.addWidget(label("Speed or accuracy", "label"))
-        self.quality = Segmented([("fast", "Fastest", ""), ("balanced", "Balanced", ""),
-                                  ("accurate", "Accurate", "")])
+        custom.addWidget(label(tr("Speed or accuracy"), "label"))
+        self.quality = Segmented([("fast", tr("Fastest"), ""), ("balanced", tr("Balanced"), ""),
+                                  ("accurate", tr("Accurate"), "")])
         custom.addWidget(self.quality)
         col.addWidget(self.custom_box)
 
@@ -154,7 +157,7 @@ class SettingsPanel(QFrame):
         for name, code in LANGUAGES:
             self.language.addItem(name, code)
         self.language.insertSeparator(TOP_LANGUAGES)
-        self._field("Spoken language", self.language)
+        self._field(tr("Spoken language"), self.language)
         self.special_box = QWidget()
         sp = QVBoxLayout(self.special_box)
         sp.setContentsMargins(0, 6, 0, 0)
@@ -172,42 +175,39 @@ class SettingsPanel(QFrame):
         self._col.addWidget(self.special_box)
 
         col.addSpacing(8)
-        col.addWidget(label("Result", "label"))
-        self.task = Segmented([("transcribe", "Same language", "file-audio"),
-                               ("translate", "In English", "globe")])
+        col.addWidget(label(tr("Result"), "label"))
+        self.task = Segmented([("transcribe", tr("Same language"), "file-audio"),
+                               ("translate", tr("In English"), "globe")])
         col.addWidget(self.task)
         self.task_hint = label("", "caption", wrap=True)
         col.addWidget(self.task_hint)
 
         self.prompt = QLineEdit()
-        self.prompt.setPlaceholderText("e.g. names, places, technical terms")
+        self.prompt.setPlaceholderText(tr("e.g. names, places, technical terms"))
         self.prompt.setClearButtonEnabled(True)
-        self._field("Names and terms (optional)", self.prompt,
-                    "Helps spell names, places and jargon that appear in the recordings.")
+        self._field(tr("Names and terms (optional)"), self.prompt,
+                    tr("Helps spell names, places and jargon that appear in the recordings."))
         col.addSpacing(8)
         self.guard = ToggleSwitch()
-        col.addLayout(self._switch_row("Remove made-up text",
-                                       "Skips lines Whisper invents over silence or music, like "
-                                       "“Thanks for watching”.", self.guard))
+        col.addLayout(self._switch_row(tr("Remove made-up text"),
+                                       tr("Skips lines Whisper invents over silence or music, like “Thanks for watching”."), self.guard))
         col.addSpacing(8)
         self.denoise = ToggleSwitch()
-        col.addLayout(self._switch_row("Reduce background noise",
-                                       "Turns down a steady hum, fan, hiss or room noise first. Leave it off for "
-                                       "clear recordings.", self.denoise))
+        col.addLayout(self._switch_row(tr("Reduce background noise"),
+                                       tr("Turns down a steady hum, fan, hiss or room noise first. Leave it off for clear recordings."), self.denoise))
         col.addSpacing(8)
         self.speakers = ToggleSwitch()
         self.speakers_row = self._switch_row(
-            "Label speakers", f"Marks who is talking: Speaker 1, Speaker 2… The first time, "
-            f"{speakers.DOWNLOAD_MB} MB is downloaded.", self.speakers)
+            tr("Label speakers"), tr("Marks who is talking: Speaker 1, Speaker 2… The first time, {DOWNLOAD_MB} MB is downloaded.").format(DOWNLOAD_MB=speakers.DOWNLOAD_MB), self.speakers)
         col.addLayout(self.speakers_row)
         self.speaker_box = QWidget()
         box = QHBoxLayout(self.speaker_box)
         box.setContentsMargins(0, 2, 0, 0)
         box.setSpacing(8)
-        box.addWidget(label("People speaking", "label"))
+        box.addWidget(label(tr("People speaking"), "label"))
         self.speaker_count = ComboBox()
         for n in speakers.COUNTS:
-            self.speaker_count.addItem("Work it out" if n == 0 else str(n), n)
+            self.speaker_count.addItem(tr("Work it out") if n == 0 else str(n), n)
         box.addWidget(self.speaker_count, 1)
         col.addWidget(self.speaker_box)
         self._speakers_ok = speakers.available()    # False e.g. in a source install without the library
@@ -216,23 +216,23 @@ class SettingsPanel(QFrame):
 
         # -- Output ---------------------------------------------------------- #
         self._divider()
-        col.addWidget(self._section("Output"))
-        col.addWidget(label("Save as", "label"))
+        col.addWidget(self._section(tr("Output")))
+        col.addWidget(label(tr("Save as"), "label"))
         self.formats = ChipGroup([(k, FORMAT_SHORT[k], FORMAT_TIPS[k]) for k in core.FORMAT_KEYS])
         col.addWidget(self.formats)
 
         col.addSpacing(8)
-        col.addWidget(label("File name", "label"))
+        col.addWidget(label(tr("File name"), "label"))
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("{name}")
-        self.name_edit.setToolTip("How transcripts are named. {name} is the recording's own name.")
+        self.name_edit.setToolTip(tr("How transcripts are named. {name} is the recording's own name."))
         col.addWidget(self.name_edit)
         tokens = QHBoxLayout()
         tokens.setSpacing(2)
-        tokens.addWidget(label("Insert:", "caption"))
+        tokens.addWidget(label(tr("Insert:"), "caption"))
         self._token_buttons = []
-        for token, tip in (("{name}", "The recording's name"), ("{date}", "Today's date, e.g. 2026-10-24"),
-                           ("{time}", "The time, e.g. 14-32"), ("{model}", "The model used, e.g. turbo")):
+        for token, tip in (("{name}", tr("The recording's name")), ("{date}", tr("Today's date, e.g. 2026-10-24")),
+                           ("{time}", tr("The time, e.g. 14-32")), ("{model}", tr("The model used, e.g. turbo"))):
             b = IconButton(token, variant="link", tooltip=tip)
             b.clicked.connect(lambda _=False, t=token: self._insert_token(t))
             tokens.addWidget(b)
@@ -241,44 +241,43 @@ class SettingsPanel(QFrame):
         col.addLayout(tokens)
         self.formats_hint = label("", "caption", wrap=True)
         col.addWidget(self.formats_hint)
-        self.name_reset = IconButton("Use the recording's name", variant="link")
+        self.name_reset = IconButton(tr("Use the recording's name"), variant="link")
         self.name_reset.clicked.connect(lambda: self._set_pattern("{name}"))
         col.addWidget(self.name_reset, 0, Qt.AlignLeft)
 
         col.addSpacing(8)
-        col.addWidget(label("Save to", "label"))
+        col.addWidget(label(tr("Save to"), "label"))
         out_row = QHBoxLayout()
         out_row.setSpacing(8)
         self.out = QLineEdit()
         self.out.setReadOnly(True)
-        self.out.setPlaceholderText("Same folder as each file")
-        self.browse = IconButton("Browse", "folder", size=16, color="text")
+        self.out.setPlaceholderText(tr("Same folder as each file"))
+        self.browse = IconButton(tr("Browse"), "folder", size=16, color="text")
         self.browse.clicked.connect(self._browse)
         out_row.addWidget(self.out, 1)
         out_row.addWidget(self.browse)
         col.addLayout(out_row)
-        self.out_reset = IconButton("Use the same folder as each file", variant="link")
+        self.out_reset = IconButton(tr("Use the same folder as each file"), variant="link")
         self.out_reset.clicked.connect(lambda: self._set_out(""))
         col.addWidget(self.out_reset, 0, Qt.AlignLeft)
 
         col.addSpacing(4)
         self.overwrite = ToggleSwitch()
-        col.addLayout(self._switch_row("Re-transcribe existing",
-                                       "Replace transcripts that already exist.", self.overwrite))
+        col.addLayout(self._switch_row(tr("Re-transcribe existing"),
+                                       tr("Replace transcripts that already exist."), self.overwrite))
 
         # -- Assistant ---------------------------------------------------------- #
         self._divider()
-        col.addWidget(self._section("Assistant"))
-        col.addWidget(label("Summaries, chapters, answers to your questions and translations, from the "
-                            "Summary and Translation tabs of a finished transcript.", "caption", wrap=True))
+        col.addWidget(self._section(tr("Assistant")))
+        col.addWidget(label(tr("Summaries, chapters, answers to your questions and translations, from the Summary and Translation tabs of a finished transcript."), "caption", wrap=True))
         col.addSpacing(4)
-        self.ai_where = Segmented([("local", "On this computer", "cpu"), ("account", "My AI account", "globe")])
+        self.ai_where = Segmented([("local", tr("On this computer"), "cpu"), ("account", tr("My AI account"), "globe")])
         col.addWidget(self.ai_where)
         self.ai_local = QWidget()
         box = QVBoxLayout(self.ai_local)
         box.setContentsMargins(0, 6, 0, 0)
         box.setSpacing(6)
-        box.addWidget(label("Model", "label"))
+        box.addWidget(label(tr("Model"), "label"))
         self.ai_model = Segmented([(k, v[3], "") for k, v in assistant.LOCAL_MODELS.items()])
         box.addWidget(self.ai_model)
         self.ai_model_hint = label("", "caption", wrap=True)
@@ -289,37 +288,37 @@ class SettingsPanel(QFrame):
         box = QVBoxLayout(self.ai_account)
         box.setContentsMargins(0, 6, 0, 0)
         box.setSpacing(6)
-        box.addWidget(label("Service", "label"))
+        box.addWidget(label(tr("Service"), "label"))
         self.ai_service = ComboBox()
         for key, (name, *_rest) in assistant.SERVICES.items():
             self.ai_service.addItem(name, key)
         box.addWidget(self.ai_service)
-        self.ai_url_label = label("Address", "label")
+        self.ai_url_label = label(tr("Address"), "label")
         box.addWidget(self.ai_url_label)
         self.ai_url = QLineEdit()
-        self.ai_url.setPlaceholderText("e.g. http://localhost:8080/v1")
+        self.ai_url.setPlaceholderText(tr("e.g. http://localhost:8080/v1"))
         box.addWidget(self.ai_url)
         key_head = QHBoxLayout()
-        self.ai_key_label = label("API key", "label")
+        self.ai_key_label = label(tr("API key"), "label")
         key_head.addWidget(self.ai_key_label)
         key_head.addStretch()
-        self.ai_get_key = IconButton("Get a key", "external", variant="link", color="accent", size=13)
+        self.ai_get_key = IconButton(tr("Get a key"), "external", variant="link", color="accent", size=13)
         self.ai_get_key.clicked.connect(self._open_key_page)
         key_head.addWidget(self.ai_get_key)
         box.addLayout(key_head)
         self.ai_key = QLineEdit()
         self.ai_key.setEchoMode(QLineEdit.Password)
-        self.ai_key.setPlaceholderText("Paste your API key")
+        self.ai_key.setPlaceholderText(tr("Paste your API key"))
         box.addWidget(self.ai_key)
-        box.addWidget(label("Model", "label"))
+        box.addWidget(label(tr("Model"), "label"))
         model_row = QHBoxLayout()
         model_row.setSpacing(6)
         self.ai_service_model = ComboBox()
         self.ai_service_model.setEditable(True)
-        self.ai_service_model.lineEdit().setPlaceholderText("Choose or type a model name")
+        self.ai_service_model.lineEdit().setPlaceholderText(tr("Choose or type a model name"))
         model_row.addWidget(self.ai_service_model, 1)
         self.ai_list = IconButton("", "restart", variant="ghost", color="text2", size=16,
-                                  tooltip="Look up the models this service offers")
+                                  tooltip=tr("Look up the models this service offers"))
         self.ai_list.clicked.connect(self._list_models)
         model_row.addWidget(self.ai_list)
         box.addLayout(model_row)
@@ -329,14 +328,14 @@ class SettingsPanel(QFrame):
 
         col.addSpacing(8)
         self.ai_auto = ToggleSwitch()
-        col.addLayout(self._switch_row("Summarise new transcripts",
-                                       "Each finished transcript gets its summary and chapters right away.",
+        col.addLayout(self._switch_row(tr("Summarise new transcripts"),
+                                       tr("Each finished transcript gets its summary and chapters right away."),
                                        self.ai_auto))
         col.addSpacing(4)
-        col.addWidget(label("Translate new transcripts into", "label"))
+        col.addWidget(label(tr("Translate new transcripts into"), "label"))
         self.ai_auto_translate = ComboBox()
         self.ai_auto_translate.setMaxVisibleItems(14)
-        self.ai_auto_translate.addItem("Don't translate", "")
+        self.ai_auto_translate.addItem(tr("Don't translate"), "")
         for name, code in LANGUAGES:
             if code:
                 self.ai_auto_translate.addItem(name, code)
@@ -354,50 +353,47 @@ class SettingsPanel(QFrame):
 
         # -- Performance ------------------------------------------------------- #
         self._divider()
-        col.addWidget(self._section("Performance"))
+        col.addWidget(self._section(tr("Performance")))
         self.device = ComboBox()
-        self.device.addItem("Automatic", "auto")
-        self.device.addItem("Processor (CPU)", "cpu")
-        self.device.addItem("Graphics card (NVIDIA)", "cuda")
-        self._field("Run on", self.device)
+        self.device.addItem(tr("Automatic"), "auto")
+        self.device.addItem(tr("Processor (CPU)"), "cpu")
+        self.device.addItem(tr("Graphics card (NVIDIA)"), "cuda")
+        self._field(tr("Run on"), self.device)
         self.device_hint = label("", "caption", wrap=True)
         col.addWidget(self.device_hint)
 
         self.threads = ComboBox()
-        self.threads.addItem(f"Automatic ({core.auto_threads()})", 0)
+        self.threads.addItem(tr("Automatic ({auto_threads})").format(auto_threads=core.auto_threads()), 0)
         cores = os.cpu_count() or 8
         for n in sorted({1, 2, 4, 6, 8, 12, 16, 24, 32} | {cores}):
             if n <= cores:
                 self.threads.addItem(str(n), n)
-        self._field("Processor threads", self.threads)
+        self._field(tr("Processor threads"), self.threads)
 
         col.addSpacing(6)
         self.vad = ToggleSwitch()
-        col.addLayout(self._switch_row("Skip silence",
-                                       "Faster on recordings with long pauses, but may drop very quiet "
-                                       "speech.", self.vad))
+        col.addLayout(self._switch_row(tr("Skip silence"),
+                                       tr("Faster on recordings with long pauses, but may drop very quiet speech."), self.vad))
 
         # -- General ---------------------------------------------------------- #
         self._divider()
-        col.addWidget(self._section("General"))
+        col.addWidget(self._section(tr("General")))
         self.keep_awake = ToggleSwitch()
-        col.addLayout(self._switch_row("Keep the computer awake",
-                                       "Don't let Windows sleep while files are being transcribed.",
+        col.addLayout(self._switch_row(tr("Keep the computer awake"),
+                                       tr("Don't let Windows sleep while files are being transcribed."),
                                        self.keep_awake))
         col.addSpacing(8)
         self.notify = ToggleSwitch()
-        col.addLayout(self._switch_row("Notify me when done",
-                                       "Show a desktop notification when a batch finishes in the "
-                                       "background.", self.notify))
+        col.addLayout(self._switch_row(tr("Notify me when done"),
+                                       tr("Show a desktop notification when a batch finishes in the background."), self.notify))
         col.addSpacing(8)
         self.watch = ToggleSwitch()
-        col.addLayout(self._switch_row("Watch a folder",
-                                       "New recordings saved there are transcribed automatically "
-                                       "while Transcriptor is open.", self.watch))
+        col.addLayout(self._switch_row(tr("Watch a folder"),
+                                       tr("New recordings saved there are transcribed automatically while Transcriptor is open."), self.watch))
         col.addSpacing(8)
         self.updates = ToggleSwitch()
-        self.updates_row = self._switch_row("Tell me when a new version is out",
-                                            "Asks GitHub once a day. Nothing about you or your files is sent.",
+        self.updates_row = self._switch_row(tr("Tell me when a new version is out"),
+                                            tr("Asks GitHub once a day. Nothing about you or your files is sent."),
                                             self.updates)
         self.watch_row = QWidget()
         watch_row = QHBoxLayout(self.watch_row)
@@ -405,7 +401,7 @@ class SettingsPanel(QFrame):
         watch_row.setSpacing(8)
         self.watch_dir = QLineEdit()
         self.watch_dir.setReadOnly(True)
-        self.watch_browse = IconButton("Change", "folder", size=16, color="text")
+        self.watch_browse = IconButton(tr("Change"), "folder", size=16, color="text")
         self.watch_browse.clicked.connect(self._browse_watch)
         watch_row.addWidget(self.watch_dir, 1)
         watch_row.addWidget(self.watch_browse)
@@ -417,34 +413,55 @@ class SettingsPanel(QFrame):
 
         # -- Appearance -------------------------------------------------------- #
         self._divider()
-        col.addWidget(self._section("Appearance"))
-        self.appearance = Segmented([("system", "System", "monitor"), ("light", "Light", "sun"),
-                                     ("dark", "Dark", "moon")])
+        col.addWidget(self._section(tr("Appearance")))
+        self.appearance = Segmented([("system", tr("System"), "monitor"), ("light", tr("Light"), "sun"),
+                                     ("dark", tr("Dark"), "moon")])
         col.addWidget(self.appearance)
         col.addSpacing(10)
-        col.addWidget(label("Accent colour", "label"))
+        col.addWidget(label(tr("Accent colour"), "label"))
         self.accent = AccentSwatches()
         col.addWidget(self.accent)
         col.addSpacing(6)
-        col.addWidget(label("Transcript text size", "label"))
+        col.addWidget(label(tr("Transcript text size"), "label"))
         self.text_size = Segmented(TEXT_SIZES)
         col.addWidget(self.text_size)
+        col.addSpacing(6)
+        self.ui_language_label = label(tr("Language of the app"), "label")
+        col.addWidget(self.ui_language_label)
+        self.ui_language = ComboBox()
+        self.ui_language.addItem(tr("Same as Windows"), "")
+        for code, (_english, own) in i18n.LANGUAGES.items():
+            self.ui_language.addItem(own, code)
+        self.ui_language.currentIndexChanged.connect(self._on_ui_language)
+        col.addWidget(self.ui_language)
+        self.restart_row = QWidget()
+        rr = QHBoxLayout(self.restart_row)
+        rr.setContentsMargins(0, 2, 0, 0)
+        rr.addWidget(label(tr("Restart Transcriptor to switch the language."), "caption", wrap=True), 1)
+        restart = IconButton(tr("Restart now"), "restart", variant="link", color="accent", size=14)
+        restart.clicked.connect(self.restart_requested.emit)
+        rr.addWidget(restart)
+        col.addWidget(self.restart_row)
+        self.restart_row.hide()
+        if len(i18n.LANGUAGES) < 2:                    # only English for now: nothing to choose
+            for w in (self.ui_language_label, self.ui_language):
+                w.hide()
 
         # -- About ---------------------------------------------------------------- #
         self._divider()
-        col.addWidget(self._section("About"))
-        col.addWidget(label(f"Transcriptor {__version__}  ·  MIT License", "muted"))
-        col.addWidget(label("Private and offline. Your recordings never leave this computer.",
+        col.addWidget(self._section(tr("About")))
+        col.addWidget(label(tr("Transcriptor {version__}  ·  MIT License").format(version__=__version__), "muted"))
+        col.addWidget(label(tr("Private and offline. Your recordings never leave this computer."),
                             "caption", wrap=True))
-        links = [("View on GitHub", "github", REPO_URL), ("Check for updates", "download", RELEASES_URL)]
+        links = [(tr("View on GitHub"), "github", REPO_URL), (tr("Check for updates"), "download", RELEASES_URL)]
         for text, icon, url in links:
             b = IconButton(text, icon, variant="link", color="accent", size=15)
             b.clicked.connect(lambda _=False, u=url: QDesktopServices.openUrl(QUrl(u)))
             col.addWidget(b, 0, Qt.AlignLeft)
-        report = IconButton("Report a problem", "bug", variant="link", color="accent", size=15)
+        report = IconButton(tr("Report a problem"), "bug", variant="link", color="accent", size=15)
         report.clicked.connect(self.report_problem.emit)
         col.addWidget(report, 0, Qt.AlignLeft)
-        logs = IconButton("Open the settings and log folder", "folder", variant="link", color="accent", size=15)
+        logs = IconButton(tr("Open the settings and log folder"), "folder", variant="link", color="accent", size=15)
         logs.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_dir()))))
         col.addWidget(logs, 0, Qt.AlignLeft)
         col.addStretch()
@@ -527,6 +544,9 @@ class SettingsPanel(QFrame):
         self.guard.setChecked(cfg.guard)
         self.denoise.setChecked(cfg.denoise)
         self.special.setChecked(cfg.special_model)
+        self.ui_language.blockSignals(True)
+        self.ui_language.setCurrentIndex(max(0, self.ui_language.findData(cfg.ui_language)))
+        self.ui_language.blockSignals(False)
         self.updates.blockSignals(True)
         self.updates.setChecked(cfg.check_updates)
         self.updates.blockSignals(False)
@@ -586,27 +606,26 @@ class SettingsPanel(QFrame):
 
         def state(name):
             if core.model_on_disk(name, c.models_path):
-                return "on this computer"
-            return f"{human_mb(core.model_size_mb(name))}, downloaded on first use"
+                return tr("on this computer")
+            return tr("{human_mb}, downloaded on first use").format(human_mb = human_mb(core.model_size_mb(name)))
         self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state(c.model)}")
-        self.preset_hint.setText(f"{PRESET_HINT.get(c.preset, '')}\n{core.model_label(model)} model  ·  {state(model)}")
+        self.preset_hint.setText(tr("{get}\n{model_label} model  ·  {state}").format(get=PRESET_HINT.get(c.preset, ''), model_label=core.model_label(model), state=state(model)))
         self.custom_box.setVisible(c.preset == "custom")
         special = core.SPECIAL_MODELS.get(c.language or "")
         self.special_box.setVisible(bool(special) and c.task == "transcribe")
         if special:
             key, name, _lic, experimental = special
             lang = core.LANGUAGE_NAMES[c.language].split(" (")[0]
-            self.special_title.setText(f"Use the {lang} model" + ("  (experimental)" if experimental else ""))
-            self.special_desc.setText(f"{name}, trained further for {lang}: usually more accurate than the general "
-                                      f"model  ·  {state(key)}."
-                                      + (" Still being tested; turn it off if results look worse." if experimental
+            self.special_title.setText(tr("Use the {lang} model").format(lang=lang) + (tr("  (experimental)") if experimental else ""))
+            self.special_desc.setText(tr("{name}, trained further for {lang}: usually more accurate than the general model  ·  {state}.").format(name=name, lang=lang, state=state(key))
+                                      + (tr(" Still being tested; turn it off if results look worse.") if experimental
                                          else ""))
         self.speaker_box.setVisible(c.speakers and self._speakers_ok)
         self.preset_hint.setVisible(c.preset != "custom")
         if c.task == "translate":
-            note = "Speech in any language is written in English."
+            note = tr("Speech in any language is written in English.")
             if model != c.model:
-                note += f" Turbo can't translate, so the {core.model_label(model)} model is used for this."
+                note += tr(" Turbo can't translate, so the {model_label} model is used for this.").format(model_label = core.model_label(model))
             self.task_hint.setText(note)
             self.task_hint.show()
         else:
@@ -626,7 +645,7 @@ class SettingsPanel(QFrame):
         self.presets.clear()
         names = sorted(self.cfg.saved_presets, key=str.casefold)
         match = self._matching_preset()
-        self.presets.addItem("Your own settings" if not match else "", "")
+        self.presets.addItem(tr("Your own settings") if not match else "", "")
         for n in names:
             self.presets.addItem(n, n)
         if match:
@@ -636,7 +655,7 @@ class SettingsPanel(QFrame):
             self.presets.setCurrentIndex(0)
         self.presets.setEnabled(bool(names))
         if not names:
-            self.presets.setItemText(0, "None saved yet")
+            self.presets.setItemText(0, tr("None saved yet"))
         self.preset_delete.setEnabled(bool(match))
         self.presets.blockSignals(False)
 
@@ -648,8 +667,7 @@ class SettingsPanel(QFrame):
 
     def _save_preset(self):
         from PySide6.QtWidgets import QInputDialog
-        name, ok = QInputDialog.getText(self, "Save settings", "A name for these settings, e.g. “Lectures” or "
-                                        "“Interviews”:", text=self._matching_preset())
+        name, ok = QInputDialog.getText(self, tr("Save settings"), tr("A name for these settings, e.g. “Lectures” or “Interviews”:"), text=self._matching_preset())
         name = " ".join(name.split())
         if ok and name:
             self.cfg.save_preset(name)
@@ -697,7 +715,7 @@ class SettingsPanel(QFrame):
             self.ai_service_model.setCurrentIndex(max(0, self.ai_service_model.findData(chosen)))
         else:
             self.ai_service_model.setEditable(True)
-            self.ai_service_model.lineEdit().setPlaceholderText("Choose or type a model name")
+            self.ai_service_model.lineEdit().setPlaceholderText(tr("Choose or type a model name"))
             chosen = c.service_models.get(service, "")
             if chosen:
                 self.ai_service_model.addItem(chosen, chosen)
@@ -745,27 +763,26 @@ class SettingsPanel(QFrame):
         self.ai_local.setVisible(local)
         self.ai_account.setVisible(not local)
         mb = assistant.LOCAL_MODELS[c.local_model][2]
-        about = {"standard": "Quicker and lighter; good for short, clear recordings.",
-                 "better": "Clearer summaries and better answers; needs about 4 GB of free memory."}
-        state = "on this computer" if assistant.local_ready(c.local_model) else \
-            f"{human_mb(mb)}, downloaded the first time"
-        self.ai_model_hint.setText(f"{about.get(c.local_model, '')}  ·  {state}. Translation uses its own "
-                                   f"{assistant.TRANSLATOR[2]} MB model. Nothing leaves your computer.")
+        about = {"standard": tr("Quicker and lighter; good for short, clear recordings."),
+                 "better": tr("Clearer summaries and better answers; needs about 4 GB of free memory.")}
+        state = tr("on this computer") if assistant.local_ready(c.local_model) else \
+            tr("{human_mb}, downloaded the first time").format(human_mb = human_mb(mb))
+        self.ai_model_hint.setText(tr("{get}  ·  {state}. Translation uses its own {value} MB model. Nothing leaves your computer.").format(get=about.get(c.local_model, ''), state=state, value=assistant.TRANSLATOR[2]))
         service = c.service
         _name, proto, address, needs_key = assistant.SERVICES[service]
-        self.ai_key_label.setText("API key" if needs_key else "API key (if it needs one)")
+        self.ai_key_label.setText(tr("API key") if needs_key else tr("API key (if it needs one)"))
         self.ai_get_key.setVisible(service in KEY_PAGES)
         show_url = service in ("ollama", "lmstudio", "custom")
         self.ai_url_label.setVisible(show_url)
         self.ai_url.setVisible(show_url)
         self.ai_list.setVisible(proto != "anthropic")
         company = assistant.PRIVACY.get(service)
-        hint = (f"Transcripts are sent to {company} when you use the assistant." if company
-                else "Transcripts are sent to the address above.")
+        hint = (tr("Transcripts are sent to {company} when you use the assistant.").format(company = company) if company
+                else tr("Transcripts are sent to the address above."))
         if needs_key and not keys.stored_safely():
-            hint += " The key is kept only until Transcriptor closes."
+            hint += tr(" The key is kept only until Transcriptor closes.")
         elif needs_key:
-            hint += " The key is kept safely in Windows Credential Manager."
+            hint += tr(" The key is kept safely in Windows Credential Manager.")
         self.ai_account_hint.setText(hint)
 
     def _open_key_page(self):
@@ -789,7 +806,7 @@ class SettingsPanel(QFrame):
                 self.ai_service_model.addItem(n, n)
             self.ai_service_model.setEditText(current if current else (names[0] if names else ""))
             self.ai_service_model.blockSignals(False)
-            self.ai_account_hint.setText(f"{len(names)} models found." if names else "No models found.")
+            self.ai_account_hint.setText(tr("{len} models found.").format(len=len(names)) if names else tr("No models found."))
             self._ai_emit()
             self.ai_list.setEnabled(True)
 
@@ -798,7 +815,7 @@ class SettingsPanel(QFrame):
             self.ai_list.setEnabled(True)
 
         self.ai_list.setEnabled(False)
-        self.ai_account_hint.setText("Looking up models…")
+        self.ai_account_hint.setText(tr("Looking up models…"))
         self._ai_job = Job(work, self)
         self._ai_job.done.connect(done)
         self._ai_job.failed.connect(failed)
@@ -819,7 +836,7 @@ class SettingsPanel(QFrame):
         pattern = self.name_edit.text() or "{name}"
         stem = core.output_stem(Path("Interview.mp3"), pattern, model=c.run_model)
         names = [core.output_path(Path("Interview.mp3"), None, f, stem).name for f in c.formats]
-        self.formats_hint.setText("Interview.mp3  →  " + ",  ".join(names))
+        self.formats_hint.setText(tr("Interview.mp3  →  ") + ",  ".join(names))
         self.name_reset.setVisible(pattern.strip() != "{name}")
 
     def _insert_token(self, token):
@@ -844,12 +861,12 @@ class SettingsPanel(QFrame):
         if self._gpu is None:
             self._gpu = core.gpu_available()
         if c.device == "cpu":
-            text = "Works on every computer."
+            text = tr("Works on every computer.")
         elif self._gpu:
-            text = "An NVIDIA graphics card was found; it is used if its CUDA libraries are installed."
+            text = tr("An NVIDIA graphics card was found; it is used if its CUDA libraries are installed.")
         else:
-            text = ("No NVIDIA graphics card found, so the processor is used."
-                    if c.device == "auto" else "No NVIDIA graphics card found: the processor will be used.")
+            text = (tr("No NVIDIA graphics card found, so the processor is used.")
+                    if c.device == "auto" else tr("No NVIDIA graphics card found: the processor will be used."))
         self.device_hint.setText(text)
 
     def showEvent(self, e):
@@ -872,6 +889,15 @@ class SettingsPanel(QFrame):
         """Highlight the preset that matches *px* (none, if it was zoomed to another size)."""
         self.text_size.set_value(str(px))
 
+    def _on_ui_language(self, *_):
+        code = self.ui_language.currentData() or ""
+        if code != self.cfg.ui_language:
+            self.cfg.ui_language = code
+            self.changed.emit()
+        shown = i18n.current
+        wanted = code or i18n.system_language()
+        self.restart_row.setVisible(wanted != shown)
+
     def _on_updates(self, on):
         self.cfg.check_updates = on
         self.changed.emit()
@@ -885,7 +911,7 @@ class SettingsPanel(QFrame):
         self.changed.emit()
 
     def _browse_watch(self) -> bool:
-        folder = QFileDialog.getExistingDirectory(self, "Choose a folder to watch for new recordings",
+        folder = QFileDialog.getExistingDirectory(self, tr("Choose a folder to watch for new recordings"),
                                                   self.cfg.watch_dir)
         if not folder:
             return False
@@ -899,7 +925,7 @@ class SettingsPanel(QFrame):
         self.watch_row.setVisible(self.watch.isChecked())
 
     def _browse(self):
-        folder = QFileDialog.getExistingDirectory(self, "Choose where transcripts are saved", self.cfg.out_dir)
+        folder = QFileDialog.getExistingDirectory(self, tr("Choose where transcripts are saved"), self.cfg.out_dir)
         if folder:
             self._set_out(folder)
 
@@ -926,9 +952,9 @@ class SettingsPanel(QFrame):
     @property
     def summary(self) -> str:
         c = self.cfg
-        lang = "Auto" if not c.language else LANGUAGE_BY_CODE.get(c.language, c.language).split(" (")[0]
+        lang = tr("Auto") if not c.language else LANGUAGE_BY_CODE.get(c.language, c.language).split(" (")[0]
         if c.task == "translate":
-            lang += " → English"
+            lang += tr(" → English")
         fmts = " + ".join(FORMAT_SHORT.get(f, f) for f in c.formats[:3]) + ("…" if len(c.formats) > 3 else "")
-        quality = core.PRESET_LABELS[c.preset] if c.preset != "custom" else core.model_label(c.run_model)
+        quality = tr(core.PRESET_LABELS[c.preset]) if c.preset != "custom" else core.model_label(c.run_model)
         return f"{quality}   ·   {lang}   ·   {fmts}"

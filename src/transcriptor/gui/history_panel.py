@@ -4,7 +4,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QPointF, QRectF, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -18,9 +18,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core, history
+from .. import core, history, i18n
+from ..i18n import tr
 from . import icons, winfx
-from .queue import LISTEN_ROOM, ListenMixin, listen_rect, paint_listen
+from .queue import LISTEN_ROOM, ListenMixin, Mirror, listen_rect, paint_listen
 from .report_dialog import tell_problem
 from .settings_panel import FORMAT_SHORT, LANGUAGE_BY_CODE
 from .theme import theme
@@ -33,9 +34,15 @@ def day_label(ts: float, today: date | None = None) -> str:
     today = today or date.today()
     d = datetime.fromtimestamp(ts).date()
     if d == today:
-        return "Today"
+        return tr("Today")
     if d == today - timedelta(days=1):
-        return "Yesterday"
+        return tr("Yesterday")
+    if i18n.current != "en":                        # weekday and month names in the app's language
+        from PySide6.QtCore import QDate, QLocale
+        loc, q = QLocale(i18n.current), QDate(d.year, d.month, d.day)
+        if today - d < timedelta(days=7):
+            return loc.toString(q, "dddd")
+        return loc.toString(q, "d MMMM" if d.year == today.year else "d MMMM yyyy")
     if today - d < timedelta(days=7):
         return d.strftime("%A")                     # Monday
     if d.year == today.year:
@@ -50,7 +57,7 @@ def describe(e: history.Entry) -> str:
         parts.append(core.model_label(e.model))
     if e.language:
         lang = LANGUAGE_BY_CODE.get(e.language, e.language).split(" (")[0]
-        parts.append(lang + (" → English" if e.task == "translate" else ""))
+        parts.append(lang + (tr(" → English") if e.task == "translate" else ""))
     kinds = [FORMAT_SHORT.get(next((k for k, s, _ in core.FORMATS if s == core.format_suffix(p)), ""), "")
              for p in e.output_paths]
     if any(kinds):
@@ -79,8 +86,8 @@ class HistoryModel(QAbstractListModel):
         if role == ROW_ROLE:
             return self.rows[index.row()]
         if role == Qt.ToolTipRole and kind == "entry":
-            lines = [f"Recording: {value.media}"] + [f"Transcript: {p}" for p in value.outputs]
-            return "\n".join(lines) + "\n\nDouble-click to open the transcript"
+            lines = [tr("Recording: {media}").format(media = value.media)] + [tr("Transcript: {p}").format(p = p) for p in value.outputs]
+            return "\n".join(lines) + tr("\n\nDouble-click to open the transcript")
         return None
 
     def flags(self, index):
@@ -173,6 +180,7 @@ class HistoryDelegate(QStyledItemDelegate):
             p.restore()
             return
         e: history.Entry = value
+        m = Mirror(r, option.direction == Qt.RightToLeft)
         selected = bool(option.state & QStyle.State_Selected)
         hovered = bool(option.state & QStyle.State_MouseOver)
         if selected or hovered:
@@ -181,10 +189,11 @@ class HistoryDelegate(QStyledItemDelegate):
             p.drawRoundedRect(r, 8, 8)
         if selected:
             p.setBrush(QColor(t.accent))
-            p.drawRoundedRect(QRectF(r.left() + 1, r.center().y() - 9, 3, 18), 1.5, 1.5)
+            p.drawRoundedRect(m.rect(QRectF(r.left() + 1, r.center().y() - 9, 3, 18)), 1.5, 1.5)
 
         missing = e.existing_output() is None
-        cx, cy = r.left() + 26, r.center().y()
+        centre = m.point(QPointF(r.left() + 26, r.center().y()))
+        cx, cy = centre.x(), centre.y()
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(t.text3 if missing else t.success))
         p.drawEllipse(QRectF(cx - 10, cy - 10, 20, 20))
@@ -200,7 +209,7 @@ class HistoryDelegate(QStyledItemDelegate):
         meta_w = QFontMetrics(meta_font).horizontalAdvance(meta) + 4
         p.setFont(meta_font)
         p.setPen(QColor(t.text3))
-        p.drawText(QRectF(right - meta_w, r.top() + 9, meta_w, 20), Qt.AlignRight | Qt.AlignVCenter, meta)
+        p.drawText(m.rect(QRectF(right - meta_w, r.top() + 9, meta_w, 20)), m.align(Qt.AlignRight | Qt.AlignVCenter), meta)
 
         out = e.existing_output() or (e.output_paths[0] if e.outputs else Path(e.media))
         name_font = self._font(option.font, 14)
@@ -208,11 +217,12 @@ class HistoryDelegate(QStyledItemDelegate):
         p.setPen(QColor(t.text2 if missing else t.text))
         name = QFontMetrics(name_font).elidedText(Path(e.media).name, Qt.ElideMiddle,
                                                   int(right - meta_w - left - 10))
-        p.drawText(QRectF(left, r.top() + 9, right - meta_w - left - 6, 20), Qt.AlignLeft | Qt.AlignVCenter, name)
+        p.drawText(m.rect(QRectF(left, r.top() + 9, right - meta_w - left - 6, 20)), m.align(Qt.AlignLeft | Qt.AlignVCenter),
+                   name)
 
-        sub = "Transcript moved or deleted" if missing else describe(e)
+        sub = tr("Transcript moved or deleted") if missing else describe(e)
         if not missing and out.stem != Path(e.media).stem:
-            sub = f"Saved as {out.stem}  ·  " + sub
+            sub = tr("Saved as {stem}  ·  ").format(stem = out.stem) + sub
         if e.tags:
             sub = "  ".join(f"#{t}" for t in e.tags) + "  ·  " + sub
         model = index.model()
@@ -222,11 +232,11 @@ class HistoryDelegate(QStyledItemDelegate):
         f = self._font(option.font, 12)
         p.setFont(f)
         p.setPen(QColor(t.warning if missing else t.text3))
-        p.drawText(QRectF(left, r.top() + 29, room, 16), Qt.AlignLeft | Qt.AlignVCenter,
+        p.drawText(m.rect(QRectF(left, r.top() + 29, room, 16)), m.align(Qt.AlignLeft | Qt.AlignVCenter),
                    QFontMetrics(f).elidedText(sub, Qt.ElideRight, int(room)))
         if listen:
             playing = view.playing_path is not None and view.playing_path == e.media_path
-            paint_listen(p, listen_rect(option.rect), playing, view._hot_row == index.row())
+            paint_listen(p, listen_rect(option.rect, m.rtl), playing, view._hot_row == index.row())
         p.restore()
 
 
@@ -287,14 +297,14 @@ class HistoryView(ListenMixin, QListView):
         p.setFont(f)
         p.setPen(QColor(t.text2))
         p.drawText(QRectF(0, h / 2 - 16, w, 26), Qt.AlignCenter,
-                   "No matches" if searching else "No history yet")
+                   tr("No matches") if searching else tr("No history yet"))
         f.setPixelSize(13)
         f.setWeight(QFont.Normal)
         p.setFont(f)
         p.setPen(QColor(t.text3))
         p.drawText(QRectF(24, h / 2 + 12, w - 48, 44), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
-                   "Try another name" if searching else
-                   "Files you transcribe are listed here once they leave the queue or the app is closed")
+                   tr("Try another name") if searching else
+                   tr("Files you transcribe are listed here once they leave the queue or the app is closed"))
         p.end()
 
 
@@ -318,11 +328,11 @@ class HistoryPanel(QWidget):
         bar = QHBoxLayout()
         bar.setContentsMargins(14, 6, 14, 12)
         bar.setSpacing(6)
-        self.open_btn = IconButton("Open", "external", size=15, color="text", tooltip="Open the transcript")
-        self.out_btn = IconButton("Output folder", "folder", size=15, color="text",
-                                  tooltip="Show the transcript in its folder")
-        self.in_btn = IconButton("Original", "file-audio", size=15, color="text",
-                                 tooltip="Show the original recording in its folder")
+        self.open_btn = IconButton(tr("Open"), "external", size=15, color="text", tooltip=tr("Open the transcript"))
+        self.out_btn = IconButton(tr("Output folder"), "folder", size=15, color="text",
+                                  tooltip=tr("Show the transcript in its folder"))
+        self.in_btn = IconButton(tr("Original"), "file-audio", size=15, color="text",
+                                 tooltip=tr("Show the original recording in its folder"))
         self.open_btn.clicked.connect(lambda: self.open_selected())
         self.out_btn.clicked.connect(lambda: self.reveal_output())
         self.in_btn.clicked.connect(lambda: self.reveal_input())
@@ -332,14 +342,14 @@ class HistoryPanel(QWidget):
         col.addLayout(bar)
 
         self.menu = Menu(self)
-        self.act_open = self.menu.add("Open transcript", lambda: self.open_selected(), "external")
-        self.act_out = self.menu.add("Show transcript in folder", lambda: self.reveal_output(), "folder")
-        self.act_in = self.menu.add("Show original in folder", lambda: self.reveal_input(), "file-audio")
+        self.act_open = self.menu.add(tr("Open transcript"), lambda: self.open_selected(), "external")
+        self.act_out = self.menu.add(tr("Show transcript in folder"), lambda: self.reveal_output(), "folder")
+        self.act_in = self.menu.add(tr("Show original in folder"), lambda: self.reveal_input(), "file-audio")
         self.menu.addSeparator()
-        self.act_again = self.menu.add("Transcribe again", self.transcribe_again, "restart")
-        self.act_rename = self.menu.add("Rename transcript…", lambda: self.rename_selected(), "text-size")
-        self.menu.add("Tags…", self.tag_selected, "flag")
-        self.menu.add("Remove from history", self.remove_selected, "trash", "Del")
+        self.act_again = self.menu.add(tr("Transcribe again"), self.transcribe_again, "restart")
+        self.act_rename = self.menu.add(tr("Rename transcript…"), lambda: self.rename_selected(), "text-size")
+        self.menu.add(tr("Tags…"), self.tag_selected, "flag")
+        self.menu.add(tr("Remove from history"), self.remove_selected, "trash", tr("Del"))
 
         self.view.doubleClicked.connect(lambda idx: self.open_selected(self.model.entry_at(idx.row())))
         self.view.contextRequested.connect(self._show_menu)
@@ -381,7 +391,7 @@ class HistoryPanel(QWidget):
         if out:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(out)))
         else:
-            self.message.emit("That transcript was moved or deleted", "error")
+            self.message.emit(tr("That transcript was moved or deleted"), "error")
 
     def reveal_output(self):
         entry = next(iter(self.selected()), None)
@@ -394,7 +404,7 @@ class HistoryPanel(QWidget):
         if entry and entry.media_path.exists():
             winfx.reveal(entry.media_path)
         elif entry:
-            self.message.emit("The original recording was moved or deleted", "error")
+            self.message.emit(tr("The original recording was moved or deleted"), "error")
 
     def transcribe_again(self):
         paths = [e.media_path for e in self.selected() if e.media_path.exists()]
@@ -407,19 +417,19 @@ class HistoryPanel(QWidget):
         if out is None:
             return
         if new_name is None:
-            new_name, ok = QInputDialog.getText(self, "Rename transcript", "New name:", text=out.stem)
+            new_name, ok = QInputDialog.getText(self, tr("Rename transcript"), tr("New name:"), text=out.stem)
             if not ok:
                 return
         try:
             renamed = core.rename_transcripts(entry.output_paths, new_name)
         except (OSError, ValueError) as exc:
-            tell_problem(self, f"Couldn't rename the transcript: {exc}")
+            tell_problem(self, tr("Couldn't rename the transcript: {exc}").format(exc = exc))
             return
         entry.outputs = [str(p) for p in renamed]
         history.update(entry)
         self.model.reload()
         self.renamed.emit(entry.media_path, list(renamed))
-        self.message.emit(f"Renamed to {core.clean_name(new_name)}", "ok")
+        self.message.emit(tr("Renamed to {clean_name}").format(clean_name=core.clean_name(new_name)), "ok")
 
     def tag_selected(self, text=None):
         """Give the selected transcripts labels, to find them again with #tag."""
@@ -428,10 +438,9 @@ class HistoryPanel(QWidget):
             return
         if text is None:
             known = history.all_tags(self.model.entries)
-            hint = f"\n\nTags you've used: {', '.join(known)}" if known else ""
+            hint = tr("\n\nTags you've used: {join}").format(join = ', '.join(known)) if known else ""
             current = ", ".join(sel[0].tags or []) if len(sel) == 1 else ""
-            text, ok = QInputDialog.getText(self, "Tags", "Tags, separated by commas (search for them with "
-                                            "#tag):" + hint, text=current)
+            text, ok = QInputDialog.getText(self, tr("Tags"), tr("Tags, separated by commas (search for them with #tag):") + hint, text=current)
             if not ok:
                 return
         tags = history.clean_tags(text)
@@ -449,8 +458,8 @@ class HistoryPanel(QWidget):
     def clear(self):
         if not self.model.entries:
             return
-        if QMessageBox.question(self, "Clear history",
-                                "Remove every file from the history?\nYour transcripts are not deleted.") \
+        if QMessageBox.question(self, tr("Clear history"),
+                                tr("Remove every file from the history?\nYour transcripts are not deleted.")) \
                 == QMessageBox.Yes:
             history.clear()
             self.model.reload()

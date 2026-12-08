@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from .. import APP_NAME, core, exports, history, links, video
 from ..config import AppConfig
+from ..i18n import tr
 from . import icons, winfx
 from .assistant_view import Helper
 from .export_dialog import ExportDialog, Source
@@ -46,8 +47,8 @@ from .worker import BatchRunner
 
 DEFAULT_SPLIT = 0.4                    # the queue's share of the width (the transcript gets the rest)
 
-MEDIA_FILTER = ("Audio and video files (" + " ".join(f"*{e}" for e in sorted(core.SUPPORTED_EXTENSIONS))
-                + ");;All files (*)")
+MEDIA_FILTER = (tr("Audio and video files (") + " ".join(f"*{e}" for e in sorted(core.SUPPORTED_EXTENSIONS))
+                + tr(");;All files (*)"))
 
 
 class Scrim(QWidget):
@@ -94,7 +95,7 @@ class DropOverlay(QWidget):
         p.setFont(f)
         p.setPen(QColor(t.text))
         p.drawText(QRectF(box.left(), box.center().y() + 8, box.width(), 32), Qt.AlignCenter,
-                   "Drop files or folders to add them")
+                   tr("Drop files or folders to add them"))
 
 
 class MainWindow(QMainWindow):
@@ -181,7 +182,7 @@ class MainWindow(QMainWindow):
         head.addWidget(logo)
         head.addWidget(label(APP_NAME, "title"))
         head.addStretch()
-        self.settings_btn = IconButton("", "sliders", variant="pill", tooltip="Settings  (Ctrl+,)",
+        self.settings_btn = IconButton("", "sliders", variant="pill", tooltip=tr("Settings  (Ctrl+,)"),
                                        color="text2", size=18)
         self.settings_btn.clicked.connect(self.toggle_settings)
         head.addWidget(self.settings_btn)
@@ -213,6 +214,7 @@ class MainWindow(QMainWindow):
         self.settings_panel.setGraphicsEffect(shadow)
         self.settings_panel.closed.connect(self.close_settings)
         self.settings_panel.report_problem.connect(lambda: self.report_problem())
+        self.settings_panel.restart_requested.connect(self.restart)
         self.settings_panel.changed.connect(self._on_settings_changed)
         self.settings_panel.theme_changed.connect(self._on_theme_choice)
         self.settings_panel.accent_changed.connect(self._on_accent_choice)
@@ -236,28 +238,28 @@ class MainWindow(QMainWindow):
         head = QHBoxLayout()
         head.setContentsMargins(12, 14, 12, 8)
         head.setSpacing(8)
-        self.queue_tab = IconButton("Queue", variant="tab", tooltip="Files to transcribe")
-        self.history_tab = IconButton("Library", variant="tab",
-                                      tooltip="Every file you transcribed: search them, inside too  (Ctrl+H)")
+        self.queue_tab = IconButton(tr("Queue"), variant="tab", tooltip=tr("Files to transcribe"))
+        self.history_tab = IconButton(tr("Library"), variant="tab",
+                                      tooltip=tr("Every file you transcribed: search them, inside too  (Ctrl+H)"))
         for i, tab in enumerate((self.queue_tab, self.history_tab)):
             tab.setCheckable(True)
             tab.clicked.connect(lambda _=False, page=i: self.show_page(page))
             head.addWidget(tab)
         head.addStretch()
         self.history_search = QLineEdit()
-        self.history_search.setPlaceholderText("Search, or #tag")
-        self.history_search.setToolTip("Search names and what was said in every transcript, or #tags")
+        self.history_search.setPlaceholderText(tr("Search, or #tag"))
+        self.history_search.setToolTip(tr("Search names and what was said in every transcript, or #tags"))
         self.history_search.setClearButtonEnabled(True)
         self.history_search.setMaximumWidth(190)
         head.addWidget(self.history_search)
-        self.history_more = IconButton("", "more", variant="ghost", tooltip="More actions", color="text2", size=18)
+        self.history_more = IconButton("", "more", variant="ghost", tooltip=tr("More actions"), color="text2", size=18)
         head.addWidget(self.history_more)
-        self.add_btn = IconButton("Add files", "plus", variant="primary", color="on_accent", size=16,
-                                  tooltip="Add files  (Ctrl+O)")
+        self.add_btn = IconButton(tr("Add files"), "plus", variant="primary", color="on_accent", size=16,
+                                  tooltip=tr("Add files  (Ctrl+O)"))
         self.add_btn.setProperty("split", "left")
         self.add_btn.clicked.connect(self.add_files)
         self.add_more = IconButton("", "chevron-down", variant="primary", color="on_accent", size=14,
-                                   tooltip="More ways to add")
+                                   tooltip=tr("More ways to add"))
         self.add_more.setProperty("split", "right")
         self.add_more.clicked.connect(self._show_add_menu)
         split = QHBoxLayout()
@@ -265,7 +267,7 @@ class MainWindow(QMainWindow):
         split.addWidget(self.add_btn)
         split.addWidget(self.add_more)
         head.addLayout(split)
-        self.more_btn = IconButton("", "more", variant="ghost", tooltip="More actions", color="text2", size=18)
+        self.more_btn = IconButton("", "more", variant="ghost", tooltip=tr("More actions"), color="text2", size=18)
         self.more_btn.clicked.connect(self._show_more_menu)
         head.addWidget(self.more_btn)
 
@@ -316,31 +318,31 @@ class MainWindow(QMainWindow):
         head = QHBoxLayout()
         head.setContentsMargins(20, 16, 12, 4)
         head.setSpacing(10)
-        self.view_title = label("Live transcript", "heading")
+        self.view_title = label(tr("Live transcript"), "heading")
         head.addWidget(self.view_title)
         self.file_label = label("", "muted")
         self.file_label.setMinimumWidth(10)
         head.addWidget(self.file_label, 1)
-        self.live_btn = IconButton("Back to live", "arrow-up", variant="link", color="accent", size=14,
-                                   tooltip="Show the live transcript again  (Esc)")
+        self.live_btn = IconButton(tr("Back to live"), "arrow-up", variant="link", color="accent", size=14,
+                                   tooltip=tr("Show the live transcript again  (Esc)"))
         self.live_btn.clicked.connect(self.show_live)
         self.live_btn.hide()
         head.addWidget(self.live_btn)
-        self.find_btn = IconButton("", "search", variant="ghost", tooltip="Find in the transcript  (Ctrl+F)",
+        self.find_btn = IconButton("", "search", variant="ghost", tooltip=tr("Find in the transcript  (Ctrl+F)"),
                                    color="text2", size=17)
         self.find_btn.clicked.connect(self.toggle_find)
         head.addWidget(self.find_btn)
-        self.times_btn = IconButton("", "clock", variant="toggle", tooltip="Show timestamps",
+        self.times_btn = IconButton("", "clock", variant="toggle", tooltip=tr("Show timestamps"),
                                     color="text2", size=17)
         self.times_btn.setCheckable(True)
         self.times_btn.toggled.connect(self._on_times_toggled)
         head.addWidget(self.times_btn)
-        self.copy_btn = IconButton("Copy", "copy", variant="ghost", tooltip="Copy the transcript",
+        self.copy_btn = IconButton(tr("Copy"), "copy", variant="ghost", tooltip=tr("Copy the transcript"),
                                    color="text2", size=16)
         self.copy_btn.clicked.connect(self.copy_transcript)
         head.addWidget(self.copy_btn)
-        self.export_btn = IconButton("Export", "download", variant="ghost", color="text2", size=16,
-                                     tooltip="Save as another format: Word, subtitles, a web page, a video…  (Ctrl+E)")
+        self.export_btn = IconButton(tr("Export"), "download", variant="ghost", color="text2", size=16,
+                                     tooltip=tr("Save as another format: Word, subtitles, a web page, a video…  (Ctrl+E)"))
         self.export_btn.clicked.connect(self.export_transcript)
         self.export_btn.hide()
         head.addWidget(self.export_btn)
@@ -357,9 +359,9 @@ class MainWindow(QMainWindow):
         self.helper = Helper(self.cfg, self)
         self.helper.result.connect(self._on_assistant_result)
         self.helper.status.connect(self._on_helper_status)
-        self.helper.failed.connect(lambda m, d: self.problem(m, d, settings="Settings" in m))
+        self.helper.failed.connect(lambda m, d: self.problem(m, d, settings=any(w in m for w in ("Settings", tr("Settings")))))
         self.review.report.connect(self.report_problem)
-        self.review.problem.connect(lambda m, d: self.problem(m, d, settings="Settings" in m))
+        self.review.problem.connect(lambda m, d: self.problem(m, d, settings=any(w in m for w in ("Settings", tr("Settings")))))
         self.review.open_settings.connect(self.open_settings)
         self.review.tab_changed.connect(self._on_review_tab)
         self.review.replace_requested.connect(self.open_replace)
@@ -385,7 +387,7 @@ class MainWindow(QMainWindow):
         row.setSpacing(6)
         outer.addLayout(row)
         self.find_edit = QLineEdit()
-        self.find_edit.setPlaceholderText("Find in the transcript")
+        self.find_edit.setPlaceholderText(tr("Find in the transcript"))
         self.find_edit.setClearButtonEnabled(True)
         self.find_edit.textChanged.connect(lambda: self._find())
         self.find_edit.returnPressed.connect(lambda: self._find(next_match=True))
@@ -394,11 +396,11 @@ class MainWindow(QMainWindow):
         self.find_count.setMinimumWidth(64)
         self.find_count.setAlignment(Qt.AlignCenter)
         row.addWidget(self.find_count)
-        for icon, tip, back in (("chevron-up", "Previous  (Shift+F3)", True), ("chevron-down", "Next  (F3)", False)):
+        for icon, tip, back in (("chevron-up", tr("Previous  (Shift+F3)"), True), ("chevron-down", tr("Next  (F3)"), False)):
             b = IconButton("", icon, variant="ghost", tooltip=tip, color="text2", size=16)
             b.clicked.connect(lambda _=False, bk=back: self._find(next_match=True, backwards=bk))
             row.addWidget(b)
-        close = IconButton("", "close", variant="ghost", tooltip="Close  (Esc)", color="text2", size=15)
+        close = IconButton("", "close", variant="ghost", tooltip=tr("Close  (Esc)"), color="text2", size=15)
         close.clicked.connect(self.close_find)
         row.addWidget(close)
         self.replace_row = QWidget()
@@ -406,13 +408,13 @@ class MainWindow(QMainWindow):
         rrow.setContentsMargins(0, 0, 0, 0)
         rrow.setSpacing(6)
         self.replace_edit = QLineEdit()
-        self.replace_edit.setPlaceholderText("Replace with")
+        self.replace_edit.setPlaceholderText(tr("Replace with"))
         self.replace_edit.setClearButtonEnabled(True)
         self.replace_edit.returnPressed.connect(self._replace_one)
         rrow.addWidget(self.replace_edit, 1)
-        one = IconButton("Replace", variant="ghost", color="text", tooltip="Replace this one and go to the next")
+        one = IconButton(tr("Replace"), variant="ghost", color="text", tooltip=tr("Replace this one and go to the next"))
         one.clicked.connect(self._replace_one)
-        every = IconButton("Replace all", variant="ghost", color="text", tooltip="Replace every match")
+        every = IconButton(tr("Replace all"), variant="ghost", color="text", tooltip=tr("Replace every match"))
         every.clicked.connect(self._replace_all)
         rrow.addWidget(one)
         rrow.addWidget(every)
@@ -447,8 +449,8 @@ class MainWindow(QMainWindow):
         self.folder_btn.clicked.connect(self._show_save_menu)
         self.folder_btn.setMaximumWidth(260)
         row.addWidget(self.folder_btn)
-        self.run_btn = IconButton("Start", "play", variant="primary", color="on_accent", size=16,
-                                  tooltip="Start  (Ctrl+Enter)")
+        self.run_btn = IconButton(tr("Start"), "play", variant="primary", color="on_accent", size=16,
+                                  tooltip=tr("Start  (Ctrl+Enter)"))
         self.run_btn.setMinimumSize(150, 44)
         self.run_btn.clicked.connect(self.on_run_clicked)
         row.addWidget(self.run_btn)
@@ -456,32 +458,32 @@ class MainWindow(QMainWindow):
 
     def _build_menus(self):
         self.add_menu = Menu(self)
-        self.add_menu.add("Files…", self.add_files, "file-audio", "Ctrl+O")
-        self.add_menu.add("Folder…", self.add_folder, "folder", "Ctrl+Shift+O")
-        self.add_menu.add("Folder with subfolders…", self.add_folder_recursive, "folder-tree", "Ctrl+Shift+S")
+        self.add_menu.add(tr("Files…"), self.add_files, "file-audio", tr("Ctrl+O"))
+        self.add_menu.add(tr("Folder…"), self.add_folder, "folder", tr("Ctrl+Shift+O"))
+        self.add_menu.add(tr("Folder with subfolders…"), self.add_folder_recursive, "folder-tree", tr("Ctrl+Shift+S"))
         self.add_menu.addSeparator()
-        self.add_menu.add("Video link…", self.add_link, "link", "Ctrl+L")
+        self.add_menu.add(tr("Video link…"), self.add_link, "link", tr("Ctrl+L"))
         self.add_menu.addSeparator()
-        self.add_menu.add("Convert a transcript or subtitle file…", self.convert_file, "restart")
+        self.add_menu.add(tr("Convert a transcript or subtitle file…"), self.convert_file, "restart")
 
         self.more_menu = Menu(self)
-        self.more_menu.add("Select all", self.queue.selectAll, "check", "Ctrl+A")
-        self.more_menu.add("Remove selected", self.remove_selected, "trash", "Del")
-        self.more_menu.add("Clear finished", self.clear_finished, "check")
-        self.more_menu.add("Clear all", self.clear_all, "close")
+        self.more_menu.add(tr("Select all"), self.queue.selectAll, "check", tr("Ctrl+A"))
+        self.more_menu.add(tr("Remove selected"), self.remove_selected, "trash", tr("Del"))
+        self.more_menu.add(tr("Clear finished"), self.clear_finished, "check")
+        self.more_menu.add(tr("Clear all"), self.clear_all, "close")
 
         self.item_menu = Menu(self)
-        self.act_next = self.item_menu.add("Run next", lambda: self._move("top"), "to-top")
-        self.act_up = self.item_menu.add("Move up", lambda: self._move("up"), "arrow-up", "Ctrl+Up")
-        self.act_down = self.item_menu.add("Move down", lambda: self._move("down"), "arrow-down", "Ctrl+Down")
-        self.act_last = self.item_menu.add("Run last", lambda: self._move("bottom"), "to-bottom")
+        self.act_next = self.item_menu.add(tr("Run next"), lambda: self._move("top"), "to-top")
+        self.act_up = self.item_menu.add(tr("Move up"), lambda: self._move("up"), "arrow-up", tr("Ctrl+Up"))
+        self.act_down = self.item_menu.add(tr("Move down"), lambda: self._move("down"), "arrow-down", tr("Ctrl+Down"))
+        self.act_last = self.item_menu.add(tr("Run last"), lambda: self._move("bottom"), "to-bottom")
         self.item_menu.addSeparator()
-        self.act_open = self.item_menu.add("Open transcript", lambda: self.open_transcript(), "external")
-        self.act_rename = self.item_menu.add("Rename output…", lambda: self.rename_selected(), "text-size")
-        self.act_restart = self.item_menu.add("Restart from the beginning", self.restart_selected, "restart")
-        self.act_report = self.item_menu.add("Report this problem…", self._report_selected, "bug")
-        self.item_menu.add("Show in folder", self.show_in_folder, "folder")
-        self.item_menu.add("Remove", self.remove_selected, "trash", "Del")
+        self.act_open = self.item_menu.add(tr("Open transcript"), lambda: self.open_transcript(), "external")
+        self.act_rename = self.item_menu.add(tr("Rename output…"), lambda: self.rename_selected(), "text-size")
+        self.act_restart = self.item_menu.add(tr("Restart from the beginning"), self.restart_selected, "restart")
+        self.act_report = self.item_menu.add(tr("Report this problem…"), self._report_selected, "bug")
+        self.item_menu.add(tr("Show in folder"), self.show_in_folder, "folder")
+        self.item_menu.add(tr("Remove"), self.remove_selected, "trash", tr("Del"))
 
     def _build_shortcuts(self):
         def sc(keys, fn):
@@ -591,10 +593,9 @@ class MainWindow(QMainWindow):
         c = self.cfg
         model = c.run_model
         if core.model_on_disk(model, c.models_path):
-            self.transcript.empty_hint = "Add files, then press Start"
+            self.transcript.empty_hint = tr("Add files, then press Start")
         else:
-            self.transcript.empty_hint = (f"Add files, then press Start. The first run downloads the "
-                                          f"{core.model_label(model)} model ({human_mb(core.model_size_mb(model))}) once.")
+            self.transcript.empty_hint = tr("Add files, then press Start. The first run downloads the {model_label} model ({human_mb}) once.").format(model_label = core.model_label(model), human_mb = human_mb(core.model_size_mb(model)))
         self.transcript.viewport().update()
 
     # -- transcript view ------------------------------------------------------- #
@@ -611,7 +612,7 @@ class MainWindow(QMainWindow):
 
     def _on_times_toggled(self, on):
         self.cfg.show_times = on
-        self.times_btn.setToolTip("Hide timestamps" if on else "Show timestamps")
+        self.times_btn.setToolTip(tr("Hide timestamps") if on else tr("Show timestamps"))
         self.transcript.set_view(self.cfg.font_size, on)
         self.review.set_view(self.cfg.font_size, on)
         self.cfg.save()
@@ -637,14 +638,14 @@ class MainWindow(QMainWindow):
     def _replace_one(self):
         if self.reviewing and self.find_edit.text():
             if not self.review.replace_one(self.find_edit.text(), self.replace_edit.text()):
-                self.toast.show_message("No more matches")
+                self.toast.show_message(tr("No more matches"))
             self._find()
 
     def _replace_all(self):
         if self.reviewing and self.find_edit.text():
             n = self.review.replace_all(self.find_edit.text(), self.replace_edit.text())
-            self.toast.show_message(f"Replaced {n} time{'s' if n != 1 else ''}  ·  Ctrl+Z to undo" if n
-                                    else "No matches", "ok" if n else "info")
+            self.toast.show_message(tr("Replaced {n} time{value}  ·  Ctrl+Z to undo").format(n=n, value='s' if n != 1 else '') if n
+                                    else tr("No matches"), "ok" if n else "info")
             self._find()
 
     # -- export and convert ------------------------------------------------------------- #
@@ -654,13 +655,13 @@ class MainWindow(QMainWindow):
         self._export(self.review.export_source(), converting=False)
 
     def convert_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Convert a transcript or subtitle file", "",
-                                              f"Transcripts and subtitles ({exports.OPENABLE})")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Convert a transcript or subtitle file"), "",
+                                              tr("Transcripts and subtitles ({OPENABLE})").format(OPENABLE=exports.OPENABLE))
         if not path:
             return
         found = exports.read(Path(path))
         if found is None or not found.segments:
-            self.problem(f"“{Path(path).name}” couldn't be read as a transcript or subtitles.", path)
+            self.problem(tr("“{name}” couldn't be read as a transcript or subtitles.").format(name=Path(path).name), path)
             return
         meta = dict(found.meta, file=Path(path).name, _from=path)
         self._export(Source(found.segments, found.words or None, found.speakers or None, meta, None,
@@ -682,7 +683,7 @@ class MainWindow(QMainWindow):
         settings = self.cfg.to_core()
         lang = next((p for p in subs.suffixes[:-1] if 2 <= len(p) <= 6), "").lstrip(".").split("-")[0]
         meta = {"file": media.name, "language": lang if lang in core.LANGUAGE_NAMES else (self.cfg.language or ""),
-                "source": "the video's own subtitles"}
+                "source": tr("the video's own subtitles")}
         stem = core.output_stem(media, settings.name_pattern, model="subtitles")
         outs = [core.output_path(media, settings.out_dir, f, stem) for f in settings.formats]
         try:
@@ -691,7 +692,7 @@ class MainWindow(QMainWindow):
                 o.touch()
             written = core.save_transcript(outs, found.segments, None, meta)
         except OSError as exc:
-            self.problem(f"Couldn't save the transcript from the video's subtitles: {exc}", traceback.format_exc())
+            self.problem(tr("Couldn't save the transcript from the video's subtitles: {exc}").format(exc=exc), traceback.format_exc())
             return True
         core.write_review(media, found.segments, None, None, meta, written)
         subs.unlink(missing_ok=True)
@@ -702,7 +703,7 @@ class MainWindow(QMainWindow):
             self._record_history(it, written)
             self.transcript.playable.add(media)
             self.model.touch(it)
-        self.toast.show_message(f"Used the video's own subtitles for “{media.stem}”", "ok")
+        self.toast.show_message(tr("Used the video's own subtitles for “{stem}”").format(stem=media.stem), "ok")
         if picture:
             self._burn(media, Path(picture), found.segments, None, None, meta)
         return True
@@ -718,13 +719,13 @@ class MainWindow(QMainWindow):
 
         def progress(frac):
             if not self.runner.is_running():
-                self.status_label.setText(f"Making “{out.name}”  ·  {frac * 100:.0f}%")
+                self.status_label.setText(tr("Making “{name}”  ·  {value:.0f}%").format(name=out.name, value=frac * 100))
 
         def done(path, error, details):
             self._burning.remove(worker)
             if path:
                 picture.unlink(missing_ok=True)
-                self.toast.show_message(f"Saved “{out.name}”", "ok", 4000)
+                self.toast.show_message(tr("Saved “{name}”").format(name=out.name), "ok", 4000)
             elif error:
                 self.problem(error, details)
             if not self.runner.is_running():
@@ -732,6 +733,16 @@ class MainWindow(QMainWindow):
         worker.progress.connect(progress)
         worker.finished.connect(done)
         worker.run(lambda prog, cancel: video.burn(picture, cues, out, prog, cancel, audio=media))
+
+    def restart(self):
+        """Close and open again (to switch the app's language)."""
+        if not self.close():
+            return
+        from PySide6.QtCore import QProcess
+        frozen = getattr(sys, "frozen", False)
+        args = [] if frozen else ["-c", "from transcriptor.gui.app import main; raise SystemExit(main())"]
+        QProcess.startDetached(sys.executable, args)
+        QGuiApplication.quit()
 
     # -- updates ------------------------------------------------------------------------ #
     def check_for_update(self, force: bool = False):
@@ -779,14 +790,14 @@ class MainWindow(QMainWindow):
         query = self.find_edit.text()
         if self.reviewing:
             current, total = self.review.find(query, backwards, again=next_match)
-            self.find_count.setText(f"{current} of {total}" if total else ("No matches" if query else ""))
+            self.find_count.setText(tr("{current} of {total}").format(current=current, total=total) if total else (tr("No matches") if query else ""))
             return
         if not next_match:                         # typing: search again from the top
             cur = self.transcript.textCursor()
             cur.setPosition(0)
             self.transcript.setTextCursor(cur)
         current, total = self.transcript.find_text(query, backwards)
-        self.find_count.setText(f"{current} of {total}" if total else ("No matches" if query else ""))
+        self.find_count.setText(tr("{current} of {total}").format(current=current, total=total) if total else (tr("No matches") if query else ""))
 
     def _escape(self):
         if self.settings_panel.isVisible():
@@ -825,15 +836,15 @@ class MainWindow(QMainWindow):
         if self.reviewing and not self.review.confirm_leave():
             return False
         if not self.review.open(media, outputs):
-            self.toast.show_message("That transcript was moved or deleted", "error")
+            self.toast.show_message(tr("That transcript was moved or deleted"), "error")
             return False
         self.shown = (Path(media), list(outputs))
         self.review.set_view(self.cfg.font_size, self.cfg.show_times)
         self.review.set_rate(self.cfg.playback_rate)
         self.body.setCurrentWidget(self.review)
-        self.view_title.setText("Transcript")
+        self.view_title.setText(tr("Transcript"))
         self.file_label.setText(Path(media).name)
-        self.live_btn.setText("Back to live" if self.runner.is_running() else "Close")
+        self.live_btn.setText(tr("Back to live") if self.runner.is_running() else tr("Close"))
         self.live_btn.show()
         self.export_btn.show()
         if not self.find_bar.isHidden():
@@ -847,7 +858,7 @@ class MainWindow(QMainWindow):
         self.review.close()
         self.body.setCurrentWidget(self.transcript)
         self.transcript.show_live()
-        self.view_title.setText("Live transcript")
+        self.view_title.setText(tr("Live transcript"))
         self.file_label.setText(self.running.path.name if self.running and self.runner.is_running() else "")
         self.live_btn.hide()
         self.export_btn.hide()
@@ -873,11 +884,11 @@ class MainWindow(QMainWindow):
             if not ok:
                 return
         if self.links.start(url, folder, subs, video_too):
-            self.toast.show_message("Getting the audio from the link…", "info")
+            self.toast.show_message(tr("Getting the audio from the link…"), "info")
 
     def _on_link_progress(self, url, pct, title):
         if not self.runner.is_running():
-            self.status_label.setText(f"Getting audio from a link  ·  {pct:.0f}%" + (f"  ·  {title}" if title else ""))
+            self.status_label.setText(tr("Getting audio from a link  ·  {pct:.0f}%").format(pct=pct) + (f"  ·  {title}" if title else ""))
             self.bar.setValue(int(pct * 10))
 
     def _on_link_done(self, url, path, error):
@@ -888,9 +899,9 @@ class MainWindow(QMainWindow):
             self.add_paths([path])
             if extra.get("video"):
                 self._make_video[Path(path)] = Path(extra["video"])
-            self.toast.show_message(f"Added “{Path(path).stem}”", "ok")
+            self.toast.show_message(tr("Added “{stem}”").format(stem=Path(path).stem), "ok")
         elif error != "-":
-            self.problem(error, f"Link: {url}")
+            self.problem(error, tr("Link: {url}").format(url=url))
         if not self.runner.is_running():
             self._idle_status()
 
@@ -898,7 +909,7 @@ class MainWindow(QMainWindow):
     def _refresh_watch(self):
         folder = self.cfg.watch_dir if self.cfg.watch else None
         if folder and not Path(folder).is_dir():
-            self.toast.show_message("The watched folder no longer exists - choose another in Settings", "error")
+            self.toast.show_message(tr("The watched folder no longer exists - choose another in Settings"), "error")
             folder = None
         self.watcher.watch(folder, self._needs_nothing)
         if not self.runner.is_running():
@@ -917,12 +928,12 @@ class MainWindow(QMainWindow):
             return
         self._attach_resume()
         names = [Path(p).name for p in paths]
-        self.toast.show_message(f"New recording: {names[0]}" if added == 1 else f"{added} new recordings", "ok")
+        self.toast.show_message(tr("New recording: {value}").format(value=names[0]) if added == 1 else tr("{added} new recordings").format(added=added), "ok")
         if self.runner.is_running():
             self._sync_queue()
             self._update_overall()
         elif self.cfg.out_dir and not Path(self.cfg.out_dir).is_dir():
-            self.toast.show_message("The output folder no longer exists - choose another in Settings", "error", 4200)
+            self.toast.show_message(tr("The output folder no longer exists - choose another in Settings"), "error", 4200)
         else:                                    # start right away, leaving finished files as they are
             self.last_out_dir = Path(self.cfg.out_dir) if self.cfg.out_dir else Path(paths[0]).parent
             self.t0 = time.time()
@@ -941,7 +952,7 @@ class MainWindow(QMainWindow):
     # -- correcting a transcript ------------------------------------------------ #
     def _on_edits_saved(self, written):
         n = len(written)
-        self.toast.show_message(f"Saved your corrections to {n} file{'s' if n != 1 else ''}", "ok")
+        self.toast.show_message(tr("Saved your corrections to {n} file{value}").format(n=n, value='s' if n != 1 else ''), "ok")
 
     def _on_outputs_renamed(self, media, outputs):
         """A transcript's files were renamed: the open review saves under the new names."""
@@ -1017,7 +1028,7 @@ class MainWindow(QMainWindow):
         if found:
             self.add_paths(found)
         else:
-            self.toast.show_message("No supported audio or video files in that drop", "error")
+            self.toast.show_message(tr("No supported audio or video files in that drop"), "error")
 
     # ================================================================== queue == #
     def add_paths(self, paths):
@@ -1025,8 +1036,8 @@ class MainWindow(QMainWindow):
         self._attach_resume()
         paused = len(self._paused_items())
         if added:
-            note = f"  ({paused} will resume where it stopped)" if paused else ""
-            self.toast.show_message(f"Added {added} file{'s' if added != 1 else ''}{note}", "ok")
+            note = tr("  ({paused} will resume where it stopped)").format(paused = paused) if paused else ""
+            self.toast.show_message(tr("Added {added} file{value}{note}").format(added=added, value='s' if added != 1 else '', note=note), "ok")
         if not self.runner.is_running():
             self._idle_status()
         else:
@@ -1034,21 +1045,21 @@ class MainWindow(QMainWindow):
         return added
 
     def add_files(self):
-        files, _ = QFileDialog.getOpenFileNames(self, "Add audio or video files", "", MEDIA_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, tr("Add audio or video files"), "", MEDIA_FILTER)
         if files:
             self.add_paths(files)
 
     def add_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Add a folder of media files")
+        folder = QFileDialog.getExistingDirectory(self, tr("Add a folder of media files"))
         if folder:
             found = core.find_media_files(Path(folder))
             if found:
                 self.add_paths(found)
             else:
-                self.toast.show_message("No supported media files in that folder", "error")
+                self.toast.show_message(tr("No supported media files in that folder"), "error")
 
     def add_folder_recursive(self):
-        folder = QFileDialog.getExistingDirectory(self, "Add a folder and all its subfolders")
+        folder = QFileDialog.getExistingDirectory(self, tr("Add a folder and all its subfolders"))
         if not folder:
             return
         out = Path(self.cfg.out_dir) if self.cfg.out_dir and Path(self.cfg.out_dir).is_dir() else None
@@ -1056,14 +1067,13 @@ class MainWindow(QMainWindow):
         todo = core.find_media_files_recursive(Path(folder), out, skip_transcribed=True,
                                                pattern=self.cfg.name_pattern)
         if not everything:
-            self.toast.show_message("No supported media files found", "error")
+            self.toast.show_message(tr("No supported media files found"), "error")
         elif not todo:
-            self.toast.show_message(f"All {len(everything)} files already have transcripts", "info")
+            self.toast.show_message(tr("All {len} files already have transcripts").format(len=len(everything)), "info")
         else:
             self.add_paths(todo)
             if len(everything) > len(todo):
-                self.transcript.add_meta(f"Scanned '{Path(folder).name}': {len(todo)} new, "
-                                         f"{len(everything) - len(todo)} already transcribed")
+                self.transcript.add_meta(tr("Scanned '{name}': {len} new, {value} already transcribed").format(name = Path(folder).name, len = len(todo), value = len(everything) - len(todo)))
 
     def remove_selected(self):
         self._remove(self.queue.selected_items())
@@ -1080,7 +1090,7 @@ class MainWindow(QMainWindow):
         self.model.remove(victims)
         self.refresh_history()
         if self.runner.is_running():
-            self.transcript.add_meta(f"Removed {len(victims)} file(s)")
+            self.transcript.add_meta(tr("Removed {len} file(s)").format(len = len(victims)))
             self._update_overall()
         else:
             self._idle_status()
@@ -1090,7 +1100,7 @@ class MainWindow(QMainWindow):
 
     def clear_all(self):
         if self.runner.is_running() and self.model.items and QMessageBox.question(
-                self, "Clear all", "Remove every file, including the one being transcribed?"
+                self, tr("Clear all"), tr("Remove every file, including the one being transcribed?")
         ) != QMessageBox.Yes:
             return
         self._remove(list(self.model.items))
@@ -1145,7 +1155,7 @@ class MainWindow(QMainWindow):
         if path:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
         else:
-            self.toast.show_message("That transcript is no longer there", "error")
+            self.toast.show_message(tr("That transcript is no longer there"), "error")
 
     def show_in_folder(self):
         sel = self.queue.selected_items()
@@ -1178,7 +1188,7 @@ class MainWindow(QMainWindow):
 
     def _show_history_menu(self):
         menu = Menu(self)
-        menu.add("Clear history", self.history.clear, "trash", enabled=bool(self.history.model.entries))
+        menu.add(tr("Clear history"), self.history.clear, "trash", enabled=bool(self.history.model.entries))
         menu.exec(self.history_more.mapToGlobal(QPoint(self.history_more.width() - 180,
                                                        self.history_more.height() + 4)))
         menu.deleteLater()
@@ -1213,14 +1223,14 @@ class MainWindow(QMainWindow):
             current = it.custom_name or self.cfg.to_core().stem_for(it.path)
         if new_name is None:
             new_name, ok = QInputDialog.getText(
-                self, "Rename output", f"Name for the transcript of {it.path.name}:", text=current)
+                self, tr("Rename output"), tr("Name for the transcript of {name}:").format(name=it.path.name), text=current)
             if not ok:
                 return
         if it.status == DONE and it.outputs:
             try:
                 renamed = core.rename_transcripts(it.outputs, new_name)
             except (OSError, ValueError) as exc:
-                self.problem(f"Couldn't rename the transcript: {exc}", traceback.format_exc())
+                self.problem(tr("Couldn't rename the transcript: {exc}").format(exc=exc), traceback.format_exc())
                 return
             it.outputs = [str(p) for p in renamed]
             self._on_outputs_renamed(it.path, renamed)
@@ -1229,7 +1239,7 @@ class MainWindow(QMainWindow):
                 if entry:
                     entry.outputs = list(it.outputs)
                     history.update(entry)
-            self.toast.show_message(f"Renamed to {Path(it.outputs[0]).name}", "ok")
+            self.toast.show_message(tr("Renamed to {name}").format(name=Path(it.outputs[0]).name), "ok")
         elif it.status == PENDING:
             name = core.clean_name(new_name)
             default = core.output_stem(it.path, self.cfg.name_pattern, model=self.cfg.run_model)
@@ -1243,17 +1253,17 @@ class MainWindow(QMainWindow):
     # -- where transcripts go ------------------------------------------------------------ #
     def _update_save_button(self):
         out = self.cfg.out_dir
-        text = (Path(out).name or out) if out else "Next to originals"
+        text = (Path(out).name or out) if out else tr("Next to originals")
         self.folder_btn.setText(f"  {text}")
-        self.folder_btn.setToolTip(f"Transcripts are saved in {out}" if out else
-                                   "Transcripts are saved next to each original file. Click to change.")
+        self.folder_btn.setToolTip(tr("Transcripts are saved in {out}").format(out=out) if out else
+                                   tr("Transcripts are saved next to each original file. Click to change."))
 
     def _show_save_menu(self):
         menu = Menu(self)
-        menu.add("Open the output folder", self.open_output, "external")
+        menu.add(tr("Open the output folder"), self.open_output, "external")
         menu.addSeparator()
         running = self.runner.is_running()
-        here = menu.add("Next to each original file", lambda: self.set_out_dir(""), "file-audio",
+        here = menu.add(tr("Next to each original file"), lambda: self.set_out_dir(""), "file-audio",
                         enabled=not running)
         here.setCheckable(True)
         here.setChecked(not self.cfg.out_dir)
@@ -1262,12 +1272,12 @@ class MainWindow(QMainWindow):
                            enabled=not running and Path(folder).is_dir())
             act.setCheckable(True)
             act.setChecked(folder == self.cfg.out_dir)
-        menu.add("Choose a folder…", self._choose_out_dir, "plus", enabled=not running)
+        menu.add(tr("Choose a folder…"), self._choose_out_dir, "plus", enabled=not running)
         menu.exec(self.folder_btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 6)))
         menu.deleteLater()
 
     def _choose_out_dir(self):
-        folder = QFileDialog.getExistingDirectory(self, "Choose where transcripts are saved", self.cfg.out_dir)
+        folder = QFileDialog.getExistingDirectory(self, tr("Choose where transcripts are saved"), self.cfg.out_dir)
         if folder:
             self.set_out_dir(folder)
 
@@ -1320,15 +1330,15 @@ class MainWindow(QMainWindow):
             self.model.refresh_all()
             self._update_run_label(force=True)
             self._idle_status()
-            self.toast.show_message(f"{n} file{'s' if n != 1 else ''} will start from the beginning", "info")
+            self.toast.show_message(tr("{n} file{value} will start from the beginning").format(n=n, value='s' if n != 1 else ''), "info")
 
     def _update_run_label(self, force=False):
         """The main button says Resume when there is saved progress to continue."""
         if self.runner.is_running() and not force:
             return
         paused = bool(self._paused_items())
-        self.run_btn.setText("Resume" if paused else "Start")
-        self.run_btn.setToolTip(("Continue where it stopped" if paused else "Start") + "  (Ctrl+Enter)")
+        self.run_btn.setText(tr("Resume") if paused else tr("Start"))
+        self.run_btn.setToolTip((tr("Continue where it stopped") if paused else tr("Start")) + tr("  (Ctrl+Enter)"))
 
     def _sync_queue(self):
         if self.jobs is not None:
@@ -1336,8 +1346,8 @@ class MainWindow(QMainWindow):
 
     def _refresh_counts(self):
         total, done, _ = self.model.counts()
-        count = f"{done} of {total} done" if done else f"{total} file{'s' if total != 1 else ''}"
-        hints = "  ·  drag to reorder  ·  right-click for more" if total > 1 else "  ·  right-click for more"
+        count = tr("{done} of {total} done").format(done = done, total = total) if done else f"{total} file{'s' if total != 1 else ''}"
+        hints = tr("  ·  drag to reorder  ·  right-click for more") if total > 1 else tr("  ·  right-click for more")
         self.queue_hint.setText(count + hints if total else "")
         self.queue_hint.setVisible(bool(total))
         self._update_run_label()
@@ -1346,9 +1356,9 @@ class MainWindow(QMainWindow):
         text = self.review.plain_text() if self.reviewing else self.transcript.plain()
         if text:
             QGuiApplication.clipboard().setText(text)
-            self.toast.show_message("Transcript copied to the clipboard", "ok")
+            self.toast.show_message(tr("Transcript copied to the clipboard"), "ok")
         else:
-            self.toast.show_message("Nothing to copy yet", "info")
+            self.toast.show_message(tr("Nothing to copy yet"), "info")
 
     def open_output(self):
         folder = self.last_out_dir or (Path(self.cfg.out_dir) if self.cfg.out_dir else None) or (
@@ -1356,7 +1366,7 @@ class MainWindow(QMainWindow):
         if folder and Path(folder).exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
         else:
-            self.toast.show_message("There is no output folder to open yet", "info")
+            self.toast.show_message(tr("There is no output folder to open yet"), "info")
 
     # ================================================================== run == #
     def on_run_clicked(self):
@@ -1367,10 +1377,10 @@ class MainWindow(QMainWindow):
 
     def start(self):
         if not self.model.items:
-            self.toast.show_message("Add at least one audio or video file first", "info")
+            self.toast.show_message(tr("Add at least one audio or video file first"), "info")
             return
         if self.cfg.out_dir and not Path(self.cfg.out_dir).is_dir():
-            self.toast.show_message("The output folder no longer exists - choose another in Settings", "error", 4200)
+            self.toast.show_message(tr("The output folder no longer exists - choose another in Settings"), "error", 4200)
             return
         self.cfg.save()
         self.last_out_dir = Path(self.cfg.out_dir) if self.cfg.out_dir else self.model.items[0].path.parent
@@ -1387,10 +1397,10 @@ class MainWindow(QMainWindow):
         self.jobs = core.JobQueue(self.model.pending_paths())
         self.settings_panel.set_locked(True)
         self.run_btn.setProperty("variant", "danger")
-        self.run_btn.setText("Stop")
+        self.run_btn.setText(tr("Stop"))
         self.run_btn.setEnabled(True)
         self.run_btn.set_icon_name("stop", "#FFFFFF")
-        self.run_btn.setToolTip("Stop  (Ctrl+Enter) - finished text is kept")
+        self.run_btn.setToolTip(tr("Stop  (Ctrl+Enter) - finished text is kept"))
         self.run_btn.style().unpolish(self.run_btn)
         self.run_btn.style().polish(self.run_btn)
         self.queue.set_spinning(True)
@@ -1405,8 +1415,8 @@ class MainWindow(QMainWindow):
     def stop(self):
         self.runner.stop()
         self.run_btn.setEnabled(False)
-        self.run_btn.setText("Stopping…")
-        self.status_label.setText("Stopping… finished text is kept")
+        self.run_btn.setText(tr("Stopping…"))
+        self.status_label.setText(tr("Stopping… finished text is kept"))
 
     def on_finished(self):
         self.jobs = self.running = None
@@ -1429,7 +1439,7 @@ class MainWindow(QMainWindow):
         if not self.reviewing:
             self.file_label.setText("")
         else:
-            self.live_btn.setText("Close")
+            self.live_btn.setText(tr("Close"))
         self.setWindowTitle(APP_NAME)
         self._update_overall()
         self._update_summary()                     # the model may have been downloaded meanwhile
@@ -1462,13 +1472,12 @@ class MainWindow(QMainWindow):
         if self.downloading:
             return
         if self.loading:
-            self.status_label.setText("Loading the model…")
+            self.status_label.setText(tr("Loading the model…"))
         elif self.running in self.model.items:
-            self.status_label.setText(f"Transcribing {min(finished + 1, total)} of {total}"
-                                      f"  ·  {self.running.path.name}")
+            self.status_label.setText(tr("Transcribing {min} of {total}  ·  {name}").format(min=min(finished + 1, total), total=total, name=self.running.path.name))
         if frac > 0.02:
             eta = core.format_duration((time.time() - self.t0) * (1 - frac) / frac)
-            self.stats_label.setText(f"{frac * 100:.0f}%   ·   about {eta} left")
+            self.stats_label.setText(tr("{value:.0f}%   ·   about {eta} left").format(value=frac * 100, eta=eta))
         else:
             self.stats_label.setText(f"{frac * 100:.0f}%")
         self.setWindowTitle(f"{frac * 100:.0f}%  ·  {APP_NAME}")
@@ -1476,10 +1485,10 @@ class MainWindow(QMainWindow):
     def _idle_status(self):
         n = len(self.model.items)
         paused = len(self._paused_items())
-        extra = f"  ·  {paused} paused, will resume" if paused else ""
-        text = f"{n} file{'s' if n != 1 else ''} ready{extra}" if n else "Add files to begin"
+        extra = tr("  ·  {paused} paused, will resume").format(paused = paused) if paused else ""
+        text = tr("{n} file{value} ready{extra}").format(n = n, value = 's' if n != 1 else '', extra = extra) if n else tr("Add files to begin")
         if self.watcher.active:
-            text += f"  ·  watching “{self.watcher.folder.name}” for new recordings"
+            text += tr("  ·  watching “{name}” for new recordings").format(name = self.watcher.folder.name)
         self.status_label.setText(text)
         self.stats_label.setText("")
         self.bar.setValue(0)
@@ -1489,40 +1498,37 @@ class MainWindow(QMainWindow):
         if kind == "loading":
             self.loading = True
             self.downloading = False
-            self.transcript.add_meta(f"Loading the {core.model_label(d['model'])} model…")
+            self.transcript.add_meta(tr("Loading the {model_label} model…").format(model_label = core.model_label(d['model'])))
             self._update_overall()
         elif kind == "checking":
-            self.status_label.setText(f"Checking the {core.model_label(d['model'])} model…")
+            self.status_label.setText(tr("Checking the {model_label} model…").format(model_label=core.model_label(d['model'])))
             self.stats_label.setText("")
         elif kind == "download_retry":
-            self.status_label.setText(f"Connection lost. Trying again in {d['delay']} s…  "
-                                      "(the download continues where it stopped)")
+            self.status_label.setText(tr("Connection lost. Trying again in {delay} s…  (the download continues where it stopped)").format(delay=d['delay']))
         elif kind == "download":
             if not self.downloading:
                 self.downloading = True
-                self.transcript.add_meta(f"Downloading the {core.model_label(d['model'])} model "
-                                         f"({human_mb(d['total'] / 1048576)}). This happens only once.")
+                self.transcript.add_meta(tr("Downloading the {model_label} model ({human_mb}). This happens only once.").format(model_label = core.model_label(d['model']), human_mb = human_mb(d['total'] / 1048576)))
             frac = d["done"] / d["total"] if d["total"] else 0
             self.bar.setValue(int(frac * 1000))
             self.taskbar.set(frac)
-            self.status_label.setText(f"Downloading the {core.model_label(d['model'])} model  ·  "
-                                      f"{d['done'] / 1048576:,.0f} of {d['total'] / 1048576:,.0f} MB")
+            self.status_label.setText(tr("Downloading the {model_label} model  ·  {value:,.0f} of {value2:,.0f} MB").format(model_label=core.model_label(d['model']), value=d['done'] / 1048576, value2=d['total'] / 1048576))
             self.stats_label.setText(f"{frac * 100:.0f}%")
         elif kind == "speaker_download":
             frac = d["done"] / d["total"] if d["total"] else 0
             self.bar.setValue(int(frac * 1000))
-            self.status_label.setText(f"Downloading the speaker models  ·  {d['done'] / 1048576:,.0f} of "
-                                      f"{d['total'] / 1048576:,.0f} MB  (only once)")
+            self.status_label.setText(tr("Downloading the speaker models  ·  {done:,.0f} of {total:,.0f} MB  (only once)").format(
+                done=d['done'] / 1048576, total=d['total'] / 1048576))
         elif kind == "diarizing":
-            self.status_label.setText(f"Telling the speakers apart  ·  {d['media'].name}")
+            self.status_label.setText(tr("Telling the speakers apart  ·  {name}").format(name=d['media'].name))
             self.stats_label.setText(f"{d['pct']:.0f}%")
         elif kind == "nothing":
-            self.transcript.add_meta("Nothing to do: every file already has a transcript.")
-            self.status_label.setText("Nothing to do")
+            self.transcript.add_meta(tr("Nothing to do: every file already has a transcript."))
+            self.status_label.setText(tr("Nothing to do"))
         elif kind == "fatal":
             self.transcript.add_result(d["message"].strip().splitlines()[-1], ok=False)
-            self.status_label.setText("Failed")
-            self._tell_problem("Transcribing stopped because of an unexpected error.", d["message"])
+            self.status_label.setText(tr("Failed"))
+            self._tell_problem(tr("Transcribing stopped because of an unexpected error."), d["message"])
         elif kind == "file_start":
             self.loading = self.downloading = False
             self.file_t0 = time.time()
@@ -1567,18 +1573,18 @@ class MainWindow(QMainWindow):
                 if picture and found:
                     self._burn(it.path, picture, found.segments, found.words, found.speakers, found.meta)
             names = ", ".join(Path(p).name for p in (d.get("paths") or [d["path"]]))
-            self.transcript.add_result(f"Saved {names}", ok=True)
+            self.transcript.add_result(tr("Saved {names}").format(names = names), ok=True)
             self._update_overall()
         elif kind == "file_skipped":
             it = m.find(d["media"])
             if it:
                 it.status, it.note = SKIPPED, d["reason"]
                 m.touch(it)
-            self.transcript.add_meta(f"Skipped {d['media'].name}: {d['reason']}")
+            self.transcript.add_meta(tr("Skipped {name}: {reason}").format(name = d['media'].name, reason = d['reason']))
             self._update_overall()
         elif kind == "file_cancelled":
-            self.transcript.add_meta(f"Stopped {d['media'].name} (removed)"
-                                     + (f"  -  kept {d['count']} segment(s)" if d["count"] else ""))
+            self.transcript.add_meta(tr("Stopped {name} (removed)").format(name = d['media'].name)
+                                     + (tr("  -  kept {count} segment(s)").format(count = d['count']) if d["count"] else ""))
             self.running = None
             self._update_overall()
         elif kind == "file_resume":
@@ -1586,18 +1592,17 @@ class MainWindow(QMainWindow):
                 if self.running.duration:
                     self.running.pct = min(d["at"] / self.running.duration * 100, 100)
                 m.touch(self.running)
-            self.transcript.add_meta(f"Resuming at {core.format_clock(d['at'])}  ·  "
-                                     f"{d['count']} segment{'s' if d['count'] != 1 else ''} already saved")
+            self.transcript.add_meta(tr("Resuming at {format_clock}  ·  {count} segment{value} already saved").format(format_clock = core.format_clock(d['at']), count = d['count'], value = 's' if d['count'] != 1 else ''))
             for start, _end, text in d["tail"]:           # a little context from before the pause
                 self.transcript.add_segment(start, text)
         elif kind == "file_note":
             self.transcript.add_meta(d["text"])
         elif kind == "device":
             if d["device"].startswith("cpu"):
-                why = "  (the graphics card could not be used)" if d["note"] else ""
-                self.transcript.add_meta(f"Using the processor{why}")
+                why = tr("  (the graphics card could not be used)") if d["note"] else ""
+                self.transcript.add_meta(tr("Using the processor{why}").format(why = why))
             else:
-                self.transcript.add_meta("Using the graphics card")
+                self.transcript.add_meta(tr("Using the graphics card"))
         elif kind == "file_partial":
             it = m.find(d["media"])
             if it and d.get("resume_at") is not None:
@@ -1605,8 +1610,8 @@ class MainWindow(QMainWindow):
                 it.resume_pct = min(it.resume_at / it.duration * 100, 100) if it.duration else 0.0
                 self.paused = it
                 m.touch(it)
-            at = f"  ·  paused at {core.format_clock(d['resume_at'])}" if d.get("resume_at") else ""
-            self.transcript.add_meta(f"Saved {d['count']} segment{'s' if d['count'] != 1 else ''}{at}")
+            at = tr("  ·  paused at {format_clock}").format(format_clock = core.format_clock(d['resume_at'])) if d.get("resume_at") else ""
+            self.transcript.add_meta(tr("Saved {count} segment{value}{at}").format(count = d['count'], value = 's' if d['count'] != 1 else '', at = at))
         elif kind == "file_error":
             it = m.find(d["media"])
             if it:
@@ -1614,7 +1619,7 @@ class MainWindow(QMainWindow):
                 it.details = d.get("details") or d["message"]
                 m.touch(it)
             self.transcript.add_result(f"{d['name']}: {d['message']}", ok=False)
-            self.problem(f"“{d['name']}” couldn't be transcribed: {d['message'].splitlines()[0]}",
+            self.problem(tr("“{name}” couldn't be transcribed: {value}").format(name=d['name'], value=d['message'].splitlines()[0]),
                          d.get("details") or d["message"])
             self._update_overall()
         elif kind == "done":
@@ -1623,15 +1628,14 @@ class MainWindow(QMainWindow):
             if d["stopped"]:
                 p = self.paused
                 if p is not None and p.resume_at is not None:
-                    self.status_label.setText(f"Paused at {core.format_clock(p.resume_at)} in "
-                                              f"{p.path.name}. Press Resume to continue from there.")
+                    self.status_label.setText(tr("Paused at {format_clock} in {name}. Press Resume to continue from there.").format(format_clock=core.format_clock(p.resume_at), name=p.path.name))
                 elif self.downloading:
-                    self.status_label.setText("Download paused. Press Start to continue it from where it stopped.")
+                    self.status_label.setText(tr("Download paused. Press Start to continue it from where it stopped."))
                     self.bar.setValue(0)
                 else:
-                    self.status_label.setText("Stopped. Finished text was saved; press Start to continue.")
+                    self.status_label.setText(tr("Stopped. Finished text was saved; press Start to continue."))
             else:
-                self.status_label.setText(f"Finished in {took}")
+                self.status_label.setText(tr("Finished in {took}").format(took=took))
                 self.bar.setValue(1000 if self.model.counts()[2] else 0)
                 self._notify_done(d["succeeded"], took)
             self.stats_label.setText("")
@@ -1642,7 +1646,7 @@ class MainWindow(QMainWindow):
         it = self.model.find(media)
         if it is None or it.status != DONE or not it.outputs:
             if it is not None and it.status in (PENDING, RUNNING):
-                self.toast.show_message("You can listen and correct once this file is finished")
+                self.toast.show_message(tr("You can listen and correct once this file is finished"))
             return
         self._listen(it.path, it.outputs, start)
 
@@ -1704,7 +1708,7 @@ class MainWindow(QMainWindow):
         sel = self.queue.selected_items()
         if sel:
             it = sel[0]
-            self.report_problem(f"{it.path.name} couldn't be transcribed: {it.note}", it.details or it.note)
+            self.report_problem(tr("{name} couldn't be transcribed: {note}").format(name = it.path.name, note = it.note), it.details or it.note)
 
     def problem(self, message: str, details: str = "", settings: bool = False):
         """Something went wrong: say so in a small window that offers to report it."""
@@ -1723,7 +1727,7 @@ class MainWindow(QMainWindow):
             return
         tray = QSystemTrayIcon(icons.app_icon(), self)
         tray.show()
-        tray.showMessage(APP_NAME, f"Finished {count} file{'s' if count != 1 else ''} in {took}.",
+        tray.showMessage(APP_NAME, tr("Finished {count} file{value} in {took}.").format(count = count, value = 's' if count != 1 else '', took = took),
                          QSystemTrayIcon.Information, 6000)
         QTimer.singleShot(9000, tray.deleteLater)
 
@@ -1734,9 +1738,8 @@ class MainWindow(QMainWindow):
             return
         if self.runner.is_running():
             ok = QMessageBox.question(
-                self, "Quit Transcriptor",
-                "A transcription is still running. Quit anyway?\n"
-                "Text finished so far is already saved as a .partial file.") == QMessageBox.Yes
+                self, tr("Quit Transcriptor"),
+                tr("A transcription is still running. Quit anyway?\nText finished so far is already saved as a .partial file.")) == QMessageBox.Yes
             if not ok:
                 e.ignore()
                 return

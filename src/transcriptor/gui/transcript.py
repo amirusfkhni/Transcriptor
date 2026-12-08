@@ -15,6 +15,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QTextEdit
 
 from .. import core
+from ..i18n import tr
 from . import icons
 from .theme import theme
 
@@ -35,7 +36,7 @@ class TranscriptView(QTextEdit):
         self._live = []                        # the batch log, kept so it can be re-coloured
         self.font_px = 15
         self.show_times = True
-        self.empty_hint = "Add files, then press Start"
+        self.empty_hint = tr("Add files, then press Start")
         self._query = ""
         self.playable: set = set()             # recordings whose lines open for listening when clicked
         self.viewport().setMouseTracking(True)
@@ -156,7 +157,7 @@ class TranscriptView(QTextEdit):
         hit = self._line_at(e.position().toPoint())
         ok = hit is not None and hit[0] in self.playable
         self.viewport().setCursor(Qt.PointingHandCursor if ok else Qt.IBeamCursor)
-        self.viewport().setToolTip("Click to listen from here and correct" if ok else "")
+        self.viewport().setToolTip(tr("Click to listen from here and correct") if ok else "")
 
     def mouseReleaseEvent(self, e):
         super().mouseReleaseEvent(e)
@@ -241,7 +242,7 @@ class TranscriptView(QTextEdit):
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(QColor(t.text2))
-        p.drawText(QRectF(0, h / 2 - 8, w, 26), Qt.AlignCenter, "Your transcript will appear here")
+        p.drawText(QRectF(0, h / 2 - 8, w, 26), Qt.AlignCenter, tr("Your transcript will appear here"))
         f.setPixelSize(13)
         f.setWeight(QFont.Normal)
         p.setFont(f)

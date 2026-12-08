@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from .. import report
 from ..config import config_dir
+from ..i18n import tr
 from . import winfx
 from .theme import theme
 from .widgets import IconButton, label
@@ -39,7 +40,7 @@ class _Sender(QObject):
 class ReportDialog(QDialog):
     def __init__(self, message: str = "", details: str = "", cfg=None, names=(), parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Report a problem")
+        self.setWindowTitle(tr("Report a problem"))
         self.setMinimumWidth(560)
         self.message, self.details, self.cfg, self.names = message, details, cfg, list(names)
         self.can_send = bool(report.endpoint())
@@ -47,51 +48,49 @@ class ReportDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 18)
         root.setSpacing(8)
-        root.addWidget(label("Report a problem", "title"))
-        intro = ("Tell the developer what went wrong. You can read everything that will be sent below; "
-                 "your recordings and transcripts are never included.")
+        root.addWidget(label(tr("Report a problem"), "title"))
+        intro = tr("Tell the developer what went wrong. You can read everything that will be sent below; your recordings and transcripts are never included.")
         root.addWidget(label(intro, "muted", wrap=True))
         if message:
             root.addSpacing(2)
             root.addWidget(label(message, "warn", wrap=True))
         root.addSpacing(4)
-        root.addWidget(label("What were you doing when it happened? (optional)", "label"))
+        root.addWidget(label(tr("What were you doing when it happened? (optional)"), "label"))
         self.note = QPlainTextEdit()
-        self.note.setPlaceholderText("e.g. I added a two-hour MP4 and pressed Start")
+        self.note.setPlaceholderText(tr("e.g. I added a two-hour MP4 and pressed Start"))
         self.note.setFixedHeight(70)
         root.addWidget(self.note)
-        root.addWidget(label("Your email, if you'd like a reply (optional)", "label"))
+        root.addWidget(label(tr("Your email, if you'd like a reply (optional)"), "label"))
         self.email = QLineEdit()
-        self.email.setPlaceholderText("name@example.com")
+        self.email.setPlaceholderText(tr("name@example.com"))
         root.addWidget(self.email)
-        self.keep_names = QCheckBox("Include file names (they can help find the cause)")
+        self.keep_names = QCheckBox(tr("Include file names (they can help find the cause)"))
         self.keep_names.setChecked(True)
         root.addWidget(self.keep_names)
 
         root.addSpacing(4)
-        root.addWidget(label("What will be sent", "label"))
+        root.addWidget(label(tr("What will be sent"), "label"))
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
         self.preview.setMinimumHeight(180)
         self.preview.setLineWrapMode(QPlainTextEdit.WidgetWidth)
         root.addWidget(self.preview, 1)
         self.status = label("" if self.can_send else
-                            "Sending isn't set up in this copy yet: copy the report or save it, then send it "
-                            "to the developer.", "caption", wrap=True)
+                            tr("Sending isn't set up in this copy yet: copy the report or save it, then send it to the developer."), "caption", wrap=True)
         root.addWidget(self.status)
 
         foot = QHBoxLayout()
-        copy = IconButton("Copy", "copy", variant="ghost", color="text2", size=15)
+        copy = IconButton(tr("Copy"), "copy", variant="ghost", color="text2", size=15)
         copy.clicked.connect(self._copy)
-        save = IconButton("Save…", "download", variant="ghost", color="text2", size=15)
+        save = IconButton(tr("Save…"), "download", variant="ghost", color="text2", size=15)
         save.clicked.connect(self._save)
         foot.addWidget(copy)
         foot.addWidget(save)
         foot.addStretch()
-        cancel = IconButton("Close")
+        cancel = IconButton(tr("Close"))
         cancel.clicked.connect(self.reject)
         foot.addWidget(cancel)
-        self.send_btn = IconButton("Send", "arrow-up", variant="primary", color="on_accent")
+        self.send_btn = IconButton(tr("Send"), "arrow-up", variant="primary", color="on_accent")
         self.send_btn.clicked.connect(self._send)
         self.send_btn.setVisible(self.can_send)
         self.send_btn.setDefault(True)
@@ -115,21 +114,21 @@ class ReportDialog(QDialog):
 
     def _copy(self):
         QGuiApplication.clipboard().setText(report.as_text(self.data()))
-        self.status.setText("Copied. Paste it into an email to the developer.")
+        self.status.setText(tr("Copied. Paste it into an email to the developer."))
 
     def _save(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Save the report", str(Path.home() / "Transcriptor report.txt"),
-                                              "Text (*.txt)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Save the report"), str(Path.home() / tr("Transcriptor report.txt")),
+                                              tr("Text (*.txt)"))
         if path:
             try:
                 Path(path).write_text(report.as_text(self.data()), encoding="utf-8")
-                self.status.setText(f"Saved as {Path(path).name}.")
+                self.status.setText(tr("Saved as {name}.").format(name=Path(path).name))
             except OSError as exc:
-                self.status.setText(f"Couldn't save it: {exc.strerror or exc}")
+                self.status.setText(tr("Couldn't save it: {value}").format(value=exc.strerror or exc))
 
     def _send(self):
         self.send_btn.setEnabled(False)
-        self.status.setText("Sending…")
+        self.status.setText(tr("Sending…"))
         self.sender_.send(self.data())
 
     def _sent(self, problem: str):
@@ -137,9 +136,9 @@ class ReportDialog(QDialog):
         if problem:
             self.status.setText(problem)
             return
-        self.status.setText("Sent. Thank you!")
+        self.status.setText(tr("Sent. Thank you!"))
         self.send_btn.setEnabled(False)
-        self.send_btn.setText("Sent")
+        self.send_btn.setText(tr("Sent"))
 
     def _style_titlebar(self):
         winfx.style_titlebar(self, theme.dark, theme.t.window, theme.t.text)
@@ -155,31 +154,30 @@ class ProblemPopup(QDialog):
 
     def __init__(self, report, settings=None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Something went wrong")
+        self.setWindowTitle(tr("Something went wrong"))
         self.setMinimumWidth(460)
         self._report, self._settings = report, settings
         self.problems: list = []                  # (message, details)
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 18)
         root.setSpacing(8)
-        self.title = label("Something went wrong", "title")
+        self.title = label(tr("Something went wrong"), "title")
         root.addWidget(self.title)
         self.text = label("", "", wrap=True)
         root.addWidget(self.text)
         self.more = label("", "caption", wrap=True)
         root.addWidget(self.more)
-        root.addWidget(label("If you think this is a bug, send a report: it takes a moment, and the error is "
-                             "already filled in.", "muted", wrap=True))
+        root.addWidget(label(tr("If you think this is a bug, send a report: it takes a moment, and the error is already filled in."), "muted", wrap=True))
         root.addSpacing(6)
         foot = QHBoxLayout()
-        self.settings_btn = IconButton("Open Settings", "sliders", variant="ghost", color="text2", size=15)
+        self.settings_btn = IconButton(tr("Open Settings"), "sliders", variant="ghost", color="text2", size=15)
         self.settings_btn.clicked.connect(self._open_settings)
         foot.addWidget(self.settings_btn)
         foot.addStretch()
-        close = IconButton("Close")
+        close = IconButton(tr("Close"))
         close.clicked.connect(self.close)
         foot.addWidget(close)
-        self.report_btn = IconButton("Report this problem", "bug", variant="primary", color="on_accent", size=15)
+        self.report_btn = IconButton(tr("Report this problem"), "bug", variant="primary", color="on_accent", size=15)
         self.report_btn.setDefault(True)
         self.report_btn.clicked.connect(self._open_report)
         foot.addWidget(self.report_btn)
@@ -189,9 +187,9 @@ class ProblemPopup(QDialog):
     def add(self, message: str, details: str = "", settings: bool = False):
         self.problems.append((message.strip(), details.strip()))
         n = len(self.problems)
-        self.title.setText("Something went wrong" if n == 1 else f"{n} things went wrong")
+        self.title.setText(tr("Something went wrong") if n == 1 else tr("{n} things went wrong").format(n=n))
         self.text.setText(message.strip())
-        self.more.setText("" if n == 1 else "The latest is shown; the report includes all of them.")
+        self.more.setText("" if n == 1 else tr("The latest is shown; the report includes all of them."))
         self.more.setVisible(n > 1)
         self.settings_btn.setVisible(settings and self._settings is not None)
 

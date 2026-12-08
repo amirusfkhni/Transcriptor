@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Callable, List
 
 from . import core
+from .i18n import tr
 
 # --------------------------------------------------------------------------- #
 # What can run it
@@ -72,15 +73,14 @@ def translator_ready() -> bool:
 def _download(kind: str, repo: str, files, progress: Progress | None, cancel, label: str, mb: int) -> Path:
     def show(done, total):
         if progress:
-            progress(f"Downloading {label} ({done / 1048576:,.0f} of {total / 1048576:,.0f} MB, only once)",
+            progress(tr("Downloading {label} ({value:,.0f} of {value2:,.0f} MB, only once)").format(label=label, value=done / 1048576, value2=total / 1048576),
                      done / total if total else -1)
     try:
         return core.download_files(repo, files, local_dir(kind), show, cancel)
     except core.StopTranscription:
         raise Cancelled from None
     except Exception as exc:
-        raise AssistantError(f"Could not download {label} ({mb:,} MB). Check your internet connection and "
-                             "try again; it continues where it stopped.") from exc
+        raise AssistantError(tr("Could not download {label} ({mb:,} MB). Check your internet connection and try again; it continues where it stopped.").format(label=label, mb=mb)) from exc
 
 
 # --------------------------------------------------------------------------- #
@@ -131,12 +131,11 @@ class LocalWriter(Writer):
         folder = _download(model, repo, [file], progress, cancel, f"the {label} assistant model", mb)
         if _loaded.get("key") != model:
             if progress:
-                progress("Loading the assistant model…", -1)
+                progress(tr("Loading the assistant model…"), -1)
             try:
                 from llama_cpp import Llama
             except ImportError as exc:
-                raise AssistantError("The on-this-computer assistant isn't installed in this copy of "
-                                     "Transcriptor.") from exc
+                raise AssistantError(tr("The on-this-computer assistant isn't installed in this copy of Transcriptor.")) from exc
             _loaded.clear()
             try:
                 llm = Llama(model_path=str(folder / file), n_ctx=LOCAL_CONTEXT, n_threads=core.auto_threads(),
@@ -144,8 +143,7 @@ class LocalWriter(Writer):
             except OSError as exc:            # 0xc000001d: an instruction this processor lacks
                 raise AssistantError(TOO_OLD) from exc
             except ValueError as exc:
-                raise AssistantError(f"The {label} model couldn't be loaded; it may be damaged. Delete the folder "
-                                     f"{folder} and try again.") from exc
+                raise AssistantError(tr("The {label} model couldn't be loaded; it may be damaged. Delete the folder {folder} and try again.").format(label=label, folder=folder)) from exc
             _loaded.update(key=model, llm=llm)
         self.llm = _loaded["llm"]
 
@@ -182,11 +180,11 @@ class ClaudeWriter(Writer):
 
     def __init__(self, key: str, model: str = "claude-opus-5-5"):
         if not key:
-            raise AssistantError("Add your Claude API key in Settings › Assistant.")
+            raise AssistantError(tr("Add your Claude API key in Settings › Assistant."))
         try:
             import anthropic
         except ImportError as exc:
-            raise AssistantError("The Claude connection isn't installed in this copy of Transcriptor.") from exc
+            raise AssistantError(tr("The Claude connection isn't installed in this copy of Transcriptor.")) from exc
         self.anthropic = anthropic
         self.client = anthropic.Anthropic(api_key=key, max_retries=2, timeout=600)
         self.model = model or CLAUDE_MODELS[0][0]
@@ -209,19 +207,19 @@ class ClaudeWriter(Writer):
                         on_text(text)
                 final = s.get_final_message()
         except a.AuthenticationError as exc:
-            raise AssistantError("Claude didn't accept the API key. Check it in Settings › Assistant.") from exc
+            raise AssistantError(tr("Claude didn't accept the API key. Check it in Settings › Assistant.")) from exc
         except a.PermissionDeniedError as exc:
-            raise AssistantError("This API key isn't allowed to use that Claude model.") from exc
+            raise AssistantError(tr("This API key isn't allowed to use that Claude model.")) from exc
         except a.NotFoundError as exc:
-            raise AssistantError(f"Claude doesn't know the model “{self.model}”. Choose another in Settings.") from exc
+            raise AssistantError(tr("Claude doesn't know the model “{model}”. Choose another in Settings.").format(model=self.model)) from exc
         except a.RateLimitError as exc:
-            raise AssistantError("Claude is busy or your account's limit was reached. Try again in a minute.") from exc
+            raise AssistantError(tr("Claude is busy or your account's limit was reached. Try again in a minute.")) from exc
         except a.APIStatusError as exc:
-            raise AssistantError(f"Claude reported a problem ({exc.status_code}). Try again later.") from exc
+            raise AssistantError(tr("Claude reported a problem ({status_code}). Try again later.").format(status_code=exc.status_code)) from exc
         except a.APIConnectionError as exc:
-            raise AssistantError("Couldn't reach Claude. Check your internet connection.") from exc
+            raise AssistantError(tr("Couldn't reach Claude. Check your internet connection.")) from exc
         if final.stop_reason == "refusal":
-            raise AssistantError("Claude declined to work on this transcript.")
+            raise AssistantError(tr("Claude declined to work on this transcript."))
         return "".join(b.text for b in final.content if b.type == "text").strip()
 
 
@@ -233,11 +231,11 @@ class OpenAIWriter(Writer):
         label, _proto, default_address, needs_key = SERVICES[service]
         self.base = (address or default_address).rstrip("/")
         if not self.base:
-            raise AssistantError("Enter the service's address in Settings › Assistant.")
+            raise AssistantError(tr("Enter the service's address in Settings › Assistant."))
         if needs_key and not key:
-            raise AssistantError(f"Add your {label.split(' (')[0]} API key in Settings › Assistant.")
+            raise AssistantError(tr("Add your {value} API key in Settings › Assistant.").format(value=label.split(' (')[0]))
         if not model:
-            raise AssistantError("Choose a model in Settings › Assistant.")
+            raise AssistantError(tr("Choose a model in Settings › Assistant."))
         self.key, self.model, self.service = key, model, service
         self.local_server = service in ("ollama", "lmstudio") or self.base.startswith(("http://localhost",
                                                                                         "http://127."))
@@ -298,16 +296,16 @@ def _http_problem(exc: Exception, service: str) -> AssistantError:
     name = SERVICES[service][0].split(" (")[0]
     if isinstance(exc, HTTPError):
         if exc.code in (401, 403):
-            return AssistantError(f"{name} didn't accept the API key. Check it in Settings › Assistant.")
+            return AssistantError(tr("{name} didn't accept the API key. Check it in Settings › Assistant.").format(name=name))
         if exc.code == 404:
-            return AssistantError(f"{name} doesn't know that model or address. Check Settings › Assistant.")
+            return AssistantError(tr("{name} doesn't know that model or address. Check Settings › Assistant.").format(name=name))
         if exc.code == 429:
-            return AssistantError(f"{name} is busy or your account's limit was reached. Try again in a minute.")
-        return AssistantError(f"{name} reported a problem ({exc.code}). Try again later.")
+            return AssistantError(tr("{name} is busy or your account's limit was reached. Try again in a minute.").format(name=name))
+        return AssistantError(tr("{name} reported a problem ({code}). Try again later.").format(name=name, code=exc.code))
     if isinstance(exc, (URLError, OSError)):
         if service in ("ollama", "lmstudio"):
-            return AssistantError(f"Couldn't reach {name}. Make sure it is running on this computer.")
-        return AssistantError(f"Couldn't reach {name}. Check your internet connection.")
+            return AssistantError(tr("Couldn't reach {name}. Make sure it is running on this computer.").format(name=name))
+        return AssistantError(tr("Couldn't reach {name}. Check your internet connection.").format(name=name))
     return AssistantError(f"{name}: {exc}")
 
 
@@ -424,7 +422,7 @@ def translate_markdown(text: str, target: str, progress: Progress | None = None,
     parts = [keep.match(line).groups() for line in lines]
     todo = [i for i, (_, rest) in enumerate(parts) if re.search(r"\w", rest)]
     if progress:
-        progress(f"Translating the summary into {language_name(target)}…", -1)
+        progress(tr("Translating the summary into {language_name}…").format(language_name=language_name(target)), -1)
     done = translate([parts[i][1].replace("**", "") for i in todo], "en", target, None, None, cancel)
     out = [prefix + rest for prefix, rest in parts]
     for i, t in zip(todo, done, strict=True):
@@ -441,7 +439,7 @@ def _summarise(writer: Writer, segments, speakers=None, language: str | None = N
     budget = writer.context - 2500
     if tokens("\n".join(lines)) <= budget:
         if progress:
-            progress("Writing the summary…", -1)
+            progress(tr("Writing the summary…"), -1)
         return tidy(writer.chat(system, [{"role": "user", "content": "Transcript:\n" + "\n".join(lines)}],
                                 on_text, cancel, max_tokens=1800))
     # Too long to read at once: take notes on each part, then summarise the notes.
@@ -452,11 +450,11 @@ def _summarise(writer: Writer, segments, speakers=None, language: str | None = N
                    "decisions, tasks and deadlines. Only what this part says.")
     for i, group in enumerate(groups, 1):
         if progress:
-            progress(f"Reading part {i} of {len(groups)}…", (i - 1) / (len(groups) + 1))
+            progress(tr("Reading part {i} of {len}…").format(i=i, len=len(groups)), (i - 1) / (len(groups) + 1))
         notes.append(writer.chat(note_system, [{"role": "user", "content": "\n".join(group)}],
                                  None, cancel, max_tokens=900))
     if progress:
-        progress("Writing the summary…", len(groups) / (len(groups) + 1))
+        progress(tr("Writing the summary…"), len(groups) / (len(groups) + 1))
     joined = "\n\n".join(f"Notes on part {i} of {len(notes)}:\n{n}" for i, n in enumerate(notes, 1))
     return tidy(writer.chat(system + "\nYou are given notes on consecutive parts of one recording, not the transcript "
                        "itself; summarise the whole recording.",
@@ -553,13 +551,13 @@ def translate(lines: List[str], source: str, target: str, writer: Writer | None 
     if writer is None:
         if source not in NLLB or target not in NLLB:
             name = language_name(target if target not in NLLB else source) or "that language"
-            raise AssistantError(f"The translation model doesn't know {name}. Use your AI account for it instead.")
+            raise AssistantError(tr("The translation model doesn't know {name}. Use your AI account for it instead.").format(name=name))
         model, tok = _local_translator(progress, cancel)
     for i in range(0, len(lines), batch):
         if cancel is not None and cancel.is_set():
             raise Cancelled
         if progress:
-            progress(f"Translating… {i:,} of {len(lines):,} lines", i / max(len(lines), 1))
+            progress(tr("Translating… {i:,} of {len:,} lines").format(i=i, len=len(lines)), i / max(len(lines), 1))
         chunk = lines[i:i + batch]
         done = (_nllb(model, tok, chunk, NLLB[source], NLLB[target]) if writer is None
                 else _llm_translate(writer, chunk, source, target, cancel))

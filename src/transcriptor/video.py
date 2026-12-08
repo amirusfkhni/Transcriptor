@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import core
+from .i18n import tr
 
 
 class VideoError(RuntimeError):
@@ -83,12 +84,12 @@ def burn(media: Path, cues, out: Path, progress: Callable[[float], None] | None 
         src = av.open(str(media))
         snd = av.open(str(audio or media))
     except Exception as exc:
-        raise VideoError(f"The video couldn't be opened: {exc}") from exc
+        raise VideoError(tr("The video couldn't be opened: {exc}").format(exc=exc)) from exc
     tmp = out.with_name(out.name + ".part.mp4")
     dst = None
     try:
         if not src.streams.video:
-            raise VideoError("This recording has no picture, so there is nothing to put subtitles on.")
+            raise VideoError(tr("This recording has no picture, so there is nothing to put subtitles on."))
         vin = src.streams.video[0]
         vin.thread_type = "AUTO"
         ain = snd.streams.audio[0] if snd.streams.audio else None
@@ -169,7 +170,7 @@ def burn(media: Path, cues, out: Path, progress: Callable[[float], None] | None 
     except (core.StopTranscription, VideoError):
         raise
     except Exception as exc:
-        raise VideoError(f"The subtitled video couldn't be made: {exc}") from exc
+        raise VideoError(tr("The subtitled video couldn't be made: {exc}").format(exc=exc)) from exc
     finally:
         for c in (dst, src, snd):
             try:

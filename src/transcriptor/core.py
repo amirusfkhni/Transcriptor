@@ -396,7 +396,9 @@ def format_duration(seconds: float) -> str:
     seconds = int(max(seconds, 0))
     h, rem = divmod(seconds, 3600)
     m, s = divmod(rem, 60)
-    return f"{h}h {m:02d}m {s:02d}s" if h else f"{m}m {s:02d}s"
+    from .i18n import tr  # "1h 02m 00s", in the app's language
+    return (tr("{h}h {m:02d}m {s:02d}s").format(h=h, m=m, s=s) if h
+            else tr("{m}m {s:02d}s").format(m=m, s=s))
 
 
 # --------------------------------------------------------------------------- #
