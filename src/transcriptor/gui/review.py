@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionSlider,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -441,6 +442,23 @@ class LineEditor(QPlainTextEdit):
         return super().event(e)
 
 
+class SeekSlider(QSlider):
+    """A time bar that jumps to where it is clicked (and can still be dragged from there)."""
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self.isEnabled():
+            opt = QStyleOptionSlider()
+            self.initStyleOption(opt)
+            groove = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
+            handle = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+            if not handle.contains(e.position().toPoint()):
+                span = groove.width() - handle.width()
+                x = e.position().x() - groove.x() - handle.width() / 2
+                value = QStyle.sliderValueFromPosition(self.minimum(), self.maximum(), int(x), max(span, 1))
+                self.setValue(value)                     # the handle is now under the mouse: drag from here
+        super().mousePressEvent(e)
+
+
 class ReviewTable(QTableView):
     scrolled_by_user = Signal()
     zoom = Signal(int)                       # Ctrl+wheel: larger (+1) or smaller (-1) text
@@ -594,11 +612,17 @@ class ReviewView(QWidget):
         self.table.scrolled_by_user.connect(self._user_scrolled)
         self.table.space_pressed.connect(self.toggle_play)
         self.table.zoom.connect(self.zoom.emit)
+        self.back_to_line = IconButton("Back to the playing line", "arrow-down", variant="primary",
+                                       color="on_accent", size=14, parent=self.table)
+        self.back_to_line.clicked.connect(self.follow_playhead)
+        self.back_to_line.hide()
+        self.table.verticalScrollBar().valueChanged.connect(lambda *_: self._refresh_back_button())
+        self._pending_play: float | None = None
         col.addWidget(self.table, 1)
         outer.addWidget(self._build_player_bar())
 
-        for keys, action in (("Ctrl+Space", self.toggle_play), ("Alt+Left", lambda: self.player.skip(-5)),
-                             ("Alt+Right", lambda: self.player.skip(5)), ("Ctrl+S", self.save),
+        for keys, action in (("Ctrl+Space", self.toggle_play), ("Alt+Left", lambda: self._skip(-5)),
+                             ("Alt+Right", lambda: self._skip(5)), ("Ctrl+S", self.save),
                              ("Ctrl+1", lambda: self.show_tab("transcript")), ("Ctrl+2", lambda: self.show_tab("summary")),
                              ("Ctrl+3", lambda: self.show_tab("translation"))):
             QShortcut(QKeySequence(keys), self, activated=action, context=Qt.WidgetWithChildrenShortcut)
@@ -609,24 +633,29 @@ class ReviewView(QWidget):
         row = QHBoxLayout(bar)
         row.setContentsMargins(12, 8, 12, 10)
         row.setSpacing(6)
-        self.back_btn = IconButton("", "back-5", variant="ghost", color="text2", size=19,
+        self.back_btn = IconButton("", "back-5", variant="ghost", color="text2", size=18,
                                    tooltip="Back 5 seconds  (Alt+Left)")
-        self.back_btn.clicked.connect(lambda: self.player.skip(-5))
-        self.play_btn = IconButton("", "play", variant="ghost", color="accent", size=22,
+        self.back_btn.clicked.connect(lambda: self._skip(-5))
+        self.play_btn = IconButton("", "play", variant="ghost", color="accent", size=20,
                                    tooltip="Play or pause  (Space, or Ctrl+Space while typing)")
         self.play_btn.clicked.connect(self.toggle_play)
-        self.fwd_btn = IconButton("", "forward-5", variant="ghost", color="text2", size=19,
+        self.fwd_btn = IconButton("", "forward-5", variant="ghost", color="text2", size=18,
                                   tooltip="Forward 5 seconds  (Alt+Right)")
-        self.fwd_btn.clicked.connect(lambda: self.player.skip(5))
+        self.fwd_btn.clicked.connect(lambda: self._skip(5))
+        for b in (self.back_btn, self.play_btn, self.fwd_btn):
+            b.setFixedSize(36, 34)
         self.clock = label("0:00", "muted")
-        self.clock.setMinimumWidth(84)
-        self.slider = QSlider(Qt.Horizontal)
+        self.clock.setMinimumWidth(92)
+        self.clock.setAlignment(Qt.AlignCenter)
+        self.slider = SeekSlider(Qt.Horizontal)
         self.slider.setCursor(Qt.PointingHandCursor)
-        self.slider.sliderReleased.connect(lambda: self.player.seek(self.slider.value() / 1000))
+        self.slider.setToolTip("Click or drag to jump to any moment")
+        self.slider.sliderReleased.connect(lambda: self._seek(self.slider.value() / 1000))
         self.slider.sliderMoved.connect(lambda v: self.clock.setText(self._clock_text(v / 1000)))
         self.repeat_btn = IconButton("", "repeat", variant="toggle", color="text2", size=17,
                                      tooltip="Repeat the line being played")
         self.repeat_btn.setCheckable(True)
+        self.repeat_btn.setFixedSize(36, 34)
         self.repeat_btn.toggled.connect(self._on_repeat)
         self.speed = ComboBox()
         for r in RATES:
@@ -635,8 +664,12 @@ class ReviewView(QWidget):
         self.speed.setMinimumContentsLength(4)
         self.speed.setFixedWidth(84)
         self.speed.currentIndexChanged.connect(self._on_speed)
+        transport = QHBoxLayout()
+        transport.setSpacing(2)
         for w in (self.back_btn, self.play_btn, self.fwd_btn):
-            row.addWidget(w)
+            transport.addWidget(w)
+        row.setSpacing(8)
+        row.addLayout(transport)
         row.addWidget(self.clock)
         row.addWidget(self.slider, 1)
         row.addWidget(self.repeat_btn)
@@ -686,6 +719,8 @@ class ReviewView(QWidget):
         return True
 
     def close(self):
+        self._pending_play = None
+        self.back_to_line.hide()
         self.summary.clear()
         self.translation.clear()
         self.player.close()
@@ -713,7 +748,12 @@ class ReviewView(QWidget):
         self.tabs.set_value(name)
         self.pages.setCurrentWidget({"summary": self.summary, "translation": self.translation}.get(
             name, self.transcript_page))
+        self._refresh_back_button()
         self.tab_changed.emit(name)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._refresh_back_button()
 
     @property
     def tab(self) -> str:
@@ -751,6 +791,9 @@ class ReviewView(QWidget):
         self._enable_player(True)
         self.slider.setRange(0, int(self.player.duration * 1000))
         self._on_position(0.0)
+        if self._pending_play is not None:
+            at, self._pending_play = self._pending_play, None
+            self.play_from(at)
 
     def _enable_player(self, on: bool):
         for w in self.player_controls:
@@ -802,7 +845,59 @@ class ReviewView(QWidget):
             self.player.play(self.model.rows[row]["start"])
         else:                                            # resume, a little before where it paused
             self.player.toggle(rewind=RESUME_REWIND)
+        self.follow_playhead()
+
+    def play_from(self, seconds: float):
+        """Play from *seconds*, showing that line (waits for the recording if it is still loading)."""
+        if self.model is None:
+            return
+        if not self.player.loaded:
+            self._pending_play = seconds
+            return
+        row = self.model.locate(seconds)[0]
+        if row >= 0:
+            self.table.setCurrentIndex(self.model.index(row, 1))
+            self._loop_row = row
+        self.player.play(seconds)
+        self.follow_playhead(seconds)
+
+    def _skip(self, delta: float):
+        if self.player.loaded:
+            self.player.skip(delta)
+            self.follow_playhead(self.player.current())
+
+    def _seek(self, seconds: float):
+        self.player.seek(seconds)
+        self.follow_playhead(seconds)
+
+    def follow_playhead(self, seconds: float | None = None):
+        """Follow the recording again and bring the line being played into view."""
         self.follow = True
+        if self.model is None:
+            return
+        if seconds is not None:
+            self.model.set_playhead(seconds)
+        if self.model.current >= 0 and not self.table.editing:
+            self.table.scrollTo(self.model.index(self.model.current, 1), QAbstractItemView.PositionAtCenter)
+        self._refresh_back_button()
+
+    def _refresh_back_button(self):
+        """Offer the way back to the playing line while the user looks elsewhere."""
+        b = self.back_to_line
+        show = False
+        if (self.model is not None and not self.follow and self.player.loaded and self.model.current >= 0
+                and self.pages.currentWidget() is self.transcript_page):
+            rect = self.table.visualRect(self.model.index(self.model.current, 1))
+            show = not self.table.viewport().rect().intersects(rect)
+            if show:
+                below = rect.top() >= self.table.viewport().height()
+                b.set_icon_name("arrow-down" if below else "arrow-up", "on_accent")
+        if show:
+            b.adjustSize()
+            vp = self.table.viewport().geometry()
+            b.move(vp.x() + (vp.width() - b.width()) // 2, vp.bottom() - b.height() - 14)
+            b.raise_()
+        b.setVisible(show)
 
     def _on_position(self, seconds: float):
         if self.model is None:
@@ -816,6 +911,8 @@ class ReviewView(QWidget):
         self.translation.set_playhead(seconds)
         if moved and self.follow and not self.table.editing and self.model.current >= 0:
             self.table.scrollTo(self.model.index(self.model.current, 1), QAbstractItemView.EnsureVisible)
+        if moved and not self.follow:
+            self._refresh_back_button()
         if not self.slider.isSliderDown():
             self.slider.blockSignals(True)
             self.slider.setValue(int(seconds * 1000))
@@ -840,7 +937,8 @@ class ReviewView(QWidget):
         self.speed.setCurrentIndex(i if i >= 0 else self.speed.findData(1.0))
 
     def _user_scrolled(self):
-        self.follow = False                              # until the next click or Play
+        self.follow = False                              # until the next click, seek or Play
+        QTimer.singleShot(0, self, self._refresh_back_button)
 
     def _clock_text(self, seconds: float) -> str:
         return f"{core.format_clock(seconds)} / {core.format_clock(self.player.duration)}"

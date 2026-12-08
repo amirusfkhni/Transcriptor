@@ -262,6 +262,7 @@ class MainWindow(QMainWindow):
         self.queue = QueueView()
         self.queue.setModel(self.model)
         self.queue.contextRequested.connect(self._show_item_menu)
+        self.queue.listenRequested.connect(self._listen_queue_row)
         self.queue.deleteRequested.connect(self.remove_selected)
         self.queue.doubleClicked.connect(lambda idx: self.open_transcript(self.model.items[idx.row()]))
         self.queue.selectionModel().selectionChanged.connect(lambda *_: self._on_queue_selection())
@@ -280,6 +281,7 @@ class MainWindow(QMainWindow):
         self.history.message.connect(lambda text, kind: self.toast.show_message(text, kind))
         self.history.renamed.connect(self._on_outputs_renamed)
         self.history.view.selectionModel().selectionChanged.connect(lambda *_: self._on_history_selection())
+        self.history.view.listenRequested.connect(self._listen_history_row)
         self.history_search.textChanged.connect(self.history.model.set_query)
         self.history_more.clicked.connect(self._show_history_menu)
         self.pages = QStackedWidget()
@@ -342,6 +344,8 @@ class MainWindow(QMainWindow):
         self.review.report.connect(self.report_problem)
         self.review.open_settings.connect(self.open_settings)
         self.review.tab_changed.connect(self._on_review_tab)
+        self.review.player.playing_changed.connect(self._on_review_playing)
+        self.transcript.line_clicked.connect(self._on_live_line_clicked)
         self.body = QStackedWidget()
         self.body.addWidget(self.transcript)
         self.body.addWidget(self.review)
@@ -1329,7 +1333,7 @@ class MainWindow(QMainWindow):
                 self.queue.scroll_to_item(self.running)
             if not self.reviewing:
                 self.file_label.setText(d["name"])
-            self.transcript.add_file(d["name"])
+            self.transcript.add_file(d["name"], d["media"])
             self._update_overall()
         elif kind == "info":
             self.file_lang = d["language"] or ""
@@ -1353,6 +1357,7 @@ class MainWindow(QMainWindow):
                 it.resume_at, it.resume_pct = None, 0.0
                 it.outputs = list(d.get("paths") or [d["path"]])
                 self._record_history(it, it.outputs)       # on disk now: survives even a crash
+                self.transcript.playable.add(it.path)
                 m.touch(it)
             self.redo.discard(d["media"])
             if it:
@@ -1427,6 +1432,49 @@ class MainWindow(QMainWindow):
             self.stats_label.setText("")
 
     # -- the assistant and problem reports ------------------------------------------- #
+    # -- listening: from the live transcript, or a row's Listen button ------------- #
+    def _on_live_line_clicked(self, media, start: float):
+        it = self.model.find(media)
+        if it is None or it.status != DONE or not it.outputs:
+            if it is not None and it.status in (PENDING, RUNNING):
+                self.toast.show_message("You can listen and correct once this file is finished")
+            return
+        self._listen(it.path, it.outputs, start)
+
+    def _listen_queue_row(self, row: int):
+        it = self.model.items[row]
+        self._listen(it.path, it.outputs, None, select=lambda: self.queue.setCurrentIndex(self.model.index(row)))
+
+    def _listen_history_row(self, row: int):
+        e = self.history.model.entry_at(row)
+        if e is not None:
+            self._listen(e.media_path, e.outputs, None,
+                         select=lambda: self.history.view.setCurrentIndex(self.history.model.index(row)))
+
+    def _listen(self, media, outputs, start, select=None):
+        """Open *media*'s transcript beside its recording and play (from *start*, or toggle)."""
+        media = Path(media)
+        if self.reviewing and self.shown and self.shown[0] == media:
+            if start is None:
+                self.review.toggle_play()
+            else:
+                self.review.play_from(start)
+            return
+        if select is not None:
+            select()                       # selecting a finished row opens its transcript
+        if not (self.reviewing and self.shown and self.shown[0] == media):
+            if not self.show_transcript_of(media, outputs):
+                return
+        self.review.show_tab("transcript")
+        self.review.play_from(start or 0.0)
+
+    def _on_review_playing(self, playing: bool):
+        media = self.shown[0] if (playing and self.shown) else None
+        self.queue.playing_path = media
+        self.history.view.playing_path = media
+        self.queue.viewport().update()
+        self.history.view.viewport().update()
+
     def _on_review_tab(self, tab: str):
         self.times_btn.setVisible(tab == "transcript")
 

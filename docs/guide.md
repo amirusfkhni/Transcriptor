@@ -107,17 +107,25 @@ another folder, pick one you used recently, or open the output folder.
 
 ## Reading and correcting a transcript
 
-Click a finished file, in the queue or in History, to open its transcript next to its recording. **Back to live**
-(or `Esc`) returns to the file being transcribed.
+There are three ways to open a finished file's transcript next to its recording:
+
+- **Click any line of it in the live transcript.** It opens right there and plays from that line.
+- **Press the round play button** on a finished file in the Queue or History (it appears when you point at the
+  file or select it). Press it again to pause.
+- **Click the file** in the Queue or History to open it without playing.
+
+**Back to live** (or `Esc`) returns to the file being transcribed.
 
 **Listen along.** Click any word and the recording plays from that exact word. The line being played is shaded,
-the word being said is highlighted, and the list follows along. Click a line's time to play it from its start.
+the word being said is highlighted, and the list follows along. Click a line's time to play it from its start. If
+you scroll away to read elsewhere, the list stops following; **Back to the playing line** brings you back, and so
+does moving through the recording with the time bar or the 5-second buttons.
 
 | Control | What it does |
 | --- | --- |
 | **Play / Pause** (`Space`, or `Ctrl+Space` while typing) | Starts and stops. After a pause it resumes a second earlier, so you catch the last words again. Choose another line first and it plays from there. |
 | **Back 5 s / Forward 5 s** (`Alt+←` / `Alt+→`) | Jumps back or ahead. |
-| **Seek bar** | Drag to any moment. |
+| **Time bar** | Click anywhere on it to jump there, or drag. |
 | **Repeat** | Plays the current line over and over, for a passage that is hard to make out. |
 | **Speed** | 0.5× to 2×. Slowed down or sped up, the voice keeps its natural pitch. |
 
