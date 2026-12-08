@@ -14,7 +14,8 @@
 - [Video links](#video-links)
 - [Watching a folder](#watching-a-folder)
 - [Stop and resume](#stop-and-resume)
-- [History](#history)
+- [Exporting and converting](#exporting-and-converting)
+- [Library](#library)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Graphics cards](#graphics-cards)
 - [Installing, updating and uninstalling](#installing-updating-and-uninstalling)
@@ -40,6 +41,10 @@ from the beginning, show it in File Explorer.
 
 Open Settings with the button at the top right (`Ctrl+,`). It also shows your current choice at a glance.
 
+**Saved settings** at the top switch everything in one click. Set things up for a kind of recording (say, Persian
+lectures saved as SRT and Word, with speaker labels), press **Save as…** and give it a name such as "Lectures".
+Pick it from the list next time; the bin deletes it.
+
 | Setting | What it does |
 | --- | --- |
 | **Quality** | *Fast*, *Balanced* (recommended) or *Best*. See [quality and models](#quality-and-models). *Custom* lets you pick the model and the speed yourself. |
@@ -47,6 +52,7 @@ Open Settings with the button at the top right (`Ctrl+,`). It also shows your cu
 | **Result** | *Same language*, or speech in any language written in *English*. |
 | **Names and terms** | Words Whisper may not know, such as people, places and jargon, so they come out spelled right. |
 | **Remove made-up text** | Leaves out lines Whisper invents over silence or music, like "Thanks for watching", and stops it repeating itself. On by default. |
+| **Reduce background noise** | Turns down a steady hum, fan, hiss or room noise before transcribing. Leave it off for clear recordings: Whisper copes with some noise by itself. |
 | **Label speakers** | Marks who is talking. See [speaker labels](#speaker-labels). Off by default. |
 | **Save as** | Any mix of TXT, Word, PDF, Timestamps, SRT, VTT and JSON. See [output formats](#output-formats). |
 | **File name** | How transcripts are named. See [naming](#naming-and-saving-transcripts). |
@@ -228,6 +234,15 @@ Press `Ctrl+L` (or *Add files → Video link…*), paste a link to a video on Yo
 folder you chose for transcripts, or to your Downloads folder, and is then added to the queue under the video's
 title.
 
+Two options in the same window:
+
+- **Use the video's own subtitles when it has them.** If the video's makers added subtitles, they become the
+  transcript straight away, in every format you chose, without transcribing. Automatic captions are not used:
+  Transcriptor's own transcript is better than those. With a *Spoken language* set in Settings, subtitles in that
+  language are chosen.
+- **Also make a copy of the video with the subtitles on it.** The picture is downloaded too, and when the
+  transcript is ready, "… (subtitled).mp4" is saved next to the audio.
+
 The first time, a small helper program that reads video links ([yt-dlp](https://github.com/yt-dlp/yt-dlp)) is
 downloaded. It keeps itself up to date, so links keep working when sites change. Videos that need a sign-in can't be
 downloaded.
@@ -252,14 +267,40 @@ Press **Stop** at any time. The file that was running shows *Paused at 12:34*, a
   removed when the file finishes.
 - Changed your mind? Right-click the file and choose **Restart from the beginning**.
 
-## History
+## Exporting and converting
 
-The **History** tab (`Ctrl+H`) lists everything you have transcribed, newest first and grouped by day. Search by
-name, and for any entry open the transcript, show it in File Explorer, or show the original recording. Right-click
-for *Transcribe again*, *Rename transcript…* and *Remove from history*.
+**Export** (`Ctrl+E`), above a finished transcript, saves it as it is now, with your corrections and speakers'
+names, in any of these:
 
-Finished files stay in the queue while the app is open, and move to History once they leave it: when you remove
-or clear them, or when the app closes. Clearing the history never deletes transcripts.
+| Format | Good for |
+| --- | --- |
+| Plain text, Word, PDF | Reading, editing, printing and sharing |
+| Markdown | Notes apps such as Obsidian or Notion; marked moments come along |
+| **Web page** | One file that opens in any browser: click a line to hear it, and the line being played is shaded. Tick *Include the recording* to put the sound inside the page (about 3 MB for 10 minutes). |
+| SRT, WebVTT, ASS | Subtitles for players, editors and Aegisub |
+| LRC | Lines that light up in music players |
+| Text with timestamps, Spreadsheet (TSV), JSON | Lists, Excel or Google Sheets, and programs |
+| oTranscribe, ELAN | To carry on in oTranscribe, or for linguistic annotation |
+| **Video with subtitles** | For a video: a copy with the subtitles burned into the picture, so they show everywhere, even on sites that don't take subtitle files. Choose the text size. It takes about as long as playing the video, or less. |
+
+On the Translation tab, Export saves the translation instead.
+
+**Convert a transcript or subtitle file** (*Add files → Convert…*) opens a transcript made anywhere (SRT, WebVTT,
+ASS, LRC, JSON, TSV, oTranscribe, text or Word) and saves it as any of the formats above.
+
+## Library
+
+The **Library** tab (`Ctrl+H`) lists everything you have transcribed, newest first and grouped by day.
+
+- **Search** finds files by name, and also by what was said: type three letters or more and every transcript is
+  searched, with the words around the match shown under the file. Open it and Find takes you straight to them.
+- **Tags**: right-click files and choose *Tags…* to label them, such as "Lectures" or "Week 3". Search `#lectures`
+  to list them; tags and words combine, as in `#lectures thylakoid`.
+- For any file, open the transcript, show it in File Explorer, or show the original recording. Right-click for
+  *Transcribe again*, *Rename transcript…*, *Tags…* and *Remove from history*.
+
+Finished files stay in the queue while the app is open, and move to the Library once they leave it: when you
+remove or clear them, or when the app closes. Removing them from the Library never deletes transcripts.
 
 ## Keyboard shortcuts
 
@@ -280,6 +321,7 @@ or clear them, or when the app closes. Clearing the history never deletes transc
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | In a finished transcript: the Transcript, Summary or Translation tab |
 | `Ctrl+Z` / `Ctrl+Y` | In a finished transcript: undo / redo a change |
 | `Ctrl+R` | In a finished transcript: find and replace |
+| `Ctrl+E` | In a finished transcript: export |
 | `M` (or `Ctrl+M`) | In a finished transcript: mark the moment being played |
 
 ## Graphics cards

@@ -148,6 +148,7 @@ class SubtitleCheckDialog(_Dialog):
                  "one to hear it; split long lines or shorten fast ones, then check again.")
         super().__init__("Subtitle check", intro, parent, 560)
         self.list = QListWidget()
+        self.list.setObjectName("IssueList")
         self.list.setVisible(bool(issues))
         self.list.setMinimumHeight(260 if issues else 0)
         for start, _end, _kind, text in issues:

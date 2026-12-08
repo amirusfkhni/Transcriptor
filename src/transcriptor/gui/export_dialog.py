@@ -1,0 +1,285 @@
+"""Export a finished transcript (or convert a transcript file) into any format, including a web
+page that plays the recording and a video with the subtitles burned in."""
+
+import subprocess
+import sys
+import threading
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QProgressBar,
+    QVBoxLayout,
+)
+
+from .. import core, exports, video
+from . import winfx
+from .theme import theme
+from .widgets import IconButton, Segmented, label
+
+VIDEO = "video"
+
+
+@dataclass
+class Source:
+    """What is exported: a transcript and, if there is one, its recording."""
+    segments: list
+    words: list | None = None
+    speakers: list | None = None
+    meta: dict = field(default_factory=dict)
+    media: Path | None = None
+    name: str = "Transcript"
+
+    @property
+    def timed(self) -> bool:
+        return bool(self.segments) and all(s >= 0 for s, _e, _t in self.segments)
+
+
+class _Worker(QObject):
+    progress = Signal(float)
+    finished = Signal(str, str, str)          # path ("" if not), error message, details
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.cancel = threading.Event()
+
+    def run(self, work):
+        def go():
+            try:
+                path = work(self.progress.emit, self.cancel)
+            except core.StopTranscription:
+                self.finished.emit("", "", "")
+            except video.VideoError as exc:
+                self.finished.emit("", str(exc), traceback.format_exc())
+            except Exception as exc:
+                self.finished.emit("", f"The export failed: {exc}", traceback.format_exc())
+            else:
+                self.finished.emit(str(path), "", "")
+        threading.Thread(target=go, name="export", daemon=True).start()
+
+
+class ExportDialog(QDialog):
+    problem = Signal(str, str)
+
+    def __init__(self, source: Source, parent=None, converting: bool = False, last: str = "docx"):
+        super().__init__(parent)
+        self.src = source
+        title = "Convert a transcript" if converting else "Export"
+        self.setWindowTitle(title)
+        self.setMinimumWidth(560)
+        self.chosen = last
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 20, 24, 18)
+        root.setSpacing(8)
+        root.addWidget(label(title, "title"))
+        intro = (f"“{source.name}” as another kind of file. Everything is kept: the text, the times and the "
+                 "speakers." if converting else
+                 f"Save “{source.name}” as it is now, with your corrections and speakers' names.")
+        root.addWidget(label(intro, "muted", wrap=True))
+
+        self.list = QListWidget()
+        self.list.setObjectName("ExportList")
+        self.list.setMinimumHeight(260)
+        self.can_video = bool(source.media and source.timed and video.has_video(source.media))
+        for key, _suffix, name, desc in exports.EXPORTS + [(VIDEO, ".mp4", "Video with subtitles", "")]:
+            if key == VIDEO and not self.can_video:
+                continue
+            item = QListWidgetItem(f"{name}  —  {desc or 'the video, with the subtitles burned in'}")
+            item.setData(Qt.UserRole, key)
+            if key in exports.NEEDS_TIMES and not source.timed:
+                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                item.setToolTip("This transcript has no times, which this format needs.")
+            self.list.addItem(item)
+        self.list.currentItemChanged.connect(lambda *_: self._on_format())
+        root.addWidget(self.list, 1)
+
+        self.audio = QCheckBox("Include the recording, so the page plays it (adds about 3 MB for 10 minutes)")
+        self.audio.setChecked(True)
+        self.audio.toggled.connect(lambda *_: None)
+        root.addWidget(self.audio)
+        self.size_row = QHBoxLayout()
+        self.size_label = label("Subtitle size", "label")
+        self.size = Segmented([("0.045", "Small", ""), ("0.055", "Medium", ""), ("0.07", "Large", "")])
+        self.size.set_value("0.055")
+        self.size_row.addWidget(self.size_label)
+        self.size_row.addWidget(self.size, 1)
+        root.addLayout(self.size_row)
+
+        root.addWidget(label("Save as", "label"))
+        row = QHBoxLayout()
+        self.path = QLineEdit()
+        browse = IconButton("Browse", "folder", size=16, color="text")
+        browse.clicked.connect(self._browse)
+        row.addWidget(self.path, 1)
+        row.addWidget(browse)
+        root.addLayout(row)
+
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.hide()
+        root.addWidget(self.bar)
+        self.status = label("", "caption", wrap=True)
+        root.addWidget(self.status)
+
+        foot = QHBoxLayout()
+        self.show_btn = IconButton("Show in folder", "folder", variant="ghost", color="text2", size=15)
+        self.show_btn.clicked.connect(self._show)
+        self.show_btn.hide()
+        foot.addWidget(self.show_btn)
+        foot.addStretch()
+        self.close_btn = IconButton("Close")
+        self.close_btn.clicked.connect(self._close)
+        foot.addWidget(self.close_btn)
+        self.go = IconButton("Export", "download", variant="primary", color="on_accent")
+        self.go.setDefault(True)
+        self.go.clicked.connect(self.export)
+        foot.addWidget(self.go)
+        root.addLayout(foot)
+
+        self.worker: _Worker | None = None
+        self.saved: Path | None = None
+        start = next((i for i in range(self.list.count())
+                      if self.list.item(i).data(Qt.UserRole) == last and self.list.item(i).flags() & Qt.ItemIsEnabled),
+                     0)
+        self.list.setCurrentRow(start)
+        theme.changed.connect(self._style_titlebar)
+
+    # -- choices ----------------------------------------------------------------- #
+    @property
+    def fmt(self) -> str:
+        item = self.list.currentItem()
+        return item.data(Qt.UserRole) if item else "txt"
+
+    def _suffix(self, fmt) -> str:
+        return ".mp4" if fmt == VIDEO else exports.SUFFIX[fmt]
+
+    def _default_path(self, fmt) -> Path:
+        base = self.src.media if self.src.media else Path(self.src.meta.get("_from") or Path.home() / "Transcript")
+        stem = Path(base).stem
+        if fmt == VIDEO:
+            stem += " (subtitled)"
+        out = Path(base).with_name(stem + self._suffix(fmt))
+        if self.src.meta.get("_from") and out == Path(self.src.meta["_from"]):
+            out = out.with_name(stem + " (converted)" + self._suffix(fmt))
+        return out
+
+    def _on_format(self):
+        fmt = self.fmt
+        self.chosen = fmt
+        self.audio.setVisible(fmt == "html" and self.src.media is not None and self.src.media.exists())
+        for w in (self.size_label, self.size):
+            w.setVisible(fmt == VIDEO)
+        current = Path(self.path.text()) if self.path.text() else None
+        if current is None or current.parent == Path("."):
+            self.path.setText(str(self._default_path(fmt)))
+        else:
+            name = current.name
+            for _k, suffix, _n, _d in exports.EXPORTS + [(VIDEO, ".mp4", "", "")]:
+                if name.endswith(suffix):
+                    name = name[: -len(suffix)]
+                    break
+            if fmt == VIDEO and not name.endswith(" (subtitled)"):
+                name += " (subtitled)"
+            elif fmt != VIDEO:
+                name = name.removesuffix(" (subtitled)")
+            self.path.setText(str(current.with_name(name + self._suffix(fmt))))
+        self.status.setText("Making the video takes about as long as playing it, or less." if fmt == VIDEO else "")
+
+    def _browse(self):
+        fmt = self.fmt
+        path, _ = QFileDialog.getSaveFileName(self, "Save as", self.path.text(), f"*{self._suffix(fmt)}")
+        if path:
+            if not path.endswith(self._suffix(fmt)):
+                path += self._suffix(fmt)
+            self.path.setText(path)
+
+    # -- exporting ------------------------------------------------------------------ #
+    def export(self):
+        out = Path(self.path.text().strip())
+        if not self.path.text().strip():
+            return
+        fmt, src = self.fmt, self.src
+        include_audio = self.audio.isVisible() and self.audio.isChecked()
+        size = float(self.size.value() or 0.055)
+
+        def work(progress, cancel):
+            out.parent.mkdir(parents=True, exist_ok=True)
+            if fmt == VIDEO:
+                cues = video.subtitle_cues(src.segments, src.words, src.speakers, core.speaker_names(src.meta))
+                return video.burn(src.media, cues, out, progress, cancel, size)
+            progress(-1)
+            return exports.write(fmt, out, src.segments, src.words, src.speakers, src.meta, src.media, include_audio)
+
+        self.go.setEnabled(False)
+        self.list.setEnabled(False)
+        self.bar.show()
+        self.bar.setRange(0, 0 if fmt != VIDEO else 1000)
+        self.bar.setValue(0)
+        self.status.setText("Making the video…" if fmt == VIDEO else "Saving…")
+        self.show_btn.hide()
+        self.close_btn.setText("Stop" if fmt == VIDEO else "Close")
+        self.worker = _Worker(self)
+        self.worker.progress.connect(self._on_progress)
+        self.worker.finished.connect(self._done)
+        self.worker.run(work)
+
+    def _on_progress(self, frac):
+        if frac < 0:
+            self.bar.setRange(0, 0)
+        else:
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(int(frac * 1000))
+            self.status.setText(f"Making the video…  {frac * 100:.0f}%")
+
+    def _done(self, path, error, details):
+        self.worker = None
+        self.go.setEnabled(True)
+        self.list.setEnabled(True)
+        self.bar.hide()
+        self.close_btn.setText("Close")
+        if path:
+            self.saved = Path(path)
+            self.status.setText(f"Saved “{self.saved.name}”.")
+            self.show_btn.show()
+        elif error:
+            self.status.setText(error)
+            self.problem.emit(error, details)
+        else:
+            self.status.setText("Stopped.")
+
+    def _close(self):
+        if self.worker is not None:
+            self.worker.cancel.set()
+            return
+        self.accept()
+
+    def reject(self):
+        if self.worker is not None:
+            self.worker.cancel.set()
+        super().reject()
+
+    def _show(self):
+        if not self.saved:
+            return
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", str(self.saved)])
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.saved.parent)))
+
+    def _style_titlebar(self):
+        winfx.style_titlebar(self, theme.dark, theme.t.window, theme.t.text)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._style_titlebar()

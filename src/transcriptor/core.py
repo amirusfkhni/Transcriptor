@@ -145,6 +145,7 @@ class Settings:
     guard: bool = True                  # drop text Whisper invents from silence and noise
     speakers: int = -1                  # label speakers: -1 off, 0 work out how many, n = n people
     keep_review: bool = False           # keep a private copy of the timings (see write_review)
+    denoise: bool = False               # turn down steady background noise first
 
     def __post_init__(self):
         self.model = model_for(self.model, self.task)
@@ -1643,7 +1644,7 @@ class Engine:
 
     def transcribe(self, media: Path, language: str | None, vad: bool, start: float = 0.0,
                    beam_size: int = 5, prompt: str = '', task: str = 'transcribe',
-                   words: bool = False, guard: bool = False):
+                   words: bool = False, guard: bool = False, denoise: bool = False):
         """Returns (lazy segment iterator, info). Audio is decoded once.
 
         With *start* > 0 transcription begins at that second; segment times stay
@@ -1663,6 +1664,9 @@ class Engine:
             # Without the previous text, the prompt is only remembered as hotwords (every window).
             extra['hotwords' if guard else 'initial_prompt'] = prompt.strip()
         self.last_audio = audio = decode_audio(media)    # kept for telling speakers apart afterwards
+        if denoise:
+            from .denoise import reduce_noise
+            audio = reduce_noise(audio)
         options = dict(beam_size=beam_size, vad_filter=vad, task=task if task in TASKS else 'transcribe',
                        word_timestamps=words, **extra)
         parts = [(a, b) for a, b in split_points(audio) if b / SAMPLE_RATE > start + 0.05]
@@ -1898,6 +1902,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 discard_resume(media, settings.out_dir)
             writer, retry = None, False
             opts = dict(beam_size=settings.beam_size, prompt=settings.prompt, task=settings.task,
+                        **({'denoise': True} if settings.denoise else {}),
                         words=settings.subtitles or settings.guard or settings.keep_review, guard=settings.guard)
             guard = Guard() if settings.guard else None
             try:

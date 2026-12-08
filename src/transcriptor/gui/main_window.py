@@ -26,10 +26,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, core, history, links
+from .. import APP_NAME, core, exports, history, links, video
 from ..config import AppConfig
 from . import icons, winfx
 from .assistant_view import Helper
+from .export_dialog import ExportDialog, Source
 from .history_panel import HistoryPanel
 from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
@@ -118,6 +119,8 @@ class MainWindow(QMainWindow):
         self.links = LinkFetcher(self)          # audio from video links
         self.links.progress.connect(self._on_link_progress)
         self.links.finished.connect(self._on_link_done)
+        self._make_video: dict = {}             # recording -> its video's picture, to subtitle when done
+        self._burning: list = []
         self.jobs = None
         self.running = None            # Item being transcribed
         self.loading = False
@@ -230,14 +233,16 @@ class MainWindow(QMainWindow):
         head.setContentsMargins(12, 14, 12, 8)
         head.setSpacing(8)
         self.queue_tab = IconButton("Queue", variant="tab", tooltip="Files to transcribe")
-        self.history_tab = IconButton("History", variant="tab", tooltip="Files you transcribed  (Ctrl+H)")
+        self.history_tab = IconButton("Library", variant="tab",
+                                      tooltip="Every file you transcribed: search them, inside too  (Ctrl+H)")
         for i, tab in enumerate((self.queue_tab, self.history_tab)):
             tab.setCheckable(True)
             tab.clicked.connect(lambda _=False, page=i: self.show_page(page))
             head.addWidget(tab)
         head.addStretch()
         self.history_search = QLineEdit()
-        self.history_search.setPlaceholderText("Search")
+        self.history_search.setPlaceholderText("Search, or #tag")
+        self.history_search.setToolTip("Search names and what was said in every transcript, or #tags")
         self.history_search.setClearButtonEnabled(True)
         self.history_search.setMaximumWidth(190)
         head.addWidget(self.history_search)
@@ -283,7 +288,9 @@ class MainWindow(QMainWindow):
         self.history.renamed.connect(self._on_outputs_renamed)
         self.history.view.selectionModel().selectionChanged.connect(lambda *_: self._on_history_selection())
         self.history.view.listenRequested.connect(self._listen_history_row)
-        self.history_search.textChanged.connect(self.history.model.set_query)
+        self._search_soon = QTimer(self, singleShot=True, interval=250)        # don't search on every key
+        self._search_soon.timeout.connect(lambda: self.history.model.set_query(self.history_search.text()))
+        self.history_search.textChanged.connect(lambda *_: self._search_soon.start())
         self.history_more.clicked.connect(self._show_history_menu)
         self.pages = QStackedWidget()
         self.pages.addWidget(queue_page)
@@ -328,6 +335,11 @@ class MainWindow(QMainWindow):
                                    color="text2", size=16)
         self.copy_btn.clicked.connect(self.copy_transcript)
         head.addWidget(self.copy_btn)
+        self.export_btn = IconButton("Export", "download", variant="ghost", color="text2", size=16,
+                                     tooltip="Save as another format: Word, subtitles, a web page, a video…  (Ctrl+E)")
+        self.export_btn.clicked.connect(self.export_transcript)
+        self.export_btn.hide()
+        head.addWidget(self.export_btn)
         col.addLayout(head)
         self._head_tools = [self.find_btn, self.times_btn, self.copy_btn]
         self.transcript = TranscriptView()
@@ -445,6 +457,8 @@ class MainWindow(QMainWindow):
         self.add_menu.add("Folder with subfolders…", self.add_folder_recursive, "folder-tree", "Ctrl+Shift+S")
         self.add_menu.addSeparator()
         self.add_menu.add("Video link…", self.add_link, "link", "Ctrl+L")
+        self.add_menu.addSeparator()
+        self.add_menu.add("Convert a transcript or subtitle file…", self.convert_file, "restart")
 
         self.more_menu = Menu(self)
         self.more_menu.add("Select all", self.queue.selectAll, "check", "Ctrl+A")
@@ -480,6 +494,7 @@ class MainWindow(QMainWindow):
         sc("Escape", self._escape)
         sc("Ctrl+F", self.open_find)
         sc("Ctrl+R", self.open_replace)
+        sc("Ctrl+E", self.export_transcript)
         sc("F3", lambda: self._find(next_match=True))
         sc("Shift+F3", lambda: self._find(next_match=True, backwards=True))
         for keys in ("Ctrl+=", "Ctrl++"):
@@ -628,6 +643,92 @@ class MainWindow(QMainWindow):
                                     else "No matches", "ok" if n else "info")
             self._find()
 
+    # -- export and convert ------------------------------------------------------------- #
+    def export_transcript(self):
+        if not self.reviewing:
+            return
+        self._export(self.review.export_source(), converting=False)
+
+    def convert_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Convert a transcript or subtitle file", "",
+                                              f"Transcripts and subtitles ({exports.OPENABLE})")
+        if not path:
+            return
+        found = exports.read(Path(path))
+        if found is None or not found.segments:
+            self.problem(f"“{Path(path).name}” couldn't be read as a transcript or subtitles.", path)
+            return
+        meta = dict(found.meta, file=Path(path).name, _from=path)
+        self._export(Source(found.segments, found.words or None, found.speakers or None, meta, None,
+                            Path(path).name), converting=True)
+
+    def _export(self, source, converting):
+        d = ExportDialog(source, self, converting, self.cfg.last_export)
+        d.problem.connect(self.problem)
+        d.exec()
+        self.cfg.last_export = d.chosen
+        self.cfg.save()
+
+    # -- a video's own subtitles, and subtitled videos ------------------------------------ #
+    def _from_subtitles(self, media: Path, subs: Path, picture=None) -> bool:
+        """Make the transcript from the subtitles a video came with, without transcribing."""
+        found = exports.read(subs)
+        if found is None or not found.segments:
+            return False
+        settings = self.cfg.to_core()
+        lang = next((p for p in subs.suffixes[:-1] if 2 <= len(p) <= 6), "").lstrip(".").split("-")[0]
+        meta = {"file": media.name, "language": lang if lang in core.LANGUAGE_NAMES else (self.cfg.language or ""),
+                "source": "the video's own subtitles"}
+        stem = core.output_stem(media, settings.name_pattern, model="subtitles")
+        outs = [core.output_path(media, settings.out_dir, f, stem) for f in settings.formats]
+        try:
+            for o in outs:
+                o.parent.mkdir(parents=True, exist_ok=True)
+                o.touch()
+            written = core.save_transcript(outs, found.segments, None, meta)
+        except OSError as exc:
+            self.problem(f"Couldn't save the transcript from the video's subtitles: {exc}", traceback.format_exc())
+            return True
+        core.write_review(media, found.segments, None, None, meta, written)
+        subs.unlink(missing_ok=True)
+        self.add_paths([media])
+        it = self.model.find(media)
+        if it is not None:
+            it.status, it.pct, it.outputs, it.note = DONE, 100.0, list(written), ""
+            self._record_history(it, written)
+            self.transcript.playable.add(media)
+            self.model.touch(it)
+        self.toast.show_message(f"Used the video's own subtitles for “{media.stem}”", "ok")
+        if picture:
+            self._burn(media, Path(picture), found.segments, None, None, meta)
+        return True
+
+    def _burn(self, media: Path, picture: Path, segments, words, speakers, meta):
+        """Make “… (subtitled).mp4” in the background."""
+        from .export_dialog import _Worker
+        stem = media.stem
+        out = media.with_name(f"{stem} (subtitled).mp4")
+        cues = video.subtitle_cues(segments, words, speakers, core.speaker_names(meta))
+        worker = _Worker(self)
+        self._burning.append(worker)
+
+        def progress(frac):
+            if not self.runner.is_running():
+                self.status_label.setText(f"Making “{out.name}”  ·  {frac * 100:.0f}%")
+
+        def done(path, error, details):
+            self._burning.remove(worker)
+            if path:
+                picture.unlink(missing_ok=True)
+                self.toast.show_message(f"Saved “{out.name}”", "ok", 4000)
+            elif error:
+                self.problem(error, details)
+            if not self.runner.is_running():
+                self._idle_status()
+        worker.progress.connect(progress)
+        worker.finished.connect(done)
+        worker.run(lambda prog, cancel: video.burn(picture, cues, out, prog, cancel, audio=media))
+
     def _on_unsure_changed(self, on: bool):
         self.cfg.highlight_unsure = on
         self.cfg.save()
@@ -674,7 +775,9 @@ class MainWindow(QMainWindow):
     def _on_history_selection(self):
         sel = self.history.selected()
         if len(sel) == 1 and sel[0].existing_output():
-            self.show_transcript_of(sel[0].media_path, sel[0].outputs)
+            if self.show_transcript_of(sel[0].media_path, sel[0].outputs) and sel[0].id in self.history.model.snippets:
+                self.find_edit.setText(self.history.model.content_query())   # straight to the words found
+                self.open_find()
         elif self.reviewing and not self.review.dirty:
             self.show_live()
 
@@ -700,6 +803,7 @@ class MainWindow(QMainWindow):
         self.file_label.setText(Path(media).name)
         self.live_btn.setText("Back to live" if self.runner.is_running() else "Close")
         self.live_btn.show()
+        self.export_btn.show()
         if not self.find_bar.isHidden():
             self._find()
         return True
@@ -714,6 +818,7 @@ class MainWindow(QMainWindow):
         self.view_title.setText("Live transcript")
         self.file_label.setText(self.running.path.name if self.running and self.runner.is_running() else "")
         self.live_btn.hide()
+        self.export_btn.hide()
         if not self.find_bar.isHidden():
             self._find()
         return True
@@ -723,14 +828,19 @@ class MainWindow(QMainWindow):
         """Download the audio of a video link and add it to the queue."""
         out = Path(self.cfg.out_dir) if self.cfg.out_dir and Path(self.cfg.out_dir).is_dir() else None
         folder = out or links.default_folder()
+        subs, video_too = (self.cfg.language or "") if self.cfg.link_subs else None, self.cfg.link_video
         if not url:
-            dlg = LinkDialog(folder, self)
+            dlg = LinkDialog(folder, self, self.cfg.link_subs, self.cfg.link_video)
             ok = dlg.exec() == QDialog.Accepted
             url = dlg.link()
+            self.cfg.link_subs, self.cfg.link_video = dlg.use_subs.isChecked(), dlg.make_video.isChecked()
+            self.cfg.save()
+            subs = (self.cfg.language or "") if self.cfg.link_subs else None
+            video_too = self.cfg.link_video
             dlg.deleteLater()
             if not ok:
                 return
-        if self.links.start(url, folder):
+        if self.links.start(url, folder, subs, video_too):
             self.toast.show_message("Getting the audio from the link…", "info")
 
     def _on_link_progress(self, url, pct, title):
@@ -739,8 +849,13 @@ class MainWindow(QMainWindow):
             self.bar.setValue(int(pct * 10))
 
     def _on_link_done(self, url, path, error):
-        if path:
+        extra = self.links.extras.pop(url, {})
+        if path and extra.get("subs") and self._from_subtitles(Path(path), Path(extra["subs"]), extra.get("video")):
+            pass
+        elif path:
             self.add_paths([path])
+            if extra.get("video"):
+                self._make_video[Path(path)] = Path(extra["video"])
             self.toast.show_message(f"Added “{Path(path).stem}”", "ok")
         elif error != "-":
             self.problem(error, f"Link: {url}")
@@ -1415,6 +1530,10 @@ class MainWindow(QMainWindow):
             self.redo.discard(d["media"])
             if it:
                 self.helper.after_transcribing(it.path, it.outputs)
+                picture = self._make_video.pop(it.path, None)
+                found = core.load_review(it.path, it.outputs) if picture else None
+                if picture and found:
+                    self._burn(it.path, picture, found.segments, found.words, found.speakers, found.meta)
             names = ", ".join(Path(p).name for p in (d.get("paths") or [d["path"]]))
             self.transcript.add_result(f"Saved {names}", ok=True)
             self._update_overall()
@@ -1592,6 +1711,8 @@ class MainWindow(QMainWindow):
             self.runner.stop()
         self.links.cancel_all()
         self.helper.stop()
+        for worker in self._burning:
+            worker.cancel.set()
         winfx.keep_awake(False)
         g = self.geometry()
         self.cfg.window = [g.x(), g.y(), g.width(), g.height()]

@@ -67,6 +67,7 @@ class HistoryModel(QAbstractListModel):
         self.rows: list = []
         self.query = ""
         self.hidden: set = set()           # entry ids to leave out (still shown in the queue)
+        self.snippets: dict = {}           # entry id -> where the search words are in its transcript
 
     def rowCount(self, parent=QModelIndex()):
         return 0 if parent.isValid() else len(self.rows)
@@ -97,11 +98,36 @@ class HistoryModel(QAbstractListModel):
         self.query = text.strip().lower()
         self._rebuild()
 
-    def visible_entries(self):
+    def _matches(self, e) -> bool:
+        """By name, by tag (#tag), or by what was said (three letters or more)."""
         q = self.query
-        return [e for e in self.entries if e.id not in self.hidden
-                and (not q or q in Path(e.media).name.lower()
-                     or any(q in Path(o).name.lower() for o in e.outputs))]
+        if not q:
+            return True
+        words = q.split()
+        tags = [w[1:] for w in words if w.startswith("#") and len(w) > 1]
+        rest = " ".join(w for w in words if not w.startswith("#"))
+        own = [t.casefold() for t in (e.tags or [])]
+        if any(not any(t.startswith(x) for t in own) for x in tags):
+            return False
+        if not rest:
+            return True
+        if rest in Path(e.media).name.lower() or any(rest in Path(o).name.lower() for o in e.outputs) \
+                or any(rest in t for t in own):
+            return True
+        if len(rest) >= 3:
+            found = history.snippet(history.text_of(e), rest)
+            if found:
+                self.snippets[e.id] = found
+                return True
+        return False
+
+    def visible_entries(self):
+        self.snippets = {}
+        return [e for e in self.entries if e.id not in self.hidden and self._matches(e)]
+
+    def content_query(self) -> str:
+        """The words searched for inside transcripts, without #tags."""
+        return " ".join(w for w in self.query.split() if not w.startswith("#"))
 
     def _rebuild(self):
         self.beginResetModel()
@@ -187,6 +213,11 @@ class HistoryDelegate(QStyledItemDelegate):
         sub = "Transcript moved or deleted" if missing else describe(e)
         if not missing and out.stem != Path(e.media).stem:
             sub = f"Saved as {out.stem}  ·  " + sub
+        if e.tags:
+            sub = "  ".join(f"#{t}" for t in e.tags) + "  ·  " + sub
+        model = index.model()
+        if not missing and getattr(model, "snippets", {}).get(e.id):
+            sub = model.snippets[e.id]
         room = right - left - (LISTEN_ROOM if listen else 0)
         f = self._font(option.font, 12)
         p.setFont(f)
@@ -307,6 +338,7 @@ class HistoryPanel(QWidget):
         self.menu.addSeparator()
         self.act_again = self.menu.add("Transcribe again", self.transcribe_again, "restart")
         self.act_rename = self.menu.add("Rename transcript…", lambda: self.rename_selected(), "text-size")
+        self.menu.add("Tags…", self.tag_selected, "flag")
         self.menu.add("Remove from history", self.remove_selected, "trash", "Del")
 
         self.view.doubleClicked.connect(lambda idx: self.open_selected(self.model.entry_at(idx.row())))
@@ -388,6 +420,25 @@ class HistoryPanel(QWidget):
         self.model.reload()
         self.renamed.emit(entry.media_path, list(renamed))
         self.message.emit(f"Renamed to {core.clean_name(new_name)}", "ok")
+
+    def tag_selected(self, text=None):
+        """Give the selected transcripts labels, to find them again with #tag."""
+        sel = self.selected()
+        if not sel:
+            return
+        if text is None:
+            known = history.all_tags(self.model.entries)
+            hint = f"\n\nTags you've used: {', '.join(known)}" if known else ""
+            current = ", ".join(sel[0].tags or []) if len(sel) == 1 else ""
+            text, ok = QInputDialog.getText(self, "Tags", "Tags, separated by commas (search for them with "
+                                            "#tag):" + hint, text=current)
+            if not ok:
+                return
+        tags = history.clean_tags(text)
+        for e in sel:
+            e.tags = tags if len(sel) == 1 else list(dict.fromkeys((e.tags or []) + tags))
+            history.update(e)
+        self.model.reload()
 
     def remove_selected(self):
         sel = self.selected()

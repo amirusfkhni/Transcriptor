@@ -227,6 +227,13 @@ QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
 QTextEdit {{ background: transparent; border: 0; selection-background-color: {t.accent};
             selection-color: {t.on_accent}; }}
 QListView {{ background: transparent; border: 0; }}
+QListWidget#ExportList, QListWidget#IssueList {{ background: {t.surface}; border: 1px solid {t.border};
+    border-radius: 8px; padding: 4px; outline: 0; }}
+QListWidget#ExportList::item, QListWidget#IssueList::item {{ padding: 7px 10px; border-radius: 6px; color: {t.text}; }}
+QListWidget#ExportList::item:hover, QListWidget#IssueList::item:hover {{ background: {css(t.row_hover)}; }}
+QListWidget#ExportList::item:selected, QListWidget#IssueList::item:selected {{ background: {css(t.accent_soft)};
+    color: {t.text}; }}
+QListWidget#ExportList::item:disabled {{ color: {t.text_disabled}; }}
 #ReviewTable {{ background: transparent; border: 0; outline: 0; }}
 #ReviewTable {{ selection-background-color: transparent; selection-color: {t.text}; }}
 #LineEditor {{ background: {t.surface}; border: 1px solid {t.accent}; border-radius: 6px; padding: 2px 4px; }}

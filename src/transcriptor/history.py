@@ -29,6 +29,7 @@ class Entry:
     language: str = ""                            # detected (or chosen) language code
     task: str = "transcribe"
     session: str = ""                             # which run of the app made it
+    tags: list = field(default_factory=list)      # the user's own labels, e.g. "lectures"
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     @property
@@ -113,3 +114,52 @@ def update(entry: Entry) -> None:
 
 def clear() -> None:
     _write([])
+
+
+def all_tags(entries) -> List[str]:
+    return sorted({t for e in entries for t in (e.tags or [])}, key=str.casefold)
+
+
+def clean_tags(text: str) -> List[str]:
+    """"lectures, #exam  week" -> ["lectures", "exam week"]"""
+    out = []
+    for part in text.replace("#", ",").split(","):
+        tag = " ".join(part.split())
+        if tag and tag.casefold() not in {t.casefold() for t in out}:
+            out.append(tag[:40])
+    return out
+
+
+_texts: dict = {}                                # transcript file -> (its size and time, its text)
+
+
+def text_of(entry: Entry) -> str:
+    """The words of *entry*'s transcript (cached until the file changes)."""
+    from . import core
+    path = entry.existing_output()
+    if path is None:
+        return ""
+    try:
+        st = path.stat()
+    except OSError:
+        return ""
+    key = (st.st_size, st.st_mtime_ns)
+    cached = _texts.get(str(path))
+    if cached and cached[0] == key:
+        return cached[1]
+    found = core.load_review(entry.media_path, entry.output_paths) or core.load_transcript(entry.output_paths)
+    text = " ".join(t for _s, _e, t in found.segments) if found else ""
+    _texts[str(path)] = (key, text)
+    return text
+
+
+def snippet(text: str, query: str, width: int = 70) -> str:
+    """The words around the first place *query* appears in *text*."""
+    i = text.casefold().find(query.casefold())
+    if i < 0:
+        return ""
+    a = max(0, i - width // 3)
+    b = min(len(text), i + len(query) + width)
+    if a:
+        a = text.find(" ", a) + 1 or a
+    return ("…" if a else "") + text[a:b].strip() + ("…" if b < len(text) else "")

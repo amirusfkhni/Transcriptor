@@ -93,17 +93,57 @@ def ensure_helper(progress: Callable[[int, int], None] | None = None,
                         "connection and try again.") from exc
 
 
+def fetch_subtitles(url: str, folder: Path, language: str | None = None,
+                    cancel: threading.Event | None = None) -> Path | None:
+    """The subtitles the video's makers added (not automatic ones), as WebVTT, in *language* when it
+    has them, otherwise in the video's own language or the first there is. None if it has none."""
+    folder.mkdir(parents=True, exist_ok=True)
+    langs = f"{language},{language}-.*" if language else "all,-live_chat"
+    try:
+        _run(url, folder, ["--skip-download", "--write-subs", "--sub-format", "vtt/best", "--sub-langs", langs,
+                           "--print", "before_dl:lang:%(language)s",
+                           "-o", str(folder / "%(title).120B [%(id)s].%(ext)s")], None, cancel)
+    except LinkError:
+        return None
+    found = sorted(folder.glob("*.vtt"), key=lambda p: p.stat().st_mtime, reverse=True)
+    vid = _video_id(url)
+    found = [p for p in found if not vid or f"[{vid}]" in p.name] or found
+    if not found:
+        return None
+    if language:
+        return next((p for p in found if f".{language}" in p.name), found[0])
+    return found[0]
+
+
+def _video_id(url: str) -> str:
+    m = re.search(r"(?:v=|youtu\.be/|shorts/)([\w-]{6,})", url)
+    return m.group(1) if m else ""
+
+
+def fetch_video(url: str, folder: Path, on_progress: Callable[[float, str], None] | None = None,
+                cancel: threading.Event | None = None) -> Path:
+    """The picture of *url* (without sound: the audio is downloaded on its own), up to 1080p."""
+    return _run(url, folder, ["-f", "bestvideo[ext=mp4][vcodec^=avc1][height<=1080]/bestvideo[ext=mp4][height<=1080]/"
+                                    "bestvideo[height<=1080]/best[height<=1080]",
+                              "-o", str(folder / "%(title).120B [%(id)s].picture.%(ext)s"),
+                              "--print", "before_dl:title:%(title)s", "--print", "after_move:file:%(filepath)s"],
+                on_progress, cancel, what="the video")
+
+
 def fetch_audio(url: str, folder: Path, on_progress: Callable[[float, str], None] | None = None,
                 cancel: threading.Event | None = None) -> Path:
     """Download the audio of *url* into *folder*; returns the file. *on_progress*(percent, title)."""
+    return _run(url, folder, ["-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+                              "-o", str(folder / "%(title).120B [%(id)s].%(ext)s"),
+                              "--print", "before_dl:title:%(title)s", "--print", "after_move:file:%(filepath)s"],
+                on_progress, cancel)
+
+
+def _run(url, folder, args, on_progress, cancel, what="the audio") -> Path | None:
     folder.mkdir(parents=True, exist_ok=True)
-    cmd = helper_command() + [
-        "--no-playlist", "--no-part", "--newline", "--no-mtime", "--encoding", "utf-8",
-        "-f", "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
-        "-o", str(folder / "%(title).120B [%(id)s].%(ext)s"),
-        "--print", "before_dl:title:%(title)s",
-        "--print", "after_move:file:%(filepath)s",
-        url.strip()]
+    cmd = helper_command() + ["--no-playlist", "--no-part", "--newline", "--no-mtime", "--encoding", "utf-8"] + \
+        args + [url.strip()]
+    skipping = "--skip-download" in args
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 encoding="utf-8", errors="replace",
@@ -129,6 +169,8 @@ def fetch_audio(url: str, folder: Path, on_progress: Callable[[float, str], None
             if m and on_progress:
                 on_progress(float(m.group(1)), title)
     proc.wait()
+    if skipping and proc.returncode == 0:
+        return None
     if proc.returncode != 0 or path is None or not path.exists():
         detail = errors[-1] if errors else ""
         if "Unsupported URL" in detail:
@@ -138,7 +180,7 @@ def fetch_audio(url: str, folder: Path, on_progress: Callable[[float, str], None
         if any(k in detail for k in ("Unable to download", "Unable to connect", "timed out", "getaddrinfo",
                                      "Connection refused", "Network is unreachable")):
             raise LinkError("Could not reach that site. Check your internet connection and try again.")
-        raise LinkError("Could not get the audio from that link." + (f" ({detail[:160]})" if detail else ""))
+        raise LinkError(f"Could not get {what} from that link." + (f" ({detail[:160]})" if detail else ""))
     return path
 
 
