@@ -258,8 +258,9 @@ class Stage:
 
     def finish_run(self):
         w = self.win
+        self.file_done(3)
         w.runner._thread = None
-        w.completed = True
+        w.completed = False                       # nothing left to run: don't start the real engine
         w.on_finished()
         w.queue.set_spinning(False)
 
@@ -851,7 +852,7 @@ class Film:
         elif t < 2.9:
             goal = self.follow(pos, 1.32, lead=(-40, 0))
         else:
-            goal = self.follow(pos, 1.62, lead=(-120, -60))
+            goal = self.follow(((run[0] + target[0]) / 2, (run[1] + target[1]) / 2 - 40), 1.34)
         cam = self.steer(goal, snap=self.first)
         P.background(p, PAPER)
         P.window(p, s.image, cam, opacity=enter, lift=(1 - enter) * 140)
@@ -876,7 +877,8 @@ class Film:
         newest = len([a for a in (0.95, 1.6, 2.3, 3.05, 3.8) if t >= a])
         pos = arc(t, [(0, *self.cursor_pos), (0.3, *run), (0.75, *run), (1.6, run[0] + 160, run[1] + 120)])
         if t < 0.7:
-            goal = self.follow(pos, 1.62, lead=(-120, -60))
+            queue = s.at(s.win.queue, 0.5, 0.42)
+            goal = self.follow(((run[0] + queue[0]) / 2, (run[1] + queue[1]) / 2 - 40), 1.34)
         else:
             goal = (area.left() + 330, area.top() + 120 + 27 * newest, 2.0)
         cam = self.punch(self.steer(goal, stiffness=4.2 if t > 0.7 else 5.5), t, clicks)
@@ -1001,7 +1003,7 @@ class Film:
             s.pump(40)
             s.capture()
 
-        clicks = [Click(0.95, row, None, lambda: (s.open_row(s.shots.INTERVIEW), s.win.review._hide_banner()), 900),
+        clicks = [Click(0.95, row, None, lambda: (s.open_row(s.shots.INTERVIEW), s.show_tab("transcript")), 900),
                   Click(1.75, tab, s.rect_in_window(s.win.review.tabs._buttons["translation"]),
                         lambda: s.show_tab("translation"), 600, shown)]
         pressed, press = self.run_clicks(t, clicks)
