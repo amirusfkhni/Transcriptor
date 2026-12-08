@@ -269,3 +269,74 @@ def test_renaming_while_reviewing_saves_under_the_new_name(window, finished):
     assert review.save()
     new = media.with_name("Talk with Lucía.txt")
     assert "Goodbye for now." in new.read_text(encoding="utf-8") and not outs[0].exists()
+
+
+def test_one_click_on_the_time_bar_jumps_there(window, finished):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    review = open_review(window, *finished)
+    window.resize(1100, 700)
+    window.show()
+    pump(seconds=0.3)
+    bar = review.slider
+    QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, QPoint(int(bar.width() * 0.75), bar.height() // 2))
+    pump(seconds=0.2)
+    assert review.player.current() == pytest.approx(7.5, abs=0.6)
+    assert review.model.current == 2                                          # the line being said there
+    window.hide()
+
+
+def test_after_scrolling_away_the_playing_line_can_be_found_again(window, finished):
+    many = [(i * 0.3, i * 0.3 + 0.25, f"Line number {i} of a long talk.") for i in range(32)]
+    media, outs = finished
+    outs[0].write_text(core.render(many, "txt"), encoding="utf-8")
+    core.write_review(media, many, None, None, {"file": media.name, "language": "en"}, outs)
+    review = open_review(window, media, outs)
+    window.resize(900, 420)
+    window.show()
+    pump(seconds=0.3)
+    review._seek(0.0)
+    review._user_scrolled()                                                    # the mouse wheel
+    review.table.scrollToBottom()
+    pump(seconds=0.1)
+    assert not review.follow and not review.back_to_line.isHidden()
+    review.back_to_line.click()
+    assert review.follow and review.back_to_line.isHidden()
+    review._user_scrolled()
+    review.table.scrollToTop()
+    review._seek(9.0)                                                          # seeking follows again too
+    assert review.follow and review.model.current == 30
+    assert review.table.viewport().rect().intersects(review.table.visualRect(review.model.index(30, 1)))
+    window.hide()
+
+
+def test_clicking_a_line_of_a_finished_file_in_the_live_transcript_plays_it(window, finished):
+    from transcriptor.gui.queue import DONE
+    media, outs = finished
+    window.add_paths([media])
+    it = window.model.items[0]
+    it.status, it.outputs = DONE, outs
+    window.transcript.add_file(media.name, media)
+    for s, _e, text in LINES:
+        window.transcript.add_segment(s, text)
+    window.transcript.playable.add(media)
+    window.transcript.line_clicked.emit(media, 2.5)
+    pump(lambda: window.review.player.is_playing, 5)
+    assert window.reviewing and window.review.model.current == 1
+    assert window.review.player.current() == pytest.approx(2.5, abs=0.4)
+    assert window.queue.playing_path == media
+    window.review.player.pause()
+
+
+def test_the_listen_button_on_a_finished_row(window, finished):
+    from transcriptor.gui.queue import DONE
+    media, outs = finished
+    window.add_paths([media])
+    it = window.model.items[0]
+    it.status, it.outputs = DONE, outs
+    assert window.queue.can_listen(0)
+    window.queue.listenRequested.emit(0)
+    pump(lambda: window.review.player.is_playing, 5)
+    assert window.reviewing and window.shown[0] == media
+    window.queue.listenRequested.emit(0)                                       # again: pause
+    assert not window.review.player.is_playing

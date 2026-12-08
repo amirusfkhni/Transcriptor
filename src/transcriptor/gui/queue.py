@@ -198,6 +198,58 @@ class QueueModel(QAbstractListModel):
             self.dataChanged.emit(self.index(0), self.index(len(self.items) - 1))
 
 
+def listen_rect(row_rect) -> QRectF:
+    """The round Listen button on a finished row: on the right, beside the second line."""
+    r = QRectF(row_rect).adjusted(8, 2, -8, -2)
+    return QRectF(r.right() - 14 - 26, r.top() + 24, 26, 26)
+
+
+def paint_listen(p: QPainter, rect: QRectF, playing: bool, hot: bool):
+    t = theme.t
+    p.setPen(Qt.NoPen)
+    fill = QColor(t.accent)
+    if not hot:
+        fill.setAlphaF(0.14)
+    p.setBrush(fill)
+    p.drawEllipse(rect)
+    color = t.on_accent if hot else t.accent
+    px = icons.pixmap("pause" if playing else "play", color, 12, 2.0)
+    p.drawPixmap(int(rect.center().x() - 6 + (0 if playing else 1)), int(rect.center().y() - 6), px)
+
+
+class ListenMixin:
+    """Lets a list view show a Listen button on finished rows and report clicks on it."""
+
+    def _init_listen(self):
+        self.playing_path = None           # the recording being played, if it is in this list
+        self._hot_row = -1
+
+    def can_listen(self, row: int) -> bool:
+        raise NotImplementedError
+
+    def _listen_at(self, pos) -> int:
+        idx = self.indexAt(pos)
+        if idx.isValid() and self.can_listen(idx.row()) and listen_rect(self.visualRect(idx)).contains(QPointF(pos)):
+            return idx.row()
+        return -1
+
+    def _listen_press(self, e) -> bool:
+        row = self._listen_at(e.position().toPoint())
+        if row < 0 or e.button() != Qt.LeftButton:
+            return False
+        self.listenRequested.emit(row)
+        e.accept()
+        return True
+
+    def _listen_hover(self, e):
+        row = self._listen_at(e.position().toPoint())
+        if row != self._hot_row:
+            self._hot_row = row
+            self.viewport().setCursor(Qt.PointingHandCursor if row >= 0 else Qt.ArrowCursor)
+            self.setToolTip("Listen and correct" if row >= 0 else "")
+            self.viewport().update()
+
+
 class QueueDelegate(QStyledItemDelegate):
     ROW_H = 60
 
@@ -287,11 +339,17 @@ class QueueDelegate(QStyledItemDelegate):
                 p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4, bar.width() * it.pct / 100), 4), 2, 2)
         else:
             text, color = self._status_text(it)
+            view = option.widget
+            listen = (selected or hovered) and view is not None and it.status == DONE and bool(it.outputs)
+            room = right - left - (34 if listen else 0)
             f = self._font(base, 12)
             p.setFont(f)
             p.setPen(QColor(color))
-            p.drawText(QRectF(left, y2 - 4, right - left, 16), Qt.AlignLeft | Qt.AlignVCenter,
-                       QFontMetrics(f).elidedText(text, Qt.ElideRight, int(right - left)))
+            p.drawText(QRectF(left, y2 - 4, room, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                       QFontMetrics(f).elidedText(text, Qt.ElideRight, int(room)))
+            if listen:
+                playing = view.playing_path is not None and view.playing_path == it.path
+                paint_listen(p, listen_rect(option.rect), playing, view._hot_row == index.row())
         p.restore()
 
     def _glyph(self, p: QPainter, it: Item, c: QPointF, view):
@@ -326,9 +384,10 @@ class QueueDelegate(QStyledItemDelegate):
             p.drawPixmap(int(c.x() - 7), int(c.y() - 7), px)
 
 
-class QueueView(QListView):
+class QueueView(ListenMixin, QListView):
     contextRequested = Signal(QPoint)
     deleteRequested = Signal()
+    listenRequested = Signal(int)                 # the row whose Listen button was clicked
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -346,6 +405,7 @@ class QueueView(QListView):
         self.setDefaultDropAction(Qt.CopyAction)
         self.setFocusPolicy(Qt.StrongFocus)
         self.spin_angle = 0
+        self._init_listen()
         self._drop_row: int | None = None
         self._spin = QTimer(self, interval=33)
         self._spin.timeout.connect(self._tick)
@@ -373,6 +433,18 @@ class QueueView(QListView):
             self.scrollTo(idx, QAbstractItemView.EnsureVisible)
 
     # -- events --------------------------------------------------------------- #
+    def can_listen(self, row: int) -> bool:
+        items = self.model().items
+        return 0 <= row < len(items) and items[row].status == DONE and bool(items[row].outputs)
+
+    def mousePressEvent(self, e):
+        if not self._listen_press(e):
+            super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        self._listen_hover(e)
+        super().mouseMoveEvent(e)
+
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Delete:
             self.deleteRequested.emit()

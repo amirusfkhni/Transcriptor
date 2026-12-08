@@ -23,6 +23,7 @@ _RTL = re.compile(r"[֐-ࣿיִ-﷿ﹰ-﻿]")   # Hebrew / Arabic / Persian
 
 class TranscriptView(QTextEdit):
     zoomed = Signal(int)                       # new text size in pixels (Ctrl+wheel / Ctrl+plus)
+    line_clicked = Signal(object, float)       # a finished recording's line: (recording, its start)
     MIN_PX, MAX_PX = 11, 28
 
     def __init__(self, parent=None):
@@ -36,6 +37,8 @@ class TranscriptView(QTextEdit):
         self.show_times = True
         self.empty_hint = "Add files, then press Start"
         self._query = ""
+        self.playable: set = set()             # recordings whose lines open for listening when clicked
+        self.viewport().setMouseTracking(True)
         theme.changed.connect(self.rerender)
 
     # -- view options ------------------------------------------------------ #
@@ -99,9 +102,9 @@ class TranscriptView(QTextEdit):
     def _entries(self):
         return self._live
 
-    def add_file(self, name: str):
+    def add_file(self, name: str, media=None):
         """A heading for the next recording in the live log."""
-        self._add(("file", name))
+        self._add(("file", name, media))
 
     def add_segment(self, start: float, text: str):
         self._add(("seg", start, text))
@@ -133,6 +136,35 @@ class TranscriptView(QTextEdit):
                 stamp = core.format_clock(e[1]) + "   " if self.show_times and e[1] >= 0 else ""
                 out.append(stamp + e[2])
         return "\n".join(out).strip()
+
+    # -- clicking a line --------------------------------------------------------- #
+    def _line_at(self, pos):
+        """(recording, start) of the transcript line under *pos*, if its recording can be played."""
+        block = self.cursorForPosition(pos).block()
+        rect = self.document().documentLayout().blockBoundingRect(block)
+        if not rect.contains(rect.center().x(), pos.y() + self.verticalScrollBar().value()):
+            return None                            # below the last line
+        i = block.blockNumber()
+        entries = self._entries
+        if not 0 <= i < len(entries) or entries[i][0] != "seg" or entries[i][1] < 0:
+            return None
+        media = next((e[2] for e in reversed(entries[:i]) if e[0] == "file"), None)
+        return (media, entries[i][1]) if media is not None else None
+
+    def mouseMoveEvent(self, e):
+        super().mouseMoveEvent(e)
+        hit = self._line_at(e.position().toPoint())
+        ok = hit is not None and hit[0] in self.playable
+        self.viewport().setCursor(Qt.PointingHandCursor if ok else Qt.IBeamCursor)
+        self.viewport().setToolTip("Click to listen from here and correct" if ok else "")
+
+    def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
+        if e.button() != Qt.LeftButton or self.textCursor().hasSelection():
+            return                                 # selecting text to copy, not clicking
+        hit = self._line_at(e.position().toPoint())
+        if hit is not None:
+            self.line_clicked.emit(*hit)
 
     # -- rendering ---------------------------------------------------------- #
     def _add(self, entry):

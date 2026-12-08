@@ -23,8 +23,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
   *Report this problem* button, and *Settings → Report a problem* is always there. It shows exactly what will be
   sent: the error, technical details, versions, relevant settings and recent log lines, never recordings or
   transcripts. Add a note and an email for a reply; file names can be left out.
+- **Easier to find the player.** Click any line of a finished file in the live transcript to open it and play from
+  that line, or press the round play button that appears on finished files in the Queue and History.
 - Command line: `--summary` and `--translate-to LANG`.
 - `Ctrl+1`, `Ctrl+2` and `Ctrl+3` switch between the Transcript, Summary and Translation tabs.
+
+### Changed
+- **One click on the time bar jumps there**; before, it only moved when dragged.
+- **The player buttons are compact**, so the time bar is longer and easier to aim at.
+- **The playing line is never lost.** After scrolling away with the mouse wheel, a *Back to the playing line*
+  button appears, and moving through the recording with the time bar or the 5-second buttons brings the view back
+  to the line being played.
 
 ## [1.3.1] - 2026-12-08
 

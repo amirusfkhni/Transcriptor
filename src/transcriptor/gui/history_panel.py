@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from .. import core, history
 from . import icons, winfx
+from .queue import ListenMixin, listen_rect, paint_listen
 from .settings_panel import FORMAT_SHORT, LANGUAGE_BY_CODE
 from .theme import theme
 from .widgets import IconButton, Menu
@@ -183,17 +184,24 @@ class HistoryDelegate(QStyledItemDelegate):
         sub = "Transcript moved or deleted" if missing else describe(e)
         if not missing and out.stem != Path(e.media).stem:
             sub = f"Saved as {out.stem}  ·  " + sub
+        view = option.widget
+        listen = (selected or hovered) and not missing and view is not None
+        room = right - left - (34 if listen else 0)
         f = self._font(option.font, 12)
         p.setFont(f)
         p.setPen(QColor(t.warning if missing else t.text3))
-        p.drawText(QRectF(left, r.top() + 29, right - left, 16), Qt.AlignLeft | Qt.AlignVCenter,
-                   QFontMetrics(f).elidedText(sub, Qt.ElideRight, int(right - left)))
+        p.drawText(QRectF(left, r.top() + 29, room, 16), Qt.AlignLeft | Qt.AlignVCenter,
+                   QFontMetrics(f).elidedText(sub, Qt.ElideRight, int(room)))
+        if listen:
+            playing = view.playing_path is not None and view.playing_path == e.media_path
+            paint_listen(p, listen_rect(option.rect), playing, view._hot_row == index.row())
         p.restore()
 
 
-class HistoryView(QListView):
+class HistoryView(ListenMixin, QListView):
     contextRequested = Signal(QPoint)
     deleteRequested = Signal()
+    listenRequested = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -203,7 +211,20 @@ class HistoryView(QListView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setMouseTracking(True)
         self.setFrameShape(QListView.NoFrame)
+        self._init_listen()
         theme.changed.connect(self.viewport().update)
+
+    def can_listen(self, row: int) -> bool:
+        kind, value = self.model().index(row).data(ROW_ROLE) or (None, None)
+        return kind == "entry" and value.existing_output() is not None
+
+    def mousePressEvent(self, e):
+        if not self._listen_press(e):
+            super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        self._listen_hover(e)
+        super().mouseMoveEvent(e)
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Delete:
