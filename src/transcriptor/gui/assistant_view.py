@@ -122,7 +122,8 @@ class Job(QObject):
 class _Page(QWidget):
     """What both tabs share: the empty state, the busy line and the error line."""
     seek = Signal(float)
-    report = Signal(str, str)        # an error to report: message, details
+    report = Signal(str, str)        # open the report window: message, details
+    problem = Signal(str, str)       # something went wrong (the window offers to report it)
     open_settings = Signal()
 
     def __init__(self, parent=None):
@@ -155,9 +156,9 @@ class _Page(QWidget):
         row.addWidget(stop)
         self.busy.hide()
 
-        self.problem = QFrame()
-        self.problem.setObjectName("ReviewBanner")
-        row = QHBoxLayout(self.problem)
+        self.problem_bar = QFrame()
+        self.problem_bar.setObjectName("ReviewBanner")
+        row = QHBoxLayout(self.problem_bar)
         row.setContentsMargins(12, 8, 8, 8)
         row.setSpacing(10)
         self.problem_text = label("", "warn", wrap=True)
@@ -168,7 +169,7 @@ class _Page(QWidget):
         report = IconButton("Report this problem", "bug", variant="link", color="accent", size=14)
         report.clicked.connect(lambda: self.report.emit(self.problem_text.text(), self._details))
         row.addWidget(report, 0, Qt.AlignVCenter)
-        self.problem.hide()
+        self.problem_bar.hide()
 
     @staticmethod
     def _wrap(widget, top=4, bottom=4):
@@ -293,10 +294,11 @@ class _Page(QWidget):
         self._details = details
         self.problem_text.setText(message)
         self.settings_btn.setVisible("Settings" in message or "model" in message.lower())
-        self.problem.show()
+        self.problem_bar.show()
+        self.problem.emit(message, details)
 
     def _hide_problem(self):
-        self.problem.hide()
+        self.problem_bar.hide()
 
     def _writer(self, job):
         return A.writer_for(self.cfg, job.progress.emit, job.cancel)
@@ -332,7 +334,7 @@ class SummaryPage(_Page):
         self.head.setLayout(head)
         self.col.addWidget(self.head)
         self.col.addLayout(self._wrap(self.busy))
-        self.col.addLayout(self._wrap(self.problem))
+        self.col.addLayout(self._wrap(self.problem_bar))
 
         self.stack = QStackedWidget()
         self.empty = self._empty_state(
@@ -558,7 +560,7 @@ class SummaryPage(_Page):
         self._details = ""
         self.problem_text.setText(message)
         self.settings_btn.hide()
-        self.problem.show()
+        self.problem_bar.show()
 
     def set_result(self, results: dict):
         """Results made in the background (automatically after transcribing)."""
@@ -616,7 +618,7 @@ class TranslationPage(_Page):
         made.addWidget(self.made)
         self.col.addLayout(made)
         self.col.addLayout(self._wrap(self.busy))
-        self.col.addLayout(self._wrap(self.problem))
+        self.col.addLayout(self._wrap(self.problem_bar))
 
         self.stack = QStackedWidget()
         self.empty = self._empty_state(
@@ -762,7 +764,7 @@ class TranslationPage(_Page):
         self._details = ""
         self.problem_text.setText(message)
         self.settings_btn.hide()
-        self.problem.show()
+        self.problem_bar.show()
 
     def _on_click(self, row, _col):
         if 0 <= row < len(self._starts) and self._starts[row] >= 0:

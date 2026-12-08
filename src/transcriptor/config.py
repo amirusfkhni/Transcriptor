@@ -75,6 +75,7 @@ class AppConfig:
     font_size: int = 15               # transcript text, in pixels
     show_times: bool = True           # timestamps in the live transcript
     playback_rate: float = 1.0        # listening speed when checking a transcript
+    highlight_unsure: bool = True     # underline words Whisper wasn't sure of
     window: list | None = None        # [x, y, width, height]
     split: float | None = None        # the queue's share of the window width (None = default)
 
@@ -154,6 +155,8 @@ class AppConfig:
         for name in ("summary_language", "translate_to", "auto_translate"):
             if getattr(self, name) not in core.LANGUAGE_NAMES:
                 setattr(self, name, "")
+        if not isinstance(self.highlight_unsure, bool):
+            self.highlight_unsure = True
         if not isinstance(self.auto_summary, bool):
             self.auto_summary = False
         if not isinstance(self.recent_out_dirs, list):

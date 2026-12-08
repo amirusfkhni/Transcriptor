@@ -73,6 +73,12 @@ _ICONS = {
     "link":        (_STROKE, '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/>'
                              '<path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
     "text-size":   (_STROKE, '<path d="M3.5 18l5-12 5 12M5.3 14h6.4M14.5 18l3.25-7.5L21 18M15.6 15.5h4.3"/>'),
+    "flag":        (_STROKE, '<path d="M5.5 21V4M5.5 4.5h11l-2.5 4 2.5 4h-11"/>'),
+    "scissors":    (_STROKE, '<circle cx="6.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/>'
+                             '<path d="M8.6 8l11 9.5M8.6 16l11-9.5"/>'),
+    "wand":        (_STROKE, '<path d="M4 20L15 9M13 7l2 2M17 3v3M15.5 4.5h3M20 8v3M18.5 9.5h3"/>'),
+    "undo":        (_STROKE, '<path d="M9 14L4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/>'),
+    "redo":        (_STROKE, '<path d="M15 14l4.5-4.5L15 5"/><path d="M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3"/>'),
     "sparkle":     (_STROKE, '<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/>'
                              '<path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>'),
     "bug":         (_STROKE, '<rect x="7" y="8" width="10" height="12" rx="5"/><path d="M9 8a3 3 0 0 1 6 0M12 12v8'

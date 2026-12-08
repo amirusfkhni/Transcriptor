@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl
@@ -33,7 +34,7 @@ from .history_panel import HistoryPanel
 from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
 from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel, QueueView
-from .report_dialog import ReportDialog
+from .report_dialog import ProblemPopup, ReportDialog
 from .review import ReviewView
 from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
 from .theme import theme
@@ -340,10 +341,15 @@ class MainWindow(QMainWindow):
         self.helper = Helper(self.cfg, self)
         self.helper.result.connect(self._on_assistant_result)
         self.helper.status.connect(self._on_helper_status)
-        self.helper.failed.connect(lambda m, d: self.toast.show_message(m, "error", 6000))
+        self.helper.failed.connect(lambda m, d: self.problem(m, d, settings="Settings" in m))
         self.review.report.connect(self.report_problem)
+        self.review.problem.connect(lambda m, d: self.problem(m, d, settings="Settings" in m))
         self.review.open_settings.connect(self.open_settings)
         self.review.tab_changed.connect(self._on_review_tab)
+        self.review.replace_requested.connect(self.open_replace)
+        self.review.toast.connect(lambda text: self.toast.show_message(text))
+        self.review.unsure_changed.connect(self._on_unsure_changed)
+        self.review.set_show_unsure(self.cfg.highlight_unsure)
         self.review.player.playing_changed.connect(self._on_review_playing)
         self.transcript.line_clicked.connect(self._on_live_line_clicked)
         self.body = QStackedWidget()
@@ -356,9 +362,12 @@ class MainWindow(QMainWindow):
     def _build_find_bar(self):
         bar = QFrame()
         bar.setObjectName("FindBar")
-        row = QHBoxLayout(bar)
-        row.setContentsMargins(14, 8, 10, 10)
+        outer = QVBoxLayout(bar)
+        outer.setContentsMargins(14, 8, 10, 10)
+        outer.setSpacing(6)
+        row = QHBoxLayout()
         row.setSpacing(6)
+        outer.addLayout(row)
         self.find_edit = QLineEdit()
         self.find_edit.setPlaceholderText("Find in the transcript")
         self.find_edit.setClearButtonEnabled(True)
@@ -376,6 +385,23 @@ class MainWindow(QMainWindow):
         close = IconButton("", "close", variant="ghost", tooltip="Close  (Esc)", color="text2", size=15)
         close.clicked.connect(self.close_find)
         row.addWidget(close)
+        self.replace_row = QWidget()
+        rrow = QHBoxLayout(self.replace_row)
+        rrow.setContentsMargins(0, 0, 0, 0)
+        rrow.setSpacing(6)
+        self.replace_edit = QLineEdit()
+        self.replace_edit.setPlaceholderText("Replace with")
+        self.replace_edit.setClearButtonEnabled(True)
+        self.replace_edit.returnPressed.connect(self._replace_one)
+        rrow.addWidget(self.replace_edit, 1)
+        one = IconButton("Replace", variant="ghost", color="text", tooltip="Replace this one and go to the next")
+        one.clicked.connect(self._replace_one)
+        every = IconButton("Replace all", variant="ghost", color="text", tooltip="Replace every match")
+        every.clicked.connect(self._replace_all)
+        rrow.addWidget(one)
+        rrow.addWidget(every)
+        self.replace_row.hide()
+        outer.addWidget(self.replace_row)
         self.find_bar = bar
         bar.hide()
         return bar
@@ -453,6 +479,7 @@ class MainWindow(QMainWindow):
         sc("Ctrl+Down", lambda: self._move("down"))
         sc("Escape", self._escape)
         sc("Ctrl+F", self.open_find)
+        sc("Ctrl+R", self.open_replace)
         sc("F3", lambda: self._find(next_match=True))
         sc("Shift+F3", lambda: self._find(next_match=True, backwards=True))
         for keys in ("Ctrl+=", "Ctrl++"):
@@ -580,7 +607,33 @@ class MainWindow(QMainWindow):
         if self.find_edit.text():
             self._find()
 
+    def open_replace(self):
+        """Find and replace, in a finished transcript."""
+        if not self.reviewing:
+            return
+        self.review.show_tab("transcript")
+        self.replace_row.show()
+        self.open_find()
+
+    def _replace_one(self):
+        if self.reviewing and self.find_edit.text():
+            if not self.review.replace_one(self.find_edit.text(), self.replace_edit.text()):
+                self.toast.show_message("No more matches")
+            self._find()
+
+    def _replace_all(self):
+        if self.reviewing and self.find_edit.text():
+            n = self.review.replace_all(self.find_edit.text(), self.replace_edit.text())
+            self.toast.show_message(f"Replaced {n} time{'s' if n != 1 else ''}  ·  Ctrl+Z to undo" if n
+                                    else "No matches", "ok" if n else "info")
+            self._find()
+
+    def _on_unsure_changed(self, on: bool):
+        self.cfg.highlight_unsure = on
+        self.cfg.save()
+
     def close_find(self):
+        self.replace_row.hide()
         self.find_bar.hide()
         self.find_count.setText("")
         self.transcript.clear_find()
@@ -690,7 +743,7 @@ class MainWindow(QMainWindow):
             self.add_paths([path])
             self.toast.show_message(f"Added “{Path(path).stem}”", "ok")
         elif error != "-":
-            self.toast.show_message(error, "error", 6000)
+            self.problem(error, f"Link: {url}")
         if not self.runner.is_running():
             self._idle_status()
 
@@ -1020,7 +1073,7 @@ class MainWindow(QMainWindow):
             try:
                 renamed = core.rename_transcripts(it.outputs, new_name)
             except (OSError, ValueError) as exc:
-                QMessageBox.warning(self, "Rename output", str(exc))
+                self.problem(f"Couldn't rename the transcript: {exc}", traceback.format_exc())
                 return
             it.outputs = [str(p) for p in renamed]
             self._on_outputs_renamed(it.path, renamed)
@@ -1410,7 +1463,8 @@ class MainWindow(QMainWindow):
                 it.details = d.get("details") or d["message"]
                 m.touch(it)
             self.transcript.add_result(f"{d['name']}: {d['message']}", ok=False)
-            self.transcript.add_meta("Right-click the file in the queue to report this problem.")
+            self.problem(f"“{d['name']}” couldn't be transcribed: {d['message'].splitlines()[0]}",
+                         d.get("details") or d["message"])
             self._update_overall()
         elif kind == "done":
             self.completed = not d["stopped"]
@@ -1501,13 +1555,17 @@ class MainWindow(QMainWindow):
             it = sel[0]
             self.report_problem(f"{it.path.name} couldn't be transcribed: {it.note}", it.details or it.note)
 
+    def problem(self, message: str, details: str = "", settings: bool = False):
+        """Something went wrong: say so in a small window that offers to report it."""
+        popup = getattr(self, "_popup", None)
+        if popup is None or not popup.isVisible():
+            popup = self._popup = ProblemPopup(self.report_problem, self.open_settings, self)
+        popup.add(message, details, settings)
+        popup.show()
+        popup.raise_()
+
     def _tell_problem(self, message: str, details: str):
-        box = QMessageBox(QMessageBox.Critical, APP_NAME, message, QMessageBox.Close, self)
-        box.setInformativeText(details.strip().splitlines()[-1] if details.strip() else "")
-        report = box.addButton("Report this problem…", QMessageBox.ActionRole)
-        box.exec()
-        if box.clickedButton() is report:
-            self.report_problem(message, details)
+        self.problem(message, details)
 
     def _notify_done(self, count: int, took: str):
         if self.isActiveWindow() or not count or not self.cfg.notify:

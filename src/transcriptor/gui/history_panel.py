@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from .. import core, history
 from . import icons, winfx
 from .queue import LISTEN_ROOM, ListenMixin, listen_rect, paint_listen
+from .report_dialog import tell_problem
 from .settings_panel import FORMAT_SHORT, LANGUAGE_BY_CODE
 from .theme import theme
 from .widgets import IconButton, Menu
@@ -382,7 +383,7 @@ class HistoryPanel(QWidget):
         try:
             renamed = core.rename_transcripts(entry.output_paths, new_name)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Rename transcript", str(exc))
+            tell_problem(self, f"Couldn't rename the transcript: {exc}")
             return
         entry.outputs = [str(p) for p in renamed]
         history.update(entry)

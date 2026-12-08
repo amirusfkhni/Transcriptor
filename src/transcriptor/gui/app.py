@@ -72,9 +72,13 @@ def install_crash_handler():
             pass
         traceback.print_exception(exc_type, exc, tb)      # to the console or the log file
         if QApplication.instance():
-            QMessageBox.critical(
-                None, APP_NAME,
-                f"Something went wrong:\n\n{exc}\n\nDetails were saved to:\n{config_dir() / 'error.log'}")
+            try:
+                from .report_dialog import tell_problem
+                tell_problem(QApplication.activeWindow(), f"Something unexpected went wrong: {exc}", text)
+            except Exception:
+                QMessageBox.critical(
+                    None, APP_NAME,
+                    f"Something went wrong:\n\n{exc}\n\nDetails were saved to:\n{config_dir() / 'error.log'}")
     sys.excepthook = hook
     # Background threads must not open dialogs; their errors are logged only.
     threading.excepthook = lambda a: traceback.print_exception(a.exc_type, a.exc_value, a.exc_traceback)

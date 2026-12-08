@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from .. import core
 from ..config import AppConfig
 from . import winfx
+from .report_dialog import tell_problem
 from .settings_panel import MODEL_HINT, human_mb
 from .theme import theme
 from .widgets import IconButton, label
@@ -246,7 +247,7 @@ class ModelsDialog(QDialog):
         try:
             core.delete_model(name, self.cfg.models_path)
         except (OSError, RuntimeError) as exc:
-            QMessageBox.warning(self, "Delete model", str(exc))
+            tell_problem(self, f"The model couldn't be deleted: {exc}")
         self.refresh()
 
     def change_folder(self):
@@ -274,4 +275,4 @@ class ModelsDialog(QDialog):
     def _on_finished(self, name, error):
         self.refresh()
         if error and error != "-" and self.isVisible():
-            QMessageBox.warning(self, "Download failed", error)
+            tell_problem(self, f"The model couldn't be downloaded: {error}")

@@ -3,6 +3,27 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-08
+
+### Added
+- **Editing tools** for a finished transcript, in the new *Edit* menu and in the menu you get by right-clicking
+  a line. Every change can be undone (`Ctrl+Z`) and redone (`Ctrl+Y`), and nothing is written until you save.
+  - **Words the model wasn't sure of are underlined**, so you know where to listen.
+  - **Find and replace** (`Ctrl+R`).
+  - **Remove filler words** such as "um", "uh", "euh" or "äh", in the recording's language.
+  - **Name the speakers**, with a play button to hear who is who; the names appear in every format. Any line
+    can be given to another speaker.
+  - **Split and join lines**, and **adjust their times** to the moment being played or to times you type.
+  - **Mark moments** with a note (`M`): a flag on the line, a mark on the time bar, and a list to jump back.
+  - **Save a line, or several, as audio**: M4A, MP3 or WAV, at the recording's own quality.
+  - **Check the subtitles** for lines that are too fast to read, too short or long on screen, or overlapping.
+- Word timings now survive corrections: a corrected line keeps the timing of every word that is still there.
+
+### Changed
+- **Errors open a small window with "Report this problem"**, the error already filled in. Several errors at
+  once are gathered in one window and reported together.
+- The JSON format includes how sure the model was of each word, and speakers' names and numbers.
+
 ## [1.4.1] - 2026-12-08
 
 ### Fixed
