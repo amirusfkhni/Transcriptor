@@ -99,8 +99,33 @@ class Writer:
 _loaded: dict = {}                    # the local model stays loaded between requests
 
 
+def cpu_can_run_local() -> bool:
+    """The local assistant is built for AVX2 processors (Intel and AMD since about 2013)."""
+    import platform
+    import sys
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            return bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(40))   # PF_AVX2_INSTRUCTIONS_AVAILABLE
+        except (AttributeError, OSError):
+            return True
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        return True
+    try:
+        with open("/proc/cpuinfo", encoding="utf-8") as f:
+            return " avx2" in f.read()
+    except OSError:
+        return True
+
+
+TOO_OLD = ("This computer's processor is too old for the on-this-computer assistant. Choose “My AI account” in "
+           "Settings › Assistant to use Claude, ChatGPT, Gemini or Ollama instead.")
+
+
 class LocalWriter(Writer):
     def __init__(self, model: str = "better", progress: Progress | None = None, cancel=None):
+        if not cpu_can_run_local():
+            raise AssistantError(TOO_OLD)
         repo, file, mb, label, thinks = LOCAL_MODELS[model]
         self.label, self.thinks = f"on this computer ({label} model)", thinks
         folder = _download(model, repo, [file], progress, cancel, f"the {label} assistant model", mb)
@@ -113,8 +138,15 @@ class LocalWriter(Writer):
                 raise AssistantError("The on-this-computer assistant isn't installed in this copy of "
                                      "Transcriptor.") from exc
             _loaded.clear()
-            _loaded.update(key=model, llm=Llama(model_path=str(folder / file), n_ctx=LOCAL_CONTEXT,
-                                                n_threads=core.auto_threads(), verbose=False))
+            try:
+                llm = Llama(model_path=str(folder / file), n_ctx=LOCAL_CONTEXT, n_threads=core.auto_threads(),
+                            verbose=False)
+            except OSError as exc:            # 0xc000001d: an instruction this processor lacks
+                raise AssistantError(TOO_OLD) from exc
+            except ValueError as exc:
+                raise AssistantError(f"The {label} model couldn't be loaded; it may be damaged. Delete the folder "
+                                     f"{folder} and try again.") from exc
+            _loaded.update(key=model, llm=llm)
         self.llm = _loaded["llm"]
 
     def chat(self, system, messages, on_text=None, cancel=None, max_tokens=2000):
