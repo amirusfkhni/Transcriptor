@@ -337,7 +337,8 @@ def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume |
             row = json.loads(line)
             start, end, text = row[:3]
             segments.append((float(start), float(end), str(text)))
-            words.append([(float(a), float(b), str(w)) for a, b, w in row[3]] if len(row) > 3 else None)
+            words.append([(float(w[0]), float(w[1]), str(w[2])) + tuple(float(x) for x in w[3:4])
+                          for w in row[3]] if len(row) > 3 else None)
         except (ValueError, TypeError):
             if len(words) > len(segments):
                 words.pop()
@@ -409,12 +410,20 @@ def _line(index: int, start: float, end: float, text: str, fmt: str) -> str:
     return text + " "
 
 
-def speaker_label(n) -> str:
-    return f"Speaker {n}" if n else ""
+def speaker_label(n, names=None) -> str:
+    """"Speaker 2", or the name the user gave them (*names*: {"2": "Lucía"})."""
+    if not n:
+        return ""
+    return (names or {}).get(str(n)) or f"Speaker {n}"
+
+
+def speaker_names(meta) -> dict:
+    names = (meta or {}).get("speaker_names")
+    return {str(k): str(v) for k, v in names.items() if str(v).strip()} if isinstance(names, dict) else {}
 
 
 def paragraphs(segments: List[Segment], pause_gap: float = 1.4,
-               max_chars: int = 400, speakers=None) -> str:
+               max_chars: int = 400, speakers=None, names=None) -> str:
     """Join segments into flowing paragraphs. Nothing is dropped; a new
     paragraph starts on a real pause, or at a sentence end once the current
     paragraph is long. With *speakers* (a number per segment) each change of
@@ -429,7 +438,7 @@ def paragraphs(segments: List[Segment], pause_gap: float = 1.4,
             out.append(" ".join(current))
             current, size = [], 0
         if turn:
-            text = f"{speaker_label(who)}: {text}"
+            text = f"{speaker_label(who, names)}: {text}"
         if who:
             prev_who = who
         current.append(text)
@@ -570,19 +579,21 @@ def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=No
     """A finished transcript in *fmt*. *words*: per segment, its timed words (or None).
     *speakers*: per segment, the speaker's number (0 = unknown), or None."""
     speakers = speakers if speakers and any(speakers) else None
+    names = speaker_names(meta)
     if fmt == 'txt':
-        return paragraphs(segments, speakers=speakers) + "\n"
+        return paragraphs(segments, speakers=speakers, names=names) + "\n"
     if fmt == 'json':
         doc = dict(meta or {})
-        doc['text'] = paragraphs(segments, speakers=speakers)
+        doc['text'] = paragraphs(segments, speakers=speakers, names=names)
         doc['segments'] = []
         for i, (s, e, t) in enumerate(segments):
             item = {'start': round(s, 3), 'end': round(e, 3), 'text': t}
             if speakers and speakers[i]:
-                item['speaker'] = speaker_label(speakers[i])
+                item['speaker'] = speaker_label(speakers[i], names)
+                item['speaker_id'] = speakers[i]
             if words and i < len(words) and words[i]:
-                item['words'] = [{'start': round(a, 3), 'end': round(b, 3), 'word': w.strip()}
-                                 for a, b, w in words[i]]
+                item['words'] = [{'start': round(w[0], 3), 'end': round(w[1], 3), 'word': w[2].strip(),
+                                  **({'probability': round(w[3], 3)} if len(w) > 3 else {})} for w in words[i]]
             doc['segments'].append(item)
         return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
     if fmt in ('srt', 'vtt'):
@@ -591,7 +602,7 @@ def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=No
             for who, segs, ws in _speaker_turns(segments, words, speakers):
                 turn = subtitle_cues(segs, ws if any(ws) else None)
                 for k, (s, e, t) in enumerate(turn):
-                    name = speaker_label(who)
+                    name = speaker_label(who, names)
                     if name and fmt == 'vtt':
                         t = f"<v {name}>{t}"
                     elif name and k == 0:
@@ -603,7 +614,7 @@ def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=No
         if fmt == 'vtt' and not segments:
             return "WEBVTT\n"
     elif fmt == 'time' and speakers:
-        segments = [(s, e, f"{speaker_label(speakers[i])}: {t}" if speakers[i] else t)
+        segments = [(s, e, f"{speaker_label(speakers[i], names)}: {t}" if speakers[i] else t)
                     for i, (s, e, t) in enumerate(segments)]
     return "".join(_line(i, s, e, t, fmt) for i, (s, e, t) in enumerate(segments, 1))
 
@@ -630,7 +641,7 @@ class Transcript:
         out, prev = [], None
         for i, (s, e, t) in enumerate(self.segments):
             who = self.speakers[i] if i < len(self.speakers) else 0
-            out.append((s, e, f"{speaker_label(who)}: {t}" if who and who != prev else t))
+            out.append((s, e, f"{speaker_label(who, speaker_names(self.meta))}: {t}" if who and who != prev else t))
             prev = who or prev
         return out
 
@@ -651,10 +662,12 @@ def _by_format(paths) -> dict:
 
 def _transcript_from_json(doc: dict) -> Transcript:
     segs = doc["segments"]
-    words = [[(float(w["start"]), float(w["end"]), " " + str(w["word"])) for w in s["words"]]
+    words = [[(float(w["start"]), float(w["end"]), " " + str(w["word"]))
+              + ((float(w["probability"]),) if "probability" in w else ()) for w in s["words"]]
              if s.get("words") else None for s in segs]
     meta = {k: v for k, v in doc.items() if k not in ("text", "segments", "media", "outputs")}
-    who = [int(m.group(1)) if (m := re.match(r"Speaker (\d+)$", str(s.get("speaker", "")))) else 0
+    who = [int(s["speaker_id"]) if isinstance(s.get("speaker_id"), int) else
+           int(m.group(1)) if (m := re.match(r"Speaker (\d+)$", str(s.get("speaker", "")))) else 0
            for s in segs]
     return Transcript([(float(s["start"]), float(s["end"]), str(s["text"])) for s in segs],
                       words if any(words) else [], meta, who if any(who) else [])
@@ -775,7 +788,8 @@ def save_transcript(paths, segments: List[Segment], words=None, meta: dict | Non
         tmp = path.with_name(path.name + '.tmp')
         if fmt in DOCUMENT_FORMATS:
             from . import documents
-            paras = paragraphs(segments, speakers=speakers).split("\n\n") if timed else texts
+            paras = (paragraphs(segments, speakers=speakers, names=speaker_names(meta)).split("\n\n")
+                     if timed else texts)
             tmp.write_bytes((documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes)(paras, meta or {}))
         elif fmt == 'txt' and not timed:
             tmp.write_text("\n\n".join(texts) + "\n", encoding='utf-8')
@@ -906,7 +920,8 @@ class TranscriptWriter:
         self._f.write(_line(len(self.segments), start, end, text, self.stream_fmt))
         self._f.flush()
         if self._state is not None:
-            row = [start, end, text] + ([[[round(a, 3), round(b, 3), w] for a, b, w in words]] if words else [])
+            row = [start, end, text] + ([[[round(w[0], 3), round(w[1], 3), *w[2:]] for w in words]]
+                                        if words else [])
             self._state.write(json.dumps(row, ensure_ascii=False) + '\n')
             self._state.flush()
 
@@ -1916,8 +1931,10 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                     if guard is not None:
                         text = guard.clean(text, getattr(seg, 'no_speech_prob', 0.0) or 0.0,
                                            getattr(seg, 'avg_logprob', 0.0) or 0.0)
-                    timed = [(w.start, w.end, w.word) for w in getattr(seg, 'words', None) or ()]
-                    if timed and "".join(w for _, _, w in timed).strip() != text:
+                    timed = [(w.start, w.end, w.word) + ((round(float(w.probability), 3),)
+                                                         if getattr(w, 'probability', None) is not None else ())
+                             for w in getattr(seg, 'words', None) or ()]
+                    if timed and "".join(w[2] for w in timed).strip() != text:
                         timed = None                   # the guard rewrote it: timings no longer match
                     if text:
                         writer.add(seg.start, seg.end, text, timed or None)

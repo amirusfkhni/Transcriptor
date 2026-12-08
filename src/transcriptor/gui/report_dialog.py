@@ -147,3 +147,87 @@ class ReportDialog(QDialog):
     def showEvent(self, e):
         super().showEvent(e)
         self._style_titlebar()
+
+
+class ProblemPopup(QDialog):
+    """Tells the user something went wrong, with the way to report it one click away. While it is
+    open, further problems are added to it rather than stacking windows."""
+
+    def __init__(self, report, settings=None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Something went wrong")
+        self.setMinimumWidth(460)
+        self._report, self._settings = report, settings
+        self.problems: list = []                  # (message, details)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 20, 24, 18)
+        root.setSpacing(8)
+        self.title = label("Something went wrong", "title")
+        root.addWidget(self.title)
+        self.text = label("", "", wrap=True)
+        root.addWidget(self.text)
+        self.more = label("", "caption", wrap=True)
+        root.addWidget(self.more)
+        root.addWidget(label("If you think this is a bug, send a report: it takes a moment, and the error is "
+                             "already filled in.", "muted", wrap=True))
+        root.addSpacing(6)
+        foot = QHBoxLayout()
+        self.settings_btn = IconButton("Open Settings", "sliders", variant="ghost", color="text2", size=15)
+        self.settings_btn.clicked.connect(self._open_settings)
+        foot.addWidget(self.settings_btn)
+        foot.addStretch()
+        close = IconButton("Close")
+        close.clicked.connect(self.close)
+        foot.addWidget(close)
+        self.report_btn = IconButton("Report this problem", "bug", variant="primary", color="on_accent", size=15)
+        self.report_btn.setDefault(True)
+        self.report_btn.clicked.connect(self._open_report)
+        foot.addWidget(self.report_btn)
+        root.addLayout(foot)
+        theme.changed.connect(self._style_titlebar)
+
+    def add(self, message: str, details: str = "", settings: bool = False):
+        self.problems.append((message.strip(), details.strip()))
+        n = len(self.problems)
+        self.title.setText("Something went wrong" if n == 1 else f"{n} things went wrong")
+        self.text.setText(message.strip())
+        self.more.setText("" if n == 1 else "The latest is shown; the report includes all of them.")
+        self.more.setVisible(n > 1)
+        self.settings_btn.setVisible(settings and self._settings is not None)
+
+    def _open_report(self):
+        self.close()
+        if len(self.problems) == 1:
+            message, details = self.problems[0]
+        else:
+            message = "; ".join(m for m, _ in self.problems)[:400]
+            details = "\n\n".join(f"{m}\n{d}" if d else m for m, d in self.problems)
+        self._report(message, details)
+
+    def _open_settings(self):
+        self.close()
+        if self._settings:
+            self._settings()
+
+    def _style_titlebar(self):
+        winfx.style_titlebar(self, theme.dark, theme.t.window, theme.t.text)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._style_titlebar()
+
+
+def tell_problem(widget, message: str, details: str = ""):
+    """Show *message* in the main window's problem window (or a window of its own)."""
+    from PySide6.QtWidgets import QApplication
+    candidates = [widget] if widget is not None else []
+    candidates += QApplication.topLevelWidgets() if QApplication.instance() else []
+    for w in candidates:
+        while w is not None:
+            if callable(getattr(w, "problem", None)) and hasattr(w, "report_problem"):
+                w.problem(message, details)
+                return
+            w = w.parentWidget()
+    popup = ProblemPopup(lambda m, d: ReportDialog(m, d, None, (), None).exec(), None, None)
+    popup.add(message, details)
+    popup.exec()

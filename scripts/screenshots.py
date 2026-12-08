@@ -104,11 +104,14 @@ def write_interview(media: Path, outs):
     for s, e, x, _ in LINES:
         ws = x.split()
         step = (e - s) / len(ws)
-        words.append([(s + i * step, s + (i + 1) * step, " " + w) for i, w in enumerate(ws)])
+        words.append([(s + i * step, s + (i + 1) * step, " " + w, 0.35 if w.startswith("desván") else 0.97)
+                      for i, w in enumerate(ws)])
     who = [w for *_, w in LINES]
+    meta = {"file": media.name, "language": "es", "speaker_names": {"1": "Marta", "2": "Lucía"},
+            "moments": [{"at": 14.6, "note": "A good quote for the article"}]}
     for o in outs:
-        o.write_text(core.render(segs, "txt", speakers=who), encoding="utf-8")
-    core.write_review(media, segs, words, who, {"file": media.name, "language": "es"}, outs)
+        o.write_text(core.render(segs, "txt", meta, speakers=who), encoding="utf-8")
+    core.write_review(media, segs, words, who, meta, outs)
 
 
 BOARD = "Board meeting October.m4a"

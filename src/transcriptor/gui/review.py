@@ -6,13 +6,16 @@ Save writes the corrections into every file the transcript was saved as.
 """
 
 import bisect
+import copy
 import re
+import traceback
 from pathlib import Path
 
 from PySide6.QtCore import (
     QAbstractTableModel,
     QEvent,
     QModelIndex,
+    QPoint,
     QPointF,
     QRectF,
     QSize,
@@ -24,8 +27,10 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetricsF,
+    QGuiApplication,
     QKeySequence,
     QPainter,
+    QPen,
     QShortcut,
     QTextLayout,
     QTextOption,
@@ -37,6 +42,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QMessageBox,
     QPlainTextEdit,
     QSlider,
@@ -49,11 +55,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core
+from .. import core, editing
+from . import icons
 from .assistant_view import SummaryPage, TranslationPage
+from .edit_dialogs import SpeakersDialog, SubtitleCheckDialog, TimesDialog, clock
 from .player import RATES, AudioPlayer
 from .theme import theme
-from .widgets import ComboBox, IconButton, Segmented, label
+from .widgets import ComboBox, IconButton, Menu, Segmented, label
 
 PAD_X, PAD_Y = 10, 7                 # room around each line's text
 RESUME_REWIND = 1.0                  # Play after a pause goes back this far, to catch the last words
@@ -70,8 +78,8 @@ def word_spans(text: str, words, start: float, end: float) -> list:
     a transcript without word timings) the line's time is shared out by word length."""
     if words:
         spans, pos = [], 0
-        for w_start, w_end, word in words:
-            word = word.strip()
+        for w in words:
+            w_start, w_end, word = w[0], w[1], w[2].strip()
             if not word:
                 continue
             i = text.find(word, pos)
@@ -106,11 +114,15 @@ class ReviewModel(QAbstractTableModel):
             self.rows.append({
                 "start": start, "end": end, "text": text, "edited": False,
                 "words": found.words[i] if found.words and i < len(found.words) else None,
+                "base": found.words[i] if found.words and i < len(found.words) else None,  # as transcribed
                 "who": found.speakers[i] if found.speakers and i < len(found.speakers) else 0,
             })
         self.timed = found.timed
         self.meta = dict(found.meta)
         self.starts = [r["start"] for r in self.rows]
+        self.changed = False                      # lines split, merged, retimed, renamed, noted
+        self.show_unsure = True
+        self._undo, self._redo = [], []
         self.current, self.word = -1, -1          # the line and word being played
         self.query = ""                           # text being searched for, highlighted
         self._spans = {}
@@ -129,7 +141,10 @@ class ReviewModel(QAbstractTableModel):
                 return core.format_clock(row["start"]) if row["start"] >= 0 else ""
             return row["text"]
         if role == Qt.ToolTipRole and index.column() == 0 and row["start"] >= 0:
-            return "Play from here" + ("  ·  corrected" if row["edited"] else "")
+            notes = [f"{core.format_clock(m['at'])}  {m['note'] or 'Marked'}" for m in self.moments_in(index.row())]
+            return "\n".join(["Play from here" + ("  ·  corrected" if row["edited"] else "")] + notes)
+        if role == Qt.ToolTipRole and index.column() == 1 and self.show_unsure and self.unsure(index.row()):
+            return "Words underlined with dots may be wrong: Whisper wasn't sure of them. Click one to hear it."
         return None
 
     def setData(self, index, value, role=Qt.EditRole):
@@ -139,11 +154,223 @@ class ReviewModel(QAbstractTableModel):
         row = self.rows[index.row()]
         if not text or text == row["text"]:
             return False
-        row["text"], row["edited"] = text, True
-        self._spans.pop(index.row(), None)
-        self.dataChanged.emit(self.index(index.row(), 0), index)
+        self.remember()
+        self._set_text(index.row(), text)
         self.edited.emit()
         return True
+
+    def _set_text(self, i: int, text: str):
+        row = self.rows[i]
+        row["text"], row["edited"] = text, True
+        row["words"] = editing.realign(text, row.get("base") or row["words"])
+        self._spans.pop(i, None)
+        self.dataChanged.emit(self.index(i, 0), self.index(i, 1))
+
+    # -- undo -------------------------------------------------------------------- #
+    def _snapshot(self):
+        return copy.deepcopy((self.rows, self.meta, self.changed))
+
+    def remember(self):
+        """Call before every change, so it can be undone."""
+        self._undo.append(self._snapshot())
+        del self._undo[:-100]
+        self._redo.clear()
+
+    def _restore(self, state):
+        self.beginResetModel()
+        self.rows, self.meta, self.changed = copy.deepcopy(state)
+        self._reindex()
+        self.endResetModel()
+        self.edited.emit()
+
+    def undo(self) -> bool:
+        if not self._undo:
+            return False
+        self._redo.append(self._snapshot())
+        self._restore(self._undo.pop())
+        return True
+
+    def redo(self) -> bool:
+        if not self._redo:
+            return False
+        self._undo.append(self._snapshot())
+        self._restore(self._redo.pop())
+        return True
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._undo)
+
+    @property
+    def can_redo(self) -> bool:
+        return bool(self._redo)
+
+    def _reindex(self):
+        self.starts = [r["start"] for r in self.rows]
+        self._spans.clear()
+        self.current, self.word = -1, -1
+
+    def _structure(self, change):
+        """Apply a change that adds, removes or reorders lines."""
+        self.remember()
+        self.beginResetModel()
+        change()
+        self.changed = True
+        self._reindex()
+        self.endResetModel()
+        self.edited.emit()
+
+    # -- editing tools ------------------------------------------------------------- #
+    def replace_all(self, query, new, match_case=False, whole_words=False) -> int:
+        found = [(i, *editing.replace(r["text"], query, new, match_case, whole_words))
+                 for i, r in enumerate(self.rows)]
+        found = [(i, t, n) for i, t, n in found if n and " ".join(t.split())]
+        if not found:
+            return 0
+        self.remember()
+        for i, text, _n in found:
+            self._set_text(i, " ".join(text.split()))
+        self.edited.emit()
+        return sum(n for _i, _t, n in found)
+
+    def replace_in(self, row, query, new, match_case=False, whole_words=False) -> int:
+        text, n = editing.replace(self.rows[row]["text"], query, new, match_case, whole_words)
+        if n and " ".join(text.split()):
+            self.remember()
+            self._set_text(row, " ".join(text.split()))
+            self.edited.emit()
+        return n
+
+    def fillers(self, language) -> list:
+        """Lines that have filler words: (row, new text, how many)."""
+        out = []
+        for i, r in enumerate(self.rows):
+            text, n = editing.remove_fillers(r["text"], language)
+            if n and text:
+                out.append((i, text, n))
+        return out
+
+    def remove_fillers(self, language) -> int:
+        found = self.fillers(language)
+        if not found:
+            return 0
+        self.remember()
+        for i, text, _n in found:
+            self._set_text(i, text)
+        self.edited.emit()
+        return sum(n for *_x, n in found)
+
+    def split(self, row: int, char: int) -> bool:
+        """Split a line in two at character *char*; the time is divided where that word starts."""
+        r = self.rows[row]
+        text = r["text"]
+        left, right = text[:char].strip(), text[char:].strip()
+        if not left or not right:
+            return False
+        at = self.time_at(row, char) if r["start"] >= 0 else -1
+        if r["start"] >= 0 and not r["start"] < at < r["end"]:
+            at = r["start"] + (r["end"] - r["start"]) * len(left) / max(len(text), 1)
+        w1, w2 = editing.split_words(r["words"], at) if at >= 0 else (None, None)
+
+        def change():
+            b1, b2 = editing.split_words(r.get("base"), at) if at >= 0 else (None, None)
+            first = dict(r, text=left, end=at if at >= 0 else r["end"], words=editing.realign(left, w1), base=b1)
+            second = dict(r, text=right, start=at if at >= 0 else r["start"], words=editing.realign(right, w2),
+                          base=b2)
+            first["edited"] = second["edited"] = True
+            self.rows[row:row + 1] = [first, second]
+        self._structure(change)
+        return True
+
+    def merge(self, row: int) -> bool:
+        """Join a line with the next one."""
+        if not 0 <= row < len(self.rows) - 1:
+            return False
+        a, b = self.rows[row], self.rows[row + 1]
+
+        def change():
+            words = (a["words"] or []) + (b["words"] or []) if a["words"] and b["words"] else None
+            base = (a.get("base") or []) + (b.get("base") or []) or None
+            joined = dict(a, text=f"{a['text']} {b['text']}", end=max(a["end"], b["end"]), words=words,
+                          base=base, edited=True)
+            self.rows[row:row + 2] = [joined]
+        self._structure(change)
+        return True
+
+    def set_times(self, row: int, start: float | None = None, end: float | None = None) -> bool:
+        r = self.rows[row]
+        start = r["start"] if start is None else max(0.0, start)
+        end = r["end"] if end is None else end
+        if end <= start:
+            return False
+        lo = self.rows[row - 1]["start"] if row else 0.0
+        hi = self.rows[row + 1]["start"] if row + 1 < len(self.rows) else float("inf")
+        if not lo <= start <= hi:
+            return False                                  # lines stay in order
+
+        def change():
+            self.rows[row] = dict(r, start=start, end=end, edited=True,
+                                  words=[w for w in (r["words"] or []) if start - 0.05 <= w[0] < end] or None)
+        self._structure(change)
+        return True
+
+    def set_speaker(self, row: int, who: int):
+        if self.rows[row]["who"] == who:
+            return
+        self.remember()
+        self.rows[row]["who"] = who
+        self.rows[row]["edited"] = True
+        self.changed = True
+        self.layoutChanged.emit()
+        self.edited.emit()
+
+    @property
+    def names(self) -> dict:
+        return core.speaker_names(self.meta)
+
+    def rename_speaker(self, who: int, name: str):
+        names = dict(self.names)
+        name = name.strip()
+        if name and name != f"Speaker {who}":
+            names[str(who)] = name
+        else:
+            names.pop(str(who), None)
+        if names == self.names:
+            return
+        self.remember()
+        self.meta["speaker_names"] = names
+        self.changed = True
+        self.layoutChanged.emit()
+        self.edited.emit()
+
+    def speaker_ids(self) -> list:
+        return sorted({r["who"] for r in self.rows if r["who"]})
+
+    # -- moments ----------------------------------------------------------------- #
+    @property
+    def moments(self) -> list:
+        m = self.meta.get("moments")
+        return sorted((x for x in m if isinstance(x, dict) and isinstance(x.get("at"), (int, float))),
+                      key=lambda x: x["at"]) if isinstance(m, list) else []
+
+    def add_moment(self, at: float, note: str):
+        self.remember()
+        self.meta["moments"] = self.moments + [{"at": round(at, 2), "note": note.strip()}]
+        self.changed = True
+        self.layoutChanged.emit()
+        self.edited.emit()
+
+    def remove_moment(self, at: float):
+        self.remember()
+        self.meta["moments"] = [m for m in self.moments if abs(m["at"] - at) > 1e-3]
+        self.changed = True
+        self.layoutChanged.emit()
+        self.edited.emit()
+
+    def moments_in(self, row: int) -> list:
+        lo = self.rows[row]["start"]
+        hi = self.rows[row + 1]["start"] if row + 1 < len(self.rows) else float("inf")
+        return [m for m in self.moments if lo - 1e-3 <= m["at"] < hi]
 
     def flags(self, index):
         base = Qt.ItemIsEnabled | Qt.ItemIsSelectable
@@ -153,8 +380,20 @@ class ReviewModel(QAbstractTableModel):
     def spans(self, row: int) -> list:
         if row not in self._spans:
             r = self.rows[row]
-            self._spans[row] = word_spans(r["text"], None if r["edited"] else r["words"], r["start"], r["end"])
+            self._spans[row] = word_spans(r["text"], r["words"], r["start"], r["end"])
         return self._spans[row]
+
+    def unsure(self, row: int) -> list:
+        """Character ranges of the words Whisper was unsure of."""
+        words = self.rows[row]["words"]
+        bad = editing.unsure_words(words)
+        if not bad:
+            return []
+        spans = self.spans(row)
+        if len(spans) != len([w for w in words if w[2].strip()]):
+            return []
+        real = [i for i, w in enumerate(words) if w[2].strip()]
+        return [spans[real.index(i)][:2] for i in bad if i in real]
 
     def time_at(self, row: int, char: int) -> float:
         """When the word at character *char* of a line is said (-1 for a transcript without timings)."""
@@ -194,12 +433,12 @@ class ReviewModel(QAbstractTableModel):
         who = self.rows[row]["who"]
         if not who or (row and self.rows[row - 1]["who"] == who):
             return ""
-        return core.speaker_label(who)
+        return core.speaker_label(who, self.names)
 
     # -- results --------------------------------------------------------------- #
     @property
     def dirty(self) -> bool:
-        return any(r["edited"] for r in self.rows)
+        return self.changed or any(r["edited"] for r in self.rows)
 
     def segments(self):
         return [(r["start"], r["end"], r["text"]) for r in self.rows]
@@ -207,7 +446,7 @@ class ReviewModel(QAbstractTableModel):
     def words(self):
         if not any(r["words"] for r in self.rows):
             return None
-        return [None if r["edited"] else r["words"] for r in self.rows]
+        return [r["words"] for r in self.rows]
 
     def speakers(self):
         who = [r["who"] for r in self.rows]
@@ -283,6 +522,9 @@ class TextDelegate(QStyledItemDelegate):
             while start >= 0:
                 self._mark(painter, layout, origin, start, start + len(q), QColor(255, 196, 0, 110))
                 start = low.find(q, start + len(q))
+        if model.show_unsure:                              # words Whisper wasn't sure of
+            for a, b in model.unsure(row):
+                self._underline(painter, layout, origin, a, b, QColor(t.warning))
         if row == model.current and model.word >= 0:      # the word being said
             spans = model.spans(row)
             if model.word < len(spans):
@@ -306,6 +548,20 @@ class TextDelegate(QStyledItemDelegate):
             painter.setPen(Qt.NoPen)
             painter.setBrush(color)
             painter.drawRoundedRect(rect.translated(origin), 4, 4)
+
+    @staticmethod
+    def _underline(painter, layout, origin, a, b, color):
+        pen = QPen(color, 1.6, Qt.DotLine)
+        pen.setCapStyle(Qt.RoundCap)
+        painter.setPen(pen)
+        for i in range(layout.lineCount()):
+            line = layout.lineAt(i)
+            lo, hi = line.textStart(), line.textStart() + line.textLength()
+            if b <= lo or a >= hi:
+                continue
+            x1, x2 = _x(line.cursorToX(max(a, lo))), _x(line.cursorToX(min(b, hi)))
+            y = line.y() + line.ascent() + 3
+            painter.drawLine(QPointF(min(x1, x2), y) + origin, QPointF(max(x1, x2), y) + origin)
 
     def char_at(self, rect, text, pos) -> int:
         layout, _h = self.layouts.make(text, rect.width() - 2 * PAD_X)
@@ -390,6 +646,10 @@ class TimeDelegate(QStyledItemDelegate):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(t.accent))
             painter.drawEllipse(QPointF(option.rect.x() + 7, text_top + fm.height() / 2), 2.5, 2.5)
+        if model.moments_in(row):                         # a moment marked here: a flag before the time
+            x = r.right() - fm.horizontalAdvance(index.data() or "") - 16
+            painter.drawPixmap(int(x), int(text_top + (fm.height() - 12) / 2),
+                               icons.pixmap("flag", t.warning, 12, 2.0))
         name = model.turn(row)
         if name:
             f.setWeight(QFont.DemiBold)
@@ -443,7 +703,28 @@ class LineEditor(QPlainTextEdit):
 
 
 class SeekSlider(QSlider):
-    """A time bar that jumps to where it is clicked (and can still be dragged from there)."""
+    """A time bar that jumps to where it is clicked (and can still be dragged from there), with a
+    small mark at each moment the user noted."""
+
+    marks: list = []
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self.marks or self.maximum() <= 0:
+            return
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        groove = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
+        handle = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(theme.t.warning))
+        span = groove.width() - handle.width()
+        for ms in self.marks:
+            x = groove.x() + handle.width() / 2 + span * min(max(ms / self.maximum(), 0), 1)
+            p.drawRoundedRect(QRectF(x - 1.5, groove.center().y() - 8, 3, 5), 1.5, 1.5)
+        p.end()
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton and self.isEnabled():
@@ -463,6 +744,8 @@ class ReviewTable(QTableView):
     scrolled_by_user = Signal()
     zoom = Signal(int)                       # Ctrl+wheel: larger (+1) or smaller (-1) text
     space_pressed = Signal()                 # play / pause, like any player (Ctrl+Space works while typing)
+    menu_requested = Signal(int, int, QPoint)    # row, character, where (right-click on a line)
+    mark_pressed = Signal()                  # M: mark this moment
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -473,7 +756,7 @@ class ReviewTable(QTableView):
         self.setWordWrap(True)
         self.setMouseTracking(True)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.setSelectionMode(QAbstractItemView.ContiguousSelection)     # Shift+click: several lines
         self.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -487,12 +770,30 @@ class ReviewTable(QTableView):
         if e.key() == Qt.Key_Space and not e.modifiers() and self.state() != QAbstractItemView.EditingState:
             self.space_pressed.emit()
             return
+        if e.key() == Qt.Key_M and not e.modifiers() and self.state() != QAbstractItemView.EditingState:
+            self.mark_pressed.emit()
+            return
         if (e.key() in (Qt.Key_Return, Qt.Key_Enter) and index.isValid()
                 and self.state() != QAbstractItemView.EditingState):
             self.itemDelegateForColumn(1).last_char = None       # the cursor goes to the end
             self.edit(self.model().index(index.row(), 1))
             return
         super().keyPressEvent(e)
+
+    def contextMenuEvent(self, e):
+        index = self.indexAt(e.pos())
+        if not index.isValid() or self.model() is None:
+            return
+        if not self.selectionModel().isRowSelected(index.row(), QModelIndex()):
+            self.setCurrentIndex(self.model().index(index.row(), 1))
+        char = -1
+        if index.column() == 1:
+            rect = self.visualRect(index)
+            char = self.itemDelegateForColumn(1).char_at(rect, index.data(), e.pos())
+        self.menu_requested.emit(index.row(), char, e.globalPos())
+
+    def selected_rows(self) -> list:
+        return sorted({i.row() for i in self.selectionModel().selectedRows()}) if self.selectionModel() else []
 
     def wheelEvent(self, e):
         if e.modifiers() & Qt.ControlModifier:
@@ -517,9 +818,13 @@ class ReviewView(QWidget):
     zoom = Signal(int)
     requeue = Signal(object)          # the recording, to transcribe again
     rate_changed = Signal(float)
-    report = Signal(str, str)         # a problem to report: message, details
+    report = Signal(str, str)         # open the report window: message, details
+    problem = Signal(str, str)        # something went wrong: message, details
     open_settings = Signal()
     tab_changed = Signal(str)
+    replace_requested = Signal()      # Ctrl+R: the find bar, with Replace
+    unsure_changed = Signal(bool)
+    toast = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -547,6 +852,15 @@ class ReviewView(QWidget):
         self.tabs.changed.connect(self.show_tab)
         tabs.addWidget(self.tabs)
         tabs.addStretch()
+        self.undo_btn = IconButton("", "undo", variant="ghost", color="text2", size=16, tooltip="Undo  (Ctrl+Z)")
+        self.undo_btn.clicked.connect(self.undo)
+        self.redo_btn = IconButton("", "redo", variant="ghost", color="text2", size=16, tooltip="Redo  (Ctrl+Y)")
+        self.redo_btn.clicked.connect(self.redo)
+        self.tools_btn = IconButton("Edit", "wand", variant="ghost", color="text2", size=15,
+                                    tooltip="Tools for correcting the transcript")
+        self.tools_btn.clicked.connect(self._show_tools)
+        for b in (self.undo_btn, self.redo_btn, self.tools_btn):
+            tabs.addWidget(b)
         outer.addLayout(tabs)
         self.pages = QStackedWidget()
         outer.addWidget(self.pages, 1)
@@ -559,6 +873,7 @@ class ReviewView(QWidget):
         for page in (self.summary, self.translation):
             page.seek.connect(self._play_at)
             page.report.connect(self.report.emit)
+            page.problem.connect(self.problem.emit)
             page.open_settings.connect(self.open_settings.emit)
             self.pages.addWidget(page)
         col = QVBoxLayout(self.transcript_page)
@@ -611,6 +926,8 @@ class ReviewView(QWidget):
         self.table.verticalScrollBar().sliderPressed.connect(self._user_scrolled)
         self.table.scrolled_by_user.connect(self._user_scrolled)
         self.table.space_pressed.connect(self.toggle_play)
+        self.table.menu_requested.connect(self._line_menu)
+        self.table.mark_pressed.connect(self.mark_moment)
         self.table.zoom.connect(self.zoom.emit)
         self.back_to_line = IconButton("Back to the playing line", "arrow-down", variant="primary",
                                        color="on_accent", size=14, parent=self.table)
@@ -624,7 +941,8 @@ class ReviewView(QWidget):
         for keys, action in (("Ctrl+Space", self.toggle_play), ("Alt+Left", lambda: self._skip(-5)),
                              ("Alt+Right", lambda: self._skip(5)), ("Ctrl+S", self.save),
                              ("Ctrl+1", lambda: self.show_tab("transcript")), ("Ctrl+2", lambda: self.show_tab("summary")),
-                             ("Ctrl+3", lambda: self.show_tab("translation"))):
+                             ("Ctrl+3", lambda: self.show_tab("translation")), ("Ctrl+Z", self.undo),
+                             ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo), ("Ctrl+M", self.mark_moment)):
             QShortcut(QKeySequence(keys), self, activated=action, context=Qt.WidgetWithChildrenShortcut)
 
     def _build_player_bar(self):
@@ -672,9 +990,14 @@ class ReviewView(QWidget):
         row.addLayout(transport)
         row.addWidget(self.clock)
         row.addWidget(self.slider, 1)
+        self.mark_btn = IconButton("", "flag", variant="ghost", color="text2", size=17,
+                                   tooltip="Mark this moment with a note  (M)  ·  your marked moments")
+        self.mark_btn.setFixedSize(36, 34)
+        self.mark_btn.clicked.connect(self._show_moments)
+        row.addWidget(self.mark_btn)
         row.addWidget(self.repeat_btn)
         row.addWidget(self.speed)
-        self.player_controls = [self.back_btn, self.play_btn, self.fwd_btn, self.slider, self.repeat_btn,
+        self.player_controls = [self.mark_btn, self.back_btn, self.play_btn, self.fwd_btn, self.slider, self.repeat_btn,
                                 self.speed]
         self._enable_player(False)
         self.player_bar = bar
@@ -693,7 +1016,8 @@ class ReviewView(QWidget):
         self.outputs = [Path(p) for p in outputs if Path(p).exists()]
         self.language = found.meta.get("language") or None
         self.model = ReviewModel(found, self)
-        self.model.edited.connect(self._refresh_save)
+        self.model.edited.connect(self._changed)
+        self.model.show_unsure = getattr(self, "_show_unsure", True)
         self.model.edited.connect(lambda: self.table.resizeRowToContents(self.table.currentIndex().row()))
         self.model.query = ""
         self.table.setModel(self.model)
@@ -703,7 +1027,7 @@ class ReviewView(QWidget):
         self.table.setColumnHidden(0, not found.timed)
         self.table.resizeRowsToContents()
         self.table.scrollToTop()
-        self._refresh_save()
+        self._changed()
         self._loop_row = -1
         self.follow = True
         if not found.segments:
@@ -748,6 +1072,8 @@ class ReviewView(QWidget):
         self.tabs.set_value(name)
         self.pages.setCurrentWidget({"summary": self.summary, "translation": self.translation}.get(
             name, self.transcript_page))
+        for b in (self.undo_btn, self.redo_btn, self.tools_btn):
+            b.setVisible(name == "transcript")
         self._refresh_back_button()
         self.tab_changed.emit(name)
 
@@ -989,11 +1315,270 @@ class ReviewView(QWidget):
             self.model.query = ""
             self.table.viewport().update()
 
+    # -- correcting tools ---------------------------------------------------------- #
+    def _changed(self):
+        """After any edit: the save bar, undo buttons and the other tabs follow."""
+        self.slider.marks = [int(m["at"] * 1000) for m in self.model.moments] if self.model else []
+        self.slider.update()
+        self._refresh_save()
+        self._refresh_undo()
+        self.table.resizeRowsToContents()
+
+    def _refresh_undo(self):
+        has = self.model is not None
+        self.undo_btn.setEnabled(has and self.model.can_undo)
+        self.redo_btn.setEnabled(has and self.model.can_redo)
+
+    def undo(self):
+        if self.model is not None and not self.table.editing and self.model.undo():
+            self._changed()
+
+    def redo(self):
+        if self.model is not None and not self.table.editing and self.model.redo():
+            self._changed()
+
+    @property
+    def playhead(self) -> float:
+        return self.player.current() if self.player.loaded else 0.0
+
+    def _show_tools(self):
+        if self.model is None:
+            return
+        m = Menu(self)
+        m.add("Undo", self.undo, "undo", "Ctrl+Z", enabled=self.model.can_undo)
+        m.add("Redo", self.redo, "redo", "Ctrl+Y", enabled=self.model.can_redo)
+        m.addSeparator()
+        m.add("Find and replace…", self.replace_requested.emit, "search", "Ctrl+R")
+        m.add("Remove filler words…", self.remove_fillers, "wand")
+        m.add("Name the speakers…", self.name_speakers, "edit", enabled=bool(self.model.speaker_ids()))
+        act = m.add("Underline words Whisper wasn't sure of", self._toggle_unsure, "info")
+        act.setCheckable(True)
+        act.setChecked(self.model.show_unsure)
+        m.addSeparator()
+        m.add("Check the subtitles…", self.check_subtitles, "check", enabled=self.model.timed)
+        rows = self.table.selected_rows()
+        m.add("Save the selected lines as audio…" if len(rows) > 1 else "Save this line as audio…",
+              self.save_clip, "scissors", enabled=bool(rows) and self.player.loaded)
+        m.exec(self.tools_btn.mapToGlobal(self.tools_btn.rect().bottomLeft()))
+
+    def _toggle_unsure(self):
+        if self.model is not None:
+            self.model.show_unsure = not self.model.show_unsure
+            self.unsure_changed.emit(self.model.show_unsure)
+            self.table.viewport().update()
+
+    def set_show_unsure(self, on: bool):
+        self._show_unsure = on
+        if self.model is not None:
+            self.model.show_unsure = on
+            self.table.viewport().update()
+
+    def _line_menu(self, row: int, char: int, where):
+        if self.model is None:
+            return
+        r, timed = self.model.rows[row], self.model.timed
+        m = Menu(self)
+        m.add("Play from here", lambda: self._play_at(r["start"]), "play", enabled=timed and self.player.loaded)
+        m.add("Correct this line", lambda: self._edit_row(row, char), "edit", "Enter")
+        m.addSeparator()
+        m.add("Split the line here", lambda: self._split(row, char), "scissors",
+              enabled=0 < char < len(r["text"]))
+        m.add("Join with the next line", lambda: self._merge(row), "arrow-down",
+              enabled=row + 1 < len(self.model.rows))
+        if timed:
+            here = self.playhead
+            m.add(f"Start it at {clock(here)}", lambda: self._times(row, start=here), "clock",
+                  enabled=self.player.loaded)
+            m.add(f"End it at {clock(here)}", lambda: self._times(row, end=here), "clock",
+                  enabled=self.player.loaded)
+            m.add("Adjust the times…", lambda: self._times_dialog(row), "sliders")
+        ids = self.model.speaker_ids()
+        if ids:
+            m.addSeparator()
+            sub = m.addMenu("Speaker")
+            for who in ids + [max(ids) + 1]:
+                name = core.speaker_label(who, self.model.names) + ("  (new)" if who not in ids else "")
+                act = sub.addAction(name, lambda w=who: self._set_speaker(row, w))
+                act.setCheckable(True)
+                act.setChecked(r["who"] == who)
+            sub.addSeparator()
+            sub.addAction("Name the speakers…", self.name_speakers)
+        m.addSeparator()
+        m.add("Mark this moment…", lambda: self.mark_moment(r["start"] if not self.player.loaded or
+                                                            not r["start"] <= self.playhead < r["end"]
+                                                            else self.playhead), "flag", "M")
+        for note in self.model.moments_in(row):
+            m.add(f"Remove the mark at {core.format_clock(note['at'])}",
+                  lambda a=note["at"]: self._remove_moment(a), "close")
+        rows = self.table.selected_rows() or [row]
+        m.add("Save the selected lines as audio…" if len(rows) > 1 else "Save this line as audio…",
+              self.save_clip, "scissors", enabled=timed and self.player.loaded)
+        m.exec(where)
+
+    def _edit_row(self, row, char):
+        index = self.model.index(row, 1)
+        self.text_delegate.last_char = char if char >= 0 else None
+        self.table.setCurrentIndex(index)
+        self.table.edit(index)
+
+    def _split(self, row, char):
+        self.commit_typing()
+        if self.model.split(row, char):
+            self._changed()
+            self.table.setCurrentIndex(self.model.index(row + 1, 1))
+
+    def _merge(self, row):
+        self.commit_typing()
+        if self.model.merge(row):
+            self._changed()
+            self.table.setCurrentIndex(self.model.index(row, 1))
+
+    def _times(self, row, start=None, end=None):
+        if not self.model.set_times(row, start, end):
+            self.toast.emit("That would put the line out of order, or make it end before it starts")
+            return
+        self._changed()
+
+    def _times_dialog(self, row):
+        r = self.model.rows[row]
+        d = TimesDialog(r["start"], r["end"], self.playhead, self)
+        if d.exec():
+            start, end = d.values()
+            self._times(row, start, end)
+
+    def _set_speaker(self, row, who):
+        self.model.set_speaker(row, who)
+        self._changed()
+
+    def name_speakers(self):
+        if self.model is None or not self.model.speaker_ids():
+            return
+        first = {}
+        for r in self.model.rows:
+            if r["who"] and r["who"] not in first:
+                first[r["who"]] = (r["start"], r["text"])
+        d = SpeakersDialog(self.model.speaker_ids(), self.model.names, first, self)
+        d.play.connect(self._play_at)
+        if d.exec():
+            for who, name in d.names().items():
+                self.model.rename_speaker(who, name)
+            self._changed()
+        self.player.pause()
+
+    def remove_fillers(self):
+        if self.model is None:
+            return
+        found = self.model.fillers(self.language)
+        if not found:
+            QMessageBox.information(self, "Remove filler words", "No filler words such as “um” or “uh” were found.")
+            return
+        count, lines = sum(n for *_x, n in found), len(found)
+        ok = QMessageBox.question(
+            self, "Remove filler words",
+            f"Remove {count} filler word{'s' if count != 1 else ''} such as “um” and “uh” from {lines} "
+            f"line{'s' if lines != 1 else ''}?\n\nYou can undo it with Ctrl+Z, and nothing is saved until you "
+            "press Save.")
+        if ok == QMessageBox.Yes:
+            self.model.remove_fillers(self.language)
+            self._changed()
+
+    def replace_one(self, query: str, new: str) -> int:
+        """Replace *query* in the line Find is on, then go on to the next match."""
+        if self.model is None or not query:
+            return 0
+        row = self.table.currentIndex().row()
+        if row < 0 or query.casefold() not in self.model.rows[row]["text"].casefold():
+            self.find(query, again=True)
+            row = self.table.currentIndex().row()
+        n = self.model.replace_in(row, query, new) if row >= 0 else 0
+        if n:
+            self._changed()
+            self.find(query)
+        return n
+
+    def replace_all(self, query: str, new: str) -> int:
+        if self.model is None or not query:
+            return 0
+        n = self.model.replace_all(query, new)
+        if n:
+            self._changed()
+            self.find(query)
+        return n
+
+    def mark_moment(self, at: float | None = None):
+        if self.model is None or not self.model.timed:
+            return
+        at = self.playhead if at is None or isinstance(at, bool) else at
+        playing = self.player.is_playing
+        self.player.pause()
+        note, ok = QInputDialog.getText(self, "Mark this moment", f"A note for {clock(at)} (optional):")
+        if ok:
+            self.model.add_moment(at, note)
+            self._changed()
+            self.slider.update()
+        if playing:
+            self.player.play(self.player.current())
+
+    def _remove_moment(self, at):
+        self.model.remove_moment(at)
+        self._changed()
+        self.slider.update()
+
+    def _show_moments(self):
+        if self.model is None:
+            return
+        m = Menu(self)
+        m.add("Mark this moment…", lambda: self.mark_moment(), "flag", "M", enabled=self.model.timed)
+        moments = self.model.moments
+        if moments:
+            m.addSeparator()
+            for x in moments:
+                note = x["note"] or "Marked"
+                m.add(f"{core.format_clock(x['at'])}   {note[:48]}", lambda a=x["at"]: self._play_at(a), "play")
+        m.exec(self.mark_btn.mapToGlobal(self.mark_btn.rect().topLeft()) - QPoint(0, m.sizeHint().height()))
+
+    def check_subtitles(self):
+        if self.model is None or not self.model.timed:
+            return
+        segs, words = self.model.segments(), self.model.words()
+        issues = editing.check_subtitles(segs, words)
+        d = SubtitleCheckDialog(issues, len(core.subtitle_cues(segs, words)), self)
+        d.play.connect(self._play_at)
+        d.exec()
+
+    def save_clip(self):
+        if self.model is None or not self.player.loaded:
+            return
+        rows = self.table.selected_rows() or ([self.model.current] if self.model.current >= 0 else [])
+        if not rows:
+            return
+        start, end = self.model.rows[rows[0]]["start"], self.model.rows[rows[-1]]["end"]
+        stem = f"{self.media.stem} {core.format_clock(start).replace(':', '.')}"
+        path, chosen = QFileDialog.getSaveFileName(
+            self, "Save as audio", str(self.media.with_name(stem + ".m4a")),
+            "M4A audio (*.m4a);;MP3 audio (*.mp3);;WAV audio (*.wav)")
+        if not path:
+            return
+        out = Path(path)
+        if out.suffix.lower() not in editing.CLIP_FORMATS:
+            out = out.with_suffix(".mp3" if "MP3" in chosen else ".wav" if "WAV" in chosen else ".m4a")
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            editing.export_clip(self.playing_from or self.media, start - 0.1, end + 0.15, out)
+        except Exception as exc:
+            QGuiApplication.restoreOverrideCursor()
+            self.problem.emit(f"Couldn't save the audio: {exc}", traceback.format_exc())
+            return
+        QGuiApplication.restoreOverrideCursor()
+        self.toast.emit(f"Saved {out.name}")
+
     # -- saving ---------------------------------------------------------------- #
     def _refresh_save(self):
         n = sum(r["edited"] for r in self.model.rows) if self.model else 0
-        self.save_note.setText(f"{n} line{'s' if n != 1 else ''} corrected, not saved yet")
-        self.save_bar.setVisible(bool(n))
+        dirty = bool(self.model and self.model.dirty)
+        self.save_note.setText(f"{n} line{'s' if n != 1 else ''} changed, not saved yet" if n
+                               else "Changes not saved yet")
+        self.save_bar.setVisible(dirty)
         self.table.viewport().update()
 
     def save(self) -> bool:
@@ -1005,18 +1590,18 @@ class ReviewView(QWidget):
         meta = self.model.meta or {"file": self.media.name}
         outputs = [p for p in self.outputs if p.exists()]       # never re-create a renamed or deleted file
         if not outputs:
-            QMessageBox.warning(self, "Couldn't save", "The transcript files were moved, renamed or deleted, "
-                                "so the corrections have nowhere to go. Open the transcript again from History.")
+            self.problem.emit("Couldn't save: the transcript files were moved, renamed or deleted, so the "
+                              "corrections have nowhere to go. Open the transcript again from History.", "")
             return False
         try:
             written = core.save_transcript(outputs, segments, words, meta, speakers)
         except OSError as exc:
-            QMessageBox.warning(self, "Couldn't save", f"The corrections could not be saved:\n{exc}")
+            self.problem.emit(f"The corrections could not be saved: {exc}", traceback.format_exc())
             return False
         core.write_review(self.media, segments, words, speakers, meta, written)
         for r in self.model.rows:
-            if r["edited"]:
-                r["edited"], r["words"] = False, None
+            r["edited"] = False
+        self.model.changed = False
         self._refresh_save()
         self._feed_pages()
         self.saved.emit(written)

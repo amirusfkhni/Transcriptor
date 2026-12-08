@@ -26,6 +26,10 @@ Nothing is ever uploaded.
 - **Who said what.** Optional speaker labels mark each person as Speaker 1, Speaker 2…
 - **Check and correct by ear.** Click any word of a finished transcript to hear the recording from that moment,
   follow the highlighted words as it plays, fix what you hear, and save the correction into every file at once.
+  Words the model wasn't sure of are underlined, so you know where to listen.
+- **Editing tools.** Name the speakers, find and replace, remove filler words such as "um" and "uh", split and
+  join lines or adjust their times, mark moments with a note, save any line as an audio clip, and check that the
+  subtitles are easy to read. Everything can be undone.
 - **Summaries, answers and translations.** A summary of any recording with its key points, decisions, action items
   and clickable chapters; ask questions about it ("what was decided about the budget?"); or translate the
   transcript into another language, line by line, ready to save as subtitles. All of it runs on your computer, or,
@@ -71,7 +75,8 @@ speaker labels, a watched folder, and the look of the app.
   where files are kept and troubleshooting.
 - **[Command line](docs/command-line.md)**: transcribe from scripts and batch jobs.
 - **[Run from source and build](docs/development.md)**: for developers.
-- Something not working? Click **Report this problem** where the error appears, or *Settings → Report a problem*.
+- Something not working? When an error appears, press **Report this problem**: the error is already filled in.
+  You can also use *Settings → Report a problem* at any time.
 
 ## Thanks
 

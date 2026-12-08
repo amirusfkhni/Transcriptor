@@ -8,6 +8,7 @@
 - [Output formats](#output-formats)
 - [Naming and saving transcripts](#naming-and-saving-transcripts)
 - [Reading and correcting a transcript](#reading-and-correcting-a-transcript)
+- [Editing tools](#editing-tools)
 - [Summaries, questions and translations](#summaries-questions-and-translations)
 - [Speaker labels](#speaker-labels)
 - [Video links](#video-links)
@@ -147,6 +148,24 @@ Good to know:
 - If you edit a transcript file in another program, Transcriptor notices, and reads the file as it is now.
 - If the recording was moved or renamed, click **Find it…** to show the app where it is now.
 
+## Editing tools
+
+The **Edit** menu above a finished transcript, and the menu you get by right-clicking a line, hold the tools for
+correcting it. Nothing is written to your files until you press **Save**, and every change can be undone with
+**Undo** (`Ctrl+Z`) and **Redo** (`Ctrl+Y`).
+
+| Tool | How |
+| --- | --- |
+| **Words the model wasn't sure of** | Underlined with dots, so you know where to listen. Click one to hear it. Turn it off in *Edit*. |
+| **Find and replace** | `Ctrl+R`, or *Edit → Find and replace*. **Replace** changes the match being shown and goes on to the next; **Replace all** changes every one. |
+| **Remove filler words** | *Edit → Remove filler words* takes out hesitations such as "um", "uh", "euh" or "äh" (in the recording's language) and tidies the commas around them. Real words such as "well" or "like" are left alone. |
+| **Name the speakers** | *Edit → Name the speakers*: give Speaker 1, Speaker 2… their real names, with a play button to hear who is who. The names appear in every format. To say a line was spoken by someone else, right-click it and choose *Speaker*. |
+| **Split and join lines** | Right-click where a line should break and choose *Split the line here*; the time is divided where that word is said. *Join with the next line* does the opposite. |
+| **Adjust the times** | Right-click a line: *Start it at* or *End it at* the moment being played, or *Adjust the times…* to type them. |
+| **Mark a moment** | Press `M` (or the flag button beside the time bar) to mark the moment being played, with an optional note. A flag shows on its line and a mark on the time bar; the flag button lists them all to jump back. |
+| **Save as audio** | Right-click a line, or select several with Shift+click, and choose *Save … as audio* for an M4A, MP3 or WAV clip at the recording's own quality. |
+| **Check the subtitles** | *Edit → Check the subtitles* lists subtitles that would be hard to read: too fast, too short or long on screen, or overlapping. Double-click one to hear it. |
+
 ## Summaries, questions and translations
 
 A finished transcript has three tabs: **Transcript**, **Summary** and **Translation**. The player stays underneath, so
@@ -259,6 +278,9 @@ or clear them, or when the app closes. Clearing the history never deletes transc
 | `Space` or `Ctrl+Space` / `Alt+←` / `Alt+→` | In a finished transcript: play or pause / back 5 s / forward 5 s |
 | `Enter` / `Ctrl+S` | In a finished transcript: correct the selected line / save the corrections |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | In a finished transcript: the Transcript, Summary or Translation tab |
+| `Ctrl+Z` / `Ctrl+Y` | In a finished transcript: undo / redo a change |
+| `Ctrl+R` | In a finished transcript: find and replace |
+| `M` (or `Ctrl+M`) | In a finished transcript: mark the moment being played |
 
 ## Graphics cards
 
@@ -316,9 +338,10 @@ The uninstaller offers to remove models, settings and history too. Your transcri
 
 ## Reporting a problem
 
-Wherever an error appears there is a **Report this problem** button: on a failed file (right-click it in the
-queue), in the message after an unexpected error, and on the Summary and Translation tabs. You can also use
-*Settings → Report a problem* at any time.
+When something goes wrong, a small window says what happened and offers **Report this problem**: the error and
+its technical details are already filled in. If several things go wrong at once, they are gathered in that one
+window and reported together. You can also report from *Settings → Report a problem* at any time, or right-click
+a failed file in the queue.
 
 The report window shows **exactly what will be sent**: the error and its technical details, the Transcriptor and
 Windows versions, the relevant settings and the last lines of the log. Your recordings, transcripts, API keys and

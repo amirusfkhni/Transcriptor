@@ -377,7 +377,7 @@ def test_problems_can_be_reported_from_where_they_appear(window, finished, scrip
     review.show_tab("summary")
     review.summary.summarise()
     pump(lambda: not review.summary.working)
-    assert not review.summary.problem.isHidden() and not review.summary.settings_btn.isHidden()
+    assert not review.summary.problem_bar.isHidden() and not review.summary.settings_btn.isHidden()
     shown = []
     monkeypatch.setattr("transcriptor.gui.main_window.ReportDialog",
                         lambda *a, **k: SimpleNamespace(exec=lambda: shown.append(a)))
