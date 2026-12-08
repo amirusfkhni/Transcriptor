@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from .. import REPO_URL, __version__, assistant, core, keys, speakers
+from .. import REPO_URL, __version__, assistant, core, keys, speakers, updates
 from ..config import AppConfig, config_dir
 from .widgets import (
     AccentSwatches,
@@ -394,6 +394,11 @@ class SettingsPanel(QFrame):
         col.addLayout(self._switch_row("Watch a folder",
                                        "New recordings saved there are transcribed automatically "
                                        "while Transcriptor is open.", self.watch))
+        col.addSpacing(8)
+        self.updates = ToggleSwitch()
+        self.updates_row = self._switch_row("Tell me when a new version is out",
+                                            "Asks GitHub once a day. Nothing about you or your files is sent.",
+                                            self.updates)
         self.watch_row = QWidget()
         watch_row = QHBoxLayout(self.watch_row)
         watch_row.setContentsMargins(0, 2, 0, 0)
@@ -405,6 +410,10 @@ class SettingsPanel(QFrame):
         watch_row.addWidget(self.watch_dir, 1)
         watch_row.addWidget(self.watch_browse)
         col.addWidget(self.watch_row)
+        col.addSpacing(8)
+        col.addLayout(self.updates_row)
+        if not updates.ENABLED:                        # not until the app is published
+            _hide_layout(self.updates_row)
 
         # -- Appearance -------------------------------------------------------- #
         self._divider()
@@ -454,6 +463,7 @@ class SettingsPanel(QFrame):
         self.name_edit.textEdited.connect(lambda *_: self._refresh_names())
         self.name_edit.editingFinished.connect(lambda: self._set_pattern(self.name_edit.text()))
         self.watch.toggled.connect(self._on_watch)
+        self.updates.toggled.connect(self._on_updates)
         self.appearance.changed.connect(self._on_theme)
         self.accent.changed.connect(self._on_accent)
         self.text_size.changed.connect(self._on_text_size)
@@ -517,6 +527,9 @@ class SettingsPanel(QFrame):
         self.guard.setChecked(cfg.guard)
         self.denoise.setChecked(cfg.denoise)
         self.special.setChecked(cfg.special_model)
+        self.updates.blockSignals(True)
+        self.updates.setChecked(cfg.check_updates)
+        self.updates.blockSignals(False)
         self.speakers.setChecked(cfg.speakers)
         self.speaker_count.setCurrentIndex(max(0, self.speaker_count.findData(cfg.speaker_count)))
         self.formats.set_values(cfg.formats)
@@ -858,6 +871,10 @@ class SettingsPanel(QFrame):
     def set_text_size(self, px: int):
         """Highlight the preset that matches *px* (none, if it was zoomed to another size)."""
         self.text_size.set_value(str(px))
+
+    def _on_updates(self, on):
+        self.cfg.check_updates = on
+        self.changed.emit()
 
     def _on_watch(self, on):
         if on and not self.cfg.watch_dir and not self._browse_watch():

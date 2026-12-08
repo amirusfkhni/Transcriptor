@@ -41,7 +41,7 @@ from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
 from .theme import theme
 from .transcript import TranscriptView
 from .watcher import FolderWatcher
-from .widgets import IconButton, Menu, Splitter, Toast, label
+from .widgets import IconButton, Menu, Splitter, Toast, UpdateBar, label
 from .worker import BatchRunner
 
 DEFAULT_SPLIT = 0.4                    # the queue's share of the width (the transcript gets the rest)
@@ -146,6 +146,7 @@ class MainWindow(QMainWindow):
         theme.changed.connect(self._on_theme)
 
         self.settings_panel.load(cfg)
+        QTimer.singleShot(5000, self, self.check_for_update)
         self.transcript.set_view(cfg.font_size, cfg.show_times)
         self.times_btn.setChecked(cfg.show_times)
         self._update_summary()
@@ -196,6 +197,9 @@ class MainWindow(QMainWindow):
         self.split.splitterMoved.connect(lambda *_: self._remember_split())
         root.addWidget(self.split, 1)
 
+        self.update_bar = UpdateBar(self)
+        self.update_bar.skipped.connect(self._skip_update)
+        root.addWidget(self.update_bar)
         root.addWidget(self._build_footer())
 
         # overlays
@@ -728,6 +732,34 @@ class MainWindow(QMainWindow):
         worker.progress.connect(progress)
         worker.finished.connect(done)
         worker.run(lambda prog, cancel: video.burn(picture, cues, out, prog, cancel, audio=media))
+
+    # -- updates ------------------------------------------------------------------------ #
+    def check_for_update(self, force: bool = False):
+        """Once a day (in the background): is a newer version out?"""
+        from .. import updates
+        if not (force or (self.cfg.check_updates and updates.due(self.cfg.last_update_check))):
+            return
+        self.cfg.last_update_check = time.time()
+        self.cfg.save()
+        from .export_dialog import _Worker
+        worker = _Worker(self)
+        self._update_worker = worker
+
+        def done(found, _error, _details):
+            if not found:
+                return
+            version, page = found.split("|", 1)
+            if updates.newer(version) and (force or version != self.cfg.skipped_version):
+                self.update_bar.show_update(version, page)
+        worker.finished.connect(done)
+        def ask(_progress, _cancel):
+            found = updates.latest()
+            return "|".join(found) if found else ""
+        worker.run(ask)
+
+    def _skip_update(self, version: str):
+        self.cfg.skipped_version = version
+        self.cfg.save()
 
     def _on_unsure_changed(self, on: bool):
         self.cfg.highlight_unsure = on
