@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import core
+from ..i18n import tr
 from . import winfx
 from .theme import theme
 from .widgets import IconButton, label
@@ -32,7 +33,9 @@ class _Dialog(QDialog):
             self.root.addWidget(label(intro, "muted", wrap=True))
         theme.changed.connect(self._style_titlebar)
 
-    def buttons(self, ok_text="Save", ok_icon="check", cancel_text="Cancel"):
+    def buttons(self, ok_text=None, ok_icon="check", cancel_text=None):
+        ok_text = tr("Save") if ok_text is None else ok_text
+        cancel_text = tr("Cancel") if cancel_text is None else cancel_text
         foot = QHBoxLayout()
         foot.addStretch()
         if cancel_text:
@@ -59,21 +62,20 @@ class SpeakersDialog(_Dialog):
     play = Signal(float)
 
     def __init__(self, speakers, names, first_line, parent=None):
-        super().__init__("Name the speakers", "Names replace “Speaker 1”, “Speaker 2”… everywhere: in the "
-                         "transcript, the subtitles and the documents. Press play to hear who it is.", parent)
+        super().__init__(tr("Name the speakers"), tr("Names replace “Speaker 1”, “Speaker 2”… everywhere: in the transcript, the subtitles and the documents. Press play to hear who it is."), parent)
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         grid.setVerticalSpacing(8)
         self.fields = {}
         for i, who in enumerate(speakers):
             start, text = first_line.get(who, (-1, ""))
-            grid.addWidget(label(f"Speaker {who}", "label"), i, 0)
+            grid.addWidget(label(tr("Speaker {who}").format(who=who), "label"), i, 0)
             field = QLineEdit(names.get(str(who), ""))
-            field.setPlaceholderText(f"Speaker {who}")
+            field.setPlaceholderText(tr("Speaker {who}").format(who=who))
             field.setToolTip(f"“{text[:90]}”" if text else "")
             grid.addWidget(field, i, 1)
             hear = IconButton("", "play", variant="ghost", color="accent", size=15,
-                              tooltip=f"Hear Speaker {who}: “{text[:60]}”")
+                              tooltip=tr("Hear Speaker {who}: “{value}”").format(who=who, value=text[:60]))
             hear.setEnabled(start >= 0)
             hear.clicked.connect(lambda _=False, t=start: self.play.emit(t))
             grid.addWidget(hear, i, 2)
@@ -106,16 +108,15 @@ class TimesDialog(_Dialog):
     """When a line starts and ends."""
 
     def __init__(self, start, end, playhead, parent=None):
-        super().__init__("Adjust the line's times", "Type a time such as 1:23.4, or use the moment being "
-                         "played.", parent, 380)
+        super().__init__(tr("Adjust the line's times"), tr("Type a time such as 1:23.4, or use the moment being played."), parent, 380)
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
         self.start, self.end = QLineEdit(clock(start)), QLineEdit(clock(end))
-        for i, (name, field) in enumerate((("Starts at", self.start), ("Ends at", self.end))):
+        for i, (name, field) in enumerate(((tr("Starts at"), self.start), (tr("Ends at"), self.end))):
             grid.addWidget(label(name, "label"), i, 0)
             grid.addWidget(field, i, 1)
-            use = IconButton("Use playhead", "clock", variant="link", color="accent", size=13,
-                             tooltip=f"Set it to {clock(playhead)}, where the recording is now")
+            use = IconButton(tr("Use playhead"), "clock", variant="link", color="accent", size=13,
+                             tooltip=tr("Set it to {clock}, where the recording is now").format(clock=clock(playhead)))
             use.clicked.connect(lambda _=False, f=field: f.setText(clock(playhead)))
             grid.addWidget(use, i, 2)
             field.textChanged.connect(self._check)
@@ -130,8 +131,8 @@ class TimesDialog(_Dialog):
 
     def _check(self):
         a, b = self.values()
-        msg = ("Write the times like 1:23.4" if a is None or b is None else
-               "The line must end after it starts" if b <= a else "")
+        msg = (tr("Write the times like 1:23.4") if a is None or b is None else
+               tr("The line must end after it starts") if b <= a else "")
         self.problem.setText(msg)
         self.problem.setVisible(bool(msg))
         if hasattr(self, "ok"):
@@ -143,10 +144,9 @@ class SubtitleCheckDialog(_Dialog):
     play = Signal(float)
 
     def __init__(self, issues, total, parent=None):
-        intro = (f"All {total} subtitles are easy to read." if not issues else
-                 f"{len(issues)} thing{'s' if len(issues) != 1 else ''} to look at in {total} subtitles. Double-click "
-                 "one to hear it; split long lines or shorten fast ones, then check again.")
-        super().__init__("Subtitle check", intro, parent, 560)
+        intro = (tr("All {total} subtitles are easy to read.").format(total = total) if not issues else
+                 tr("{len} thing{value} to look at in {total} subtitles. Double-click one to hear it; split long lines or shorten fast ones, then check again.").format(len = len(issues), value = 's' if len(issues) != 1 else '', total = total))
+        super().__init__(tr("Subtitle check"), intro, parent, 560)
         self.list = QListWidget()
         self.list.setObjectName("IssueList")
         self.list.setVisible(bool(issues))
@@ -157,6 +157,5 @@ class SubtitleCheckDialog(_Dialog):
             self.list.addItem(item)
         self.list.itemDoubleClicked.connect(lambda it: self.play.emit(it.data(Qt.UserRole)))
         self.root.addWidget(self.list, 1)
-        self.root.addWidget(label("Checked: reading speed (up to 20 characters a second), time on screen "
-                                  "(0.8 to 7 seconds) and overlaps.", "caption", wrap=True))
-        self.buttons("Close", "", cancel_text="")
+        self.root.addWidget(label(tr("Checked: reading speed (up to 20 characters a second), time on screen (0.8 to 7 seconds) and overlaps."), "caption", wrap=True))
+        self.buttons(tr("Close"), "", cancel_text="")

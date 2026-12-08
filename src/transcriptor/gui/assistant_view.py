@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from .. import assistant as A
 from .. import core
+from ..i18n import tr
 from .widgets import ComboBox, IconButton, ToggleSwitch, label
 
 RTL = {"ar", "fa", "he", "ur", "ps", "sd", "yi"}
@@ -36,27 +37,27 @@ _TIME = re.compile(r"\[(\d{1,2}(?::\d\d){1,2})\]")
 def languages(first: str = ""):
     """(name, code) for every language, the commonest first (*first* adds an entry on top)."""
     out = [(first, "")] if first else []
-    return out + [(n, c) for n, c in core.LANGUAGES if c]
+    return out + [(tr(n), c) for n, c in core.LANGUAGES if c]
 
 
 def describe(cfg) -> str:
     """How the assistant will run, in a few words, with what the user should know about it."""
     if cfg.assistant != "account":
         repo, file, mb, name, _ = A.LOCAL_MODELS[cfg.local_model]
-        extra = "" if A.local_ready(cfg.local_model) else f" ({mb / 1024:.1f} GB, downloaded the first time)"
-        return f"Runs on this computer with the {name} model{extra}. Nothing leaves your computer."
+        extra = "" if A.local_ready(cfg.local_model) else tr(" ({value:.1f} GB, downloaded the first time)").format(value = mb / 1024)
+        return tr("Runs on this computer with the {name} model{extra}. Nothing leaves your computer.").format(name = name, extra = extra)
     label_ = A.SERVICES[cfg.service][0].split(" (")[0]
     company = A.PRIVACY.get(cfg.service)
     if company:
-        return f"Runs with your {label_} account: the transcript is sent to {company}."
-    return f"Runs with {label_}."
+        return tr("Runs with your {label_} account: the transcript is sent to {company}.").format(label_ = label_, company = company)
+    return tr("Runs with {label_}.").format(label_ = label_)
 
 
 def translator_note(cfg) -> str:
     if cfg.assistant == "account":
         return describe(cfg)
-    extra = "" if A.translator_ready() else f" ({A.TRANSLATOR[2]} MB, downloaded the first time)"
-    return f"Translated on this computer{extra}. Nothing leaves your computer."
+    extra = "" if A.translator_ready() else tr(" ({value} MB, downloaded the first time)").format(value = A.TRANSLATOR[2])
+    return tr("Translated on this computer{extra}. Nothing leaves your computer.").format(extra = extra)
 
 
 def linked(markdown: str) -> str:
@@ -111,10 +112,9 @@ class Job(QObject):
         except A.AssistantError as exc:
             self.failed.emit(str(exc), "".join(traceback.format_exception(exc)))
         except MemoryError as exc:
-            self.failed.emit("There isn't enough free memory. Close other programs, or choose the Standard "
-                             "model in Settings › Assistant.", "".join(traceback.format_exception(exc)))
+            self.failed.emit(tr("There isn't enough free memory. Close other programs, or choose the Standard model in Settings › Assistant."), "".join(traceback.format_exception(exc)))
         except Exception as exc:
-            self.failed.emit(f"Something went wrong: {exc}", "".join(traceback.format_exception(exc)))
+            self.failed.emit(tr("Something went wrong: {exc}").format(exc=exc), "".join(traceback.format_exception(exc)))
         else:
             self.done.emit(result)
 
@@ -151,7 +151,7 @@ class _Page(QWidget):
         self.busy_bar.setTextVisible(False)
         self.busy_bar.setFixedWidth(120)
         row.addWidget(self.busy_bar)
-        stop = IconButton("Stop", variant="link")
+        stop = IconButton(tr("Stop"), variant="link")
         stop.clicked.connect(self.stop)
         row.addWidget(stop)
         self.busy.hide()
@@ -163,10 +163,10 @@ class _Page(QWidget):
         row.setSpacing(10)
         self.problem_text = label("", "warn", wrap=True)
         row.addWidget(self.problem_text, 1)
-        self.settings_btn = IconButton("Settings", variant="link", color="accent")
+        self.settings_btn = IconButton(tr("Settings"), variant="link", color="accent")
         self.settings_btn.clicked.connect(self.open_settings.emit)
         row.addWidget(self.settings_btn, 0, Qt.AlignVCenter)
-        report = IconButton("Report this problem", "bug", variant="link", color="accent", size=14)
+        report = IconButton(tr("Report this problem"), "bug", variant="link", color="accent", size=14)
         report.clicked.connect(lambda: self.report.emit(self.problem_text.text(), self._details))
         row.addWidget(report, 0, Qt.AlignVCenter)
         self.problem_bar.hide()
@@ -252,7 +252,7 @@ class _Page(QWidget):
         if on_line:
             job.line.connect(on_line)
         self.job = job
-        self.busy_text.setText("Starting…")
+        self.busy_text.setText(tr("Starting…"))
         self.busy_bar.setRange(0, 0)
         self.busy.show()
         self._busy_changed(True)
@@ -293,7 +293,7 @@ class _Page(QWidget):
             return
         self._details = details
         self.problem_text.setText(message)
-        self.settings_btn.setVisible("Settings" in message or "model" in message.lower())
+        self.settings_btn.setVisible(any(w in message for w in ("Settings", tr("Settings"))) or "model" in message.lower())
         self.problem_bar.show()
         self.problem.emit(message, details)
 
@@ -319,14 +319,14 @@ class SummaryPage(_Page):
         self.made = label("", "caption")
         self.made.setMinimumWidth(10)
         head.addWidget(self.made, 1)
-        self.redo = IconButton("Update", "restart", variant="ghost", color="text2", size=15,
-                               tooltip="Make the summary again")
+        self.redo = IconButton(tr("Update"), "restart", variant="ghost", color="text2", size=15,
+                               tooltip=tr("Make the summary again"))
         self.redo.clicked.connect(self.summarise)
-        self.copy = IconButton("Copy", "copy", variant="ghost", color="text2", size=15,
-                               tooltip="Copy the summary")
+        self.copy = IconButton(tr("Copy"), "copy", variant="ghost", color="text2", size=15,
+                               tooltip=tr("Copy the summary"))
         self.copy.clicked.connect(self.copy_text)
-        self.export = IconButton("Save", "download", variant="ghost", color="text2", size=15,
-                                 tooltip="Save the summary as a file")
+        self.export = IconButton(tr("Save"), "download", variant="ghost", color="text2", size=15,
+                                 tooltip=tr("Save the summary as a file"))
         self.export.clicked.connect(self.save_as)
         for b in (self.redo, self.copy, self.export):
             head.addWidget(b)
@@ -338,14 +338,13 @@ class SummaryPage(_Page):
 
         self.stack = QStackedWidget()
         self.empty = self._empty_state(
-            "Summary and chapters",
-            "A short summary, the key points, decisions and action items, and chapters you can click "
-            "to jump to. Ask questions about the recording below.", "Summarise", "check")
+            tr("Summary and chapters"),
+            tr("A short summary, the key points, decisions and action items, and chapters you can click to jump to. Ask questions about the recording below."), tr("Summarise"), "check")
         self.empty_go.clicked.connect(self.summarise)
         self.write_in = ComboBox()
-        for name, code in languages("Its own language"):
-            self.write_in.addItem(name.split(" (")[0] if code else "Write in its own language", code)
-        self.write_in.setToolTip("The language the summary is written in")
+        for name, code in languages(tr("Its own language")):
+            self.write_in.addItem(name.split(" (")[0] if code else tr("Write in its own language"), code)
+        self.write_in.setToolTip(tr("The language the summary is written in"))
         self.write_in.setMinimumContentsLength(20)
         self.write_in.currentIndexChanged.connect(self._on_write_in)
         self.empty_controls.insertWidget(1, self.write_in)
@@ -368,10 +367,10 @@ class SummaryPage(_Page):
         ask.setContentsMargins(12, 6, 12, 8)
         ask.setSpacing(6)
         self.question = QLineEdit()
-        self.question.setPlaceholderText("Ask about this recording, e.g. “What was decided about the budget?”")
+        self.question.setPlaceholderText(tr("Ask about this recording, e.g. “What was decided about the budget?”"))
         self.question.setClearButtonEnabled(True)
         self.question.returnPressed.connect(self.ask)
-        self.ask_btn = IconButton("Ask", "arrow-up", variant="primary", color="on_accent", size=15)
+        self.ask_btn = IconButton(tr("Ask"), "arrow-up", variant="primary", color="on_accent", size=15)
         self.ask_btn.clicked.connect(self.ask)
         ask.addWidget(self.question, 1)
         ask.addWidget(self.ask_btn)
@@ -406,15 +405,15 @@ class SummaryPage(_Page):
         self.stack.setCurrentWidget(self.view if has else self.empty)
         parts = []
         if self.working and not self.asking:
-            parts.append(self.stream or "*Writing…*")
+            parts.append(self.stream or "*" + tr("Writing…") + "*")
         elif s:
             parts.append(s["text"])
         if qa or self.asking:
-            parts.append("## Questions")
+            parts.append("## " + tr("Questions"))
             for q, a in qa:
                 parts.append(f"**{q}**\n\n{a}")
             if self.asking:
-                parts.append(f"**{self.asking}**\n\n{self.stream or '*Thinking…*'}")
+                parts.append(f"**{self.asking}**\n\n{self.stream or '*' + tr('Thinking…') + '*'}")
         bar = self.view.verticalScrollBar()
         at_end = bar.value() >= bar.maximum() - 4
         keep = bar.value()
@@ -424,18 +423,18 @@ class SummaryPage(_Page):
         made = ""
         if s:
             when = time.strftime("%d %b %Y", time.localtime(s.get("when", 0)))
-            made = f"Made {s.get('by', '')}  ·  {when}"
+            made = tr("Made {get}  ·  {when}").format(get = s.get('by', ''), when = when)
             if s.get("source") != self.fingerprint:
-                made = "The transcript was corrected after this summary was made.  Update it to match."
+                made = tr("The transcript was corrected after this summary was made.  Update it to match.")
         self.made.setText(made)
         self.made.setProperty("role", "warn" if s and s.get("source") != self.fingerprint else "caption")
         self.made.style().unpolish(self.made)
         self.made.style().polish(self.made)
         for b in (self.redo, self.copy, self.export):
             b.setVisible(bool(s) and not self.working)
-        self.redo.setText("Update" if s and s.get("source") != self.fingerprint else "Redo")
+        self.redo.setText(tr("Update") if s and s.get("source") != self.fingerprint else tr("Redo"))
         if not s and qa and not self.working:
-            self.redo.setText("Summarise")
+            self.redo.setText(tr("Summarise"))
             self.redo.show()
         self.head.setVisible(has)
 
@@ -499,7 +498,7 @@ class SummaryPage(_Page):
 
         def work(job):
             writer = self._writer(job)
-            job.progress.emit("Reading the transcript…", -1)
+            job.progress.emit(tr("Reading the transcript…"), -1)
             return A.answer(writer, segments, question, history, speakers, job.text.emit, job.cancel)
 
         def done(text):
@@ -515,7 +514,7 @@ class SummaryPage(_Page):
         if self.sender() is not self.job:
             return
         if not self.stream:
-            self.busy_text.setText("Writing…" if not self.asking else "Answering…")
+            self.busy_text.setText(tr("Writing…") if not self.asking else tr("Answering…"))
             self.busy_bar.setRange(0, 0)
         self.stream += piece
         if not self._render_soon.isActive():
@@ -528,7 +527,7 @@ class SummaryPage(_Page):
     def text(self) -> str:
         parts = [self.summary["text"]] if self.summary else []
         if self.qa:
-            parts.append("## Questions\n\n" + "\n\n".join(f"**{q}**\n\n{a}" for q, a in self.qa))
+            parts.append("## " + tr("Questions") + "\n\n" + "\n\n".join(f"**{q}**\n\n{a}" for q, a in self.qa))
         return "\n\n".join(parts)
 
     def copy_text(self):
@@ -537,10 +536,10 @@ class SummaryPage(_Page):
     def save_as(self):
         if not self.text():
             return
-        stem = self.media.with_name(self.media.stem + " - summary") if self.media else Path("Summary")
+        stem = self.media.with_name(self.media.stem + tr(" - summary")) if self.media else Path("Summary")
         path, chosen = QFileDialog.getSaveFileName(
-            self, "Save the summary", str(stem) + ".docx",
-            "Word document (*.docx);;Markdown (*.md);;Plain text (*.txt)")
+            self, tr("Save the summary"), str(stem) + ".docx",
+            tr("Word document (*.docx);;Markdown (*.md);;Plain text (*.txt)"))
         if not path:
             return
         path = Path(path)
@@ -554,7 +553,7 @@ class SummaryPage(_Page):
             else:
                 path.write_text(plain(self.text()) + "\n", encoding="utf-8")
         except OSError as exc:
-            self._on_failed_now(f"Couldn't save the summary: {exc.strerror or exc}")
+            self._on_failed_now(tr("Couldn't save the summary: {value}").format(value=exc.strerror or exc))
 
     def _on_failed_now(self, message):
         self._details = ""
@@ -581,7 +580,7 @@ class TranslationPage(_Page):
         head = QHBoxLayout()
         head.setContentsMargins(16, 6, 10, 2)
         head.setSpacing(6)
-        head.addWidget(label("Into", "muted"))
+        head.addWidget(label(tr("Into"), "muted"))
         self.target = ComboBox()
         self.target.setMaxVisibleItems(14)
         for name, code in languages():
@@ -589,25 +588,25 @@ class TranslationPage(_Page):
         self.target.setMinimumContentsLength(16)
         self.target.currentIndexChanged.connect(self._on_target)
         head.addWidget(self.target)
-        self.go = IconButton("Translate", "globe", variant="primary", color="on_accent", size=15)
+        self.go = IconButton(tr("Translate"), "globe", variant="primary", color="on_accent", size=15)
         self.go.clicked.connect(self.translate)
         head.addWidget(self.go)
-        self.redo = IconButton("Redo", "restart", variant="ghost", color="text2", size=15,
-                               tooltip="Translate again")
+        self.redo = IconButton(tr("Redo"), "restart", variant="ghost", color="text2", size=15,
+                               tooltip=tr("Translate again"))
         self.redo.clicked.connect(self.translate)
         head.addWidget(self.redo)
         head.addStretch()
         self.both_switch = ToggleSwitch()
         self.both_switch.setChecked(True)
         self.both_switch.toggled.connect(self._show_original)
-        self.both_label = label("Original", "muted")
+        self.both_label = label(tr("Original"), "muted")
         head.addWidget(self.both_label)
         head.addWidget(self.both_switch)
-        self.copy = IconButton("Copy", "copy", variant="ghost", color="text2", size=15,
-                               tooltip="Copy the translation")
+        self.copy = IconButton(tr("Copy"), "copy", variant="ghost", color="text2", size=15,
+                               tooltip=tr("Copy the translation"))
         self.copy.clicked.connect(self.copy_text)
-        self.export = IconButton("Save", "download", variant="ghost", color="text2", size=15,
-                                 tooltip="Save the translation as subtitles, text or a document")
+        self.export = IconButton(tr("Save"), "download", variant="ghost", color="text2", size=15,
+                                 tooltip=tr("Save the translation as subtitles, text or a document"))
         self.export.clicked.connect(self.save_as)
         head.addWidget(self.copy)
         head.addWidget(self.export)
@@ -622,14 +621,13 @@ class TranslationPage(_Page):
 
         self.stack = QStackedWidget()
         self.empty = self._empty_state(
-            "Translate this transcript",
-            "Every line is translated and keeps its time, so you can listen along, and save the "
-            "translation as subtitles or a document.", "Translate", "globe")
+            tr("Translate this transcript"),
+            tr("Every line is translated and keeps its time, so you can listen along, and save the translation as subtitles or a document."), tr("Translate"), "globe")
         self.empty_go.hide()                      # the header has the button
         self.stack.addWidget(self.empty)
         self.table = QTableWidget(0, 3)
         self.table.setObjectName("ReviewTable")
-        self.table.setHorizontalHeaderLabels(["", "Original", "Translation"])
+        self.table.setHorizontalHeaderLabels(["", tr("Original"), tr("Translation")])
         self.table.horizontalHeader().hide()
         self.table.verticalHeader().hide()
         self.table.setShowGrid(False)
@@ -678,9 +676,9 @@ class TranslationPage(_Page):
         self._fill()
         if self.lines:
             when = time.strftime("%d %b %Y", time.localtime(t.get("when", 0)))
-            note = f"Translated {t.get('by', '')}  ·  {when}"
+            note = tr("Translated {get}  ·  {when}").format(get = t.get('by', ''), when = when)
             if t.get("source") != self.fingerprint:
-                note = "The transcript was corrected after this translation was made. Translate again to match."
+                note = tr("The transcript was corrected after this translation was made. Translate again to match.")
             self.made.setText(note)
         else:
             self.made.setText("")
@@ -690,7 +688,7 @@ class TranslationPage(_Page):
         self.redo.setVisible(bool(self.lines) and not self.working)
         self.go.setEnabled(not same and not self.working)
         if same:
-            self.made.setText("The recording is already in this language.")
+            self.made.setText(tr("The recording is already in this language."))
 
     def _fill(self):
         show = bool(self.lines) or self.working
@@ -735,8 +733,7 @@ class TranslationPage(_Page):
         texts = [t for _, _, t in self.segments]
         source, target, segments = self.language or "", self.code, list(self.segments)
         if not source:
-            self._on_failed_now("The recording's language isn't known, so it can't be translated. "
-                                "Transcribe it again with its language chosen in Settings.")
+            self._on_failed_now(tr("The recording's language isn't known, so it can't be translated. Transcribe it again with its language chosen in Settings."))
             return
         self.lines = []
         self._fill()
@@ -808,7 +805,7 @@ class TranslationPage(_Page):
         filters = {"Word document (*.docx)": ".docx", "SRT subtitles (*.srt)": ".srt",
                    "WebVTT subtitles (*.vtt)": ".vtt", "Plain text (*.txt)": ".txt",
                    "Text with timestamps (*.timestamps.txt)": ".timestamps.txt"}
-        path, chosen = QFileDialog.getSaveFileName(self, "Save the translation", str(stem) + ".docx",
+        path, chosen = QFileDialog.getSaveFileName(self, tr("Save the translation"), str(stem) + ".docx",
                                                    ";;".join(filters))
         if not path:
             return
@@ -821,7 +818,7 @@ class TranslationPage(_Page):
             core.save_transcript([path], self.translated_segments(),
                                  meta={"file": self.media.name, "language": self.code})
         except OSError as exc:
-            self._on_failed_now(f"Couldn't save the translation: {exc.strerror or exc}")
+            self._on_failed_now(tr("Couldn't save the translation: {value}").format(value=exc.strerror or exc))
 
     def set_result(self, results: dict):
         if not self.working:
@@ -866,7 +863,7 @@ class Helper(QObject):
             fp = A.fingerprint(segments)
             if summary and (results.get("summary") or {}).get("source") != fp:
                 writer = A.writer_for(cfg, job.progress.emit, job.cancel)
-                job.progress.emit(f"Summarising {media.name}…", -1)
+                job.progress.emit(tr("Summarising {name}…").format(name=media.name), -1)
                 text = A.summarise(writer, segments, speakers, cfg.summary_language or None, source,
                                    cancel=job.cancel)
                 results["summary"] = {"text": text, **A.stamp(writer, fp), "language": cfg.summary_language}
@@ -875,7 +872,7 @@ class Helper(QObject):
             if target and source and target != source and \
                     (results.get("translations", {}).get(target) or {}).get("source") != fp:
                 writer = A.writer_for(cfg, job.progress.emit, job.cancel) if cfg.assistant == "account" else None
-                job.progress.emit(f"Translating {media.name}…", -1)
+                job.progress.emit(tr("Translating {name}…").format(name=media.name), -1)
                 lines = A.translate([t for _, _, t in segments], source, target, writer, cancel=job.cancel)
                 results.setdefault("translations", {})[target] = {"lines": lines, **A.stamp(writer, fp)}
                 A.save_results(media, results)

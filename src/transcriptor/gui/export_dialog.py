@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import core, exports, video
+from ..i18n import tr
 from . import winfx
 from .theme import theme
 from .widgets import IconButton, Segmented, label
@@ -62,7 +63,7 @@ class _Worker(QObject):
             except video.VideoError as exc:
                 self.finished.emit("", str(exc), traceback.format_exc())
             except Exception as exc:
-                self.finished.emit("", f"The export failed: {exc}", traceback.format_exc())
+                self.finished.emit("", tr("The export failed: {exc}").format(exc=exc), traceback.format_exc())
             else:
                 self.finished.emit(str(path), "", "")
         threading.Thread(target=go, name="export", daemon=True).start()
@@ -74,7 +75,7 @@ class ExportDialog(QDialog):
     def __init__(self, source: Source, parent=None, converting: bool = False, last: str = "docx"):
         super().__init__(parent)
         self.src = source
-        title = "Convert a transcript" if converting else "Export"
+        title = tr("Convert a transcript") if converting else tr("Export")
         self.setWindowTitle(title)
         self.setMinimumWidth(560)
         self.chosen = last
@@ -82,43 +83,43 @@ class ExportDialog(QDialog):
         root.setContentsMargins(24, 20, 24, 18)
         root.setSpacing(8)
         root.addWidget(label(title, "title"))
-        intro = (f"“{source.name}” as another kind of file. Everything is kept: the text, the times and the "
-                 "speakers." if converting else
-                 f"Save “{source.name}” as it is now, with your corrections and speakers' names.")
+        intro = (tr("“{name}” as another kind of file. Everything is kept: the text, the times and the speakers.").format(name = source.name) if converting else
+                 tr("Save “{name}” as it is now, with your corrections and speakers' names.").format(name = source.name))
         root.addWidget(label(intro, "muted", wrap=True))
 
         self.list = QListWidget()
         self.list.setObjectName("ExportList")
         self.list.setMinimumHeight(260)
         self.can_video = bool(source.media and source.timed and video.has_video(source.media))
-        for key, _suffix, name, desc in exports.EXPORTS + [(VIDEO, ".mp4", "Video with subtitles", "")]:
+        for key, _suffix, name, desc in exports.EXPORTS + [(VIDEO, ".mp4", tr("Video with subtitles"), "")]:
             if key == VIDEO and not self.can_video:
                 continue
-            item = QListWidgetItem(f"{name}  —  {desc or 'the video, with the subtitles burned in'}")
+            item = QListWidgetItem(tr("{name}  —  {desc}").format(
+                name=tr(name), desc=tr(desc) if desc else tr("the video, with the subtitles burned in")))
             item.setData(Qt.UserRole, key)
             if key in exports.NEEDS_TIMES and not source.timed:
                 item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
-                item.setToolTip("This transcript has no times, which this format needs.")
+                item.setToolTip(tr("This transcript has no times, which this format needs."))
             self.list.addItem(item)
         self.list.currentItemChanged.connect(lambda *_: self._on_format())
         root.addWidget(self.list, 1)
 
-        self.audio = QCheckBox("Include the recording, so the page plays it (adds about 3 MB for 10 minutes)")
+        self.audio = QCheckBox(tr("Include the recording, so the page plays it (adds about 3 MB for 10 minutes)"))
         self.audio.setChecked(True)
         self.audio.toggled.connect(lambda *_: None)
         root.addWidget(self.audio)
         self.size_row = QHBoxLayout()
-        self.size_label = label("Subtitle size", "label")
-        self.size = Segmented([("0.045", "Small", ""), ("0.055", "Medium", ""), ("0.07", "Large", "")])
+        self.size_label = label(tr("Subtitle size"), "label")
+        self.size = Segmented([("0.045", tr("Small"), ""), ("0.055", tr("Medium"), ""), ("0.07", tr("Large"), "")])
         self.size.set_value("0.055")
         self.size_row.addWidget(self.size_label)
         self.size_row.addWidget(self.size, 1)
         root.addLayout(self.size_row)
 
-        root.addWidget(label("Save as", "label"))
+        root.addWidget(label(tr("Save as"), "label"))
         row = QHBoxLayout()
         self.path = QLineEdit()
-        browse = IconButton("Browse", "folder", size=16, color="text")
+        browse = IconButton(tr("Browse"), "folder", size=16, color="text")
         browse.clicked.connect(self._browse)
         row.addWidget(self.path, 1)
         row.addWidget(browse)
@@ -133,15 +134,15 @@ class ExportDialog(QDialog):
         root.addWidget(self.status)
 
         foot = QHBoxLayout()
-        self.show_btn = IconButton("Show in folder", "folder", variant="ghost", color="text2", size=15)
+        self.show_btn = IconButton(tr("Show in folder"), "folder", variant="ghost", color="text2", size=15)
         self.show_btn.clicked.connect(self._show)
         self.show_btn.hide()
         foot.addWidget(self.show_btn)
         foot.addStretch()
-        self.close_btn = IconButton("Close")
+        self.close_btn = IconButton(tr("Close"))
         self.close_btn.clicked.connect(self._close)
         foot.addWidget(self.close_btn)
-        self.go = IconButton("Export", "download", variant="primary", color="on_accent")
+        self.go = IconButton(tr("Export"), "download", variant="primary", color="on_accent")
         self.go.setDefault(True)
         self.go.clicked.connect(self.export)
         foot.addWidget(self.go)
@@ -194,11 +195,11 @@ class ExportDialog(QDialog):
             elif fmt != VIDEO:
                 name = name.removesuffix(" (subtitled)")
             self.path.setText(str(current.with_name(name + self._suffix(fmt))))
-        self.status.setText("Making the video takes about as long as playing it, or less." if fmt == VIDEO else "")
+        self.status.setText(tr("Making the video takes about as long as playing it, or less.") if fmt == VIDEO else "")
 
     def _browse(self):
         fmt = self.fmt
-        path, _ = QFileDialog.getSaveFileName(self, "Save as", self.path.text(), f"*{self._suffix(fmt)}")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Save as"), self.path.text(), f"*{self._suffix(fmt)}")
         if path:
             if not path.endswith(self._suffix(fmt)):
                 path += self._suffix(fmt)
@@ -226,9 +227,9 @@ class ExportDialog(QDialog):
         self.bar.show()
         self.bar.setRange(0, 0 if fmt != VIDEO else 1000)
         self.bar.setValue(0)
-        self.status.setText("Making the video…" if fmt == VIDEO else "Saving…")
+        self.status.setText(tr("Making the video…") if fmt == VIDEO else tr("Saving…"))
         self.show_btn.hide()
-        self.close_btn.setText("Stop" if fmt == VIDEO else "Close")
+        self.close_btn.setText(tr("Stop") if fmt == VIDEO else tr("Close"))
         self.worker = _Worker(self)
         self.worker.progress.connect(self._on_progress)
         self.worker.finished.connect(self._done)
@@ -240,23 +241,23 @@ class ExportDialog(QDialog):
         else:
             self.bar.setRange(0, 1000)
             self.bar.setValue(int(frac * 1000))
-            self.status.setText(f"Making the video…  {frac * 100:.0f}%")
+            self.status.setText(tr("Making the video…  {value:.0f}%").format(value=frac * 100))
 
     def _done(self, path, error, details):
         self.worker = None
         self.go.setEnabled(True)
         self.list.setEnabled(True)
         self.bar.hide()
-        self.close_btn.setText("Close")
+        self.close_btn.setText(tr("Close"))
         if path:
             self.saved = Path(path)
-            self.status.setText(f"Saved “{self.saved.name}”.")
+            self.status.setText(tr("Saved “{name}”.").format(name=self.saved.name))
             self.show_btn.show()
         elif error:
             self.status.setText(error)
             self.problem.emit(error, details)
         else:
-            self.status.setText("Stopped.")
+            self.status.setText(tr("Stopped."))
 
     def _close(self):
         if self.worker is not None:

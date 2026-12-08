@@ -20,6 +20,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
 
 from .. import core
+from ..i18n import tr
 from . import icons
 from .theme import theme
 
@@ -87,7 +88,7 @@ class QueueModel(QAbstractListModel):
         if role == Qt.ToolTipRole:
             tip = f"{item.path}\n{human_size(item.path)}"
             if item.status == DONE and item.outputs:
-                tip += "\n\nDouble-click to open the transcript"
+                tip += tr("\n\nDouble-click to open the transcript")
             return tip
         return None
 
@@ -198,10 +199,30 @@ class QueueModel(QAbstractListModel):
             self.dataChanged.emit(self.index(0), self.index(len(self.items) - 1))
 
 
-def listen_rect(row_rect) -> QRectF:
-    """The round Listen button on a finished row: on the right, beside the second line."""
+def listen_rect(row_rect, rtl: bool = False) -> QRectF:
+    """The round Listen button on a finished row: at the end of the second line."""
     r = QRectF(row_rect).adjusted(8, 2, -8, -2)
-    return QRectF(r.right() - 14 - 22, r.top() + 28, 22, 22)
+    return Mirror(r, rtl).rect(QRectF(r.right() - 14 - 22, r.top() + 28, 22, 22))
+
+
+class Mirror:
+    """Places drawn inside a row, flipped for right-to-left languages (text itself stays unflipped)."""
+
+    def __init__(self, row: QRectF, rtl: bool):
+        self.row, self.rtl = row, rtl
+
+    def rect(self, x: QRectF) -> QRectF:
+        if not self.rtl:
+            return x
+        return QRectF(self.row.left() + self.row.right() - x.right(), x.top(), x.width(), x.height())
+
+    def point(self, p: QPointF) -> QPointF:
+        return QPointF(self.row.left() + self.row.right() - p.x(), p.y()) if self.rtl else p
+
+    @staticmethod
+    def align(a):
+        """Qt already flips left and right alignment for right-to-left text: nothing to do."""
+        return a
 
 
 LISTEN_ROOM = 30                          # the second line's text keeps clear of the Listen button
@@ -237,7 +258,8 @@ class ListenMixin:
 
     def _listen_at(self, pos) -> int:
         idx = self.indexAt(pos)
-        if idx.isValid() and self.can_listen(idx.row()) and listen_rect(self.visualRect(idx)).contains(QPointF(pos)):
+        rtl = self.layoutDirection() == Qt.RightToLeft
+        if idx.isValid() and self.can_listen(idx.row()) and listen_rect(self.visualRect(idx), rtl).contains(QPointF(pos)):
             return idx.row()
         return -1
 
@@ -254,7 +276,7 @@ class ListenMixin:
         if row != self._hot_row:
             self._hot_row = row
             self.viewport().setCursor(Qt.PointingHandCursor if row >= 0 else Qt.ArrowCursor)
-            self.setToolTip("Listen and correct" if row >= 0 else "")
+            self.setToolTip(tr("Listen and correct") if row >= 0 else "")
             self.viewport().update()
 
 
@@ -275,17 +297,17 @@ class QueueDelegate(QStyledItemDelegate):
         t = theme.t
         if it.status == PENDING and it.resume_at:
             pct = f" ({it.resume_pct:.0f}%)" if it.resume_pct else ""
-            return f"Paused at {core.format_clock(it.resume_at)}{pct}  ·  will resume there", t.warning
+            return tr("Paused at {format_clock}{pct}  ·  will resume there").format(format_clock = core.format_clock(it.resume_at), pct = pct), t.warning
         if it.status == PENDING:
-            return (f"Waiting  ·  saves as \u201c{it.custom_name}\u201d" if it.custom_name else "Waiting"), t.text3
+            return (tr("Waiting  ·  saves as “{custom_name}”").format(custom_name = it.custom_name) if it.custom_name else tr("Waiting")), t.text3
         if it.status == DONE:
             took = f"  ·  {core.format_duration(it.took)}" if it.took else ""
             saved = f"  ·  {Path(it.outputs[0]).name}" if it.outputs else ""
-            return f"Done{took}{saved}", t.success
+            return tr("Done{took}{saved}").format(took=took, saved=saved), t.success
         if it.status == SKIPPED:
-            return (it.note or "Skipped").capitalize(), t.text3
+            return tr((it.note or "Skipped").capitalize()), t.text3
         if it.status == ERROR:
-            return f"Failed  ·  {it.note}" if it.note else "Failed", t.error
+            return tr("Failed  ·  {note}").format(note = it.note) if it.note else tr("Failed"), t.error
         return "", t.text2
 
     def paint(self, p: QPainter, option, index):
@@ -294,6 +316,8 @@ class QueueDelegate(QStyledItemDelegate):
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(option.rect).adjusted(8, 2, -8, -2)
+        rtl = option.direction == Qt.RightToLeft
+        m = Mirror(r, rtl)
         selected = bool(option.state & QStyle.State_Selected)
         hovered = bool(option.state & QStyle.State_MouseOver)
         if selected or hovered:
@@ -302,10 +326,10 @@ class QueueDelegate(QStyledItemDelegate):
             p.drawRoundedRect(r, 8, 8)
         if selected:                                # Fluent selection pill
             p.setBrush(QColor(t.accent))
-            p.drawRoundedRect(QRectF(r.left() + 1, r.center().y() - 9, 3, 18), 1.5, 1.5)
+            p.drawRoundedRect(m.rect(QRectF(r.left() + 1, r.center().y() - 9, 3, 18)), 1.5, 1.5)
 
         # status glyph
-        c = QPointF(r.left() + 26, r.center().y())
+        c = m.point(QPointF(r.left() + 26, r.center().y()))
         self._glyph(p, it, c, option.widget)
 
         left = r.left() + 48
@@ -319,8 +343,8 @@ class QueueDelegate(QStyledItemDelegate):
         meta_w = QFontMetrics(meta_font).horizontalAdvance(meta) + 4
         p.setFont(meta_font)
         p.setPen(QColor(t.text3))
-        p.drawText(QRectF(right - meta_w, r.top() + 9, meta_w, 20),
-                   Qt.AlignRight | Qt.AlignVCenter, meta)
+        p.drawText(m.rect(QRectF(right - meta_w, r.top() + 9, meta_w, 20)),
+                   m.align(Qt.AlignRight | Qt.AlignVCenter), meta)
         # name
         weight = QFont.DemiBold if it.status == RUNNING else QFont.Normal
         name_font = self._font(base, 14, weight)
@@ -328,8 +352,8 @@ class QueueDelegate(QStyledItemDelegate):
         p.setPen(QColor(t.text if it.status != SKIPPED else t.text2))
         name = QFontMetrics(name_font).elidedText(it.path.name, Qt.ElideMiddle,
                                                   int(right - meta_w - left - 10))
-        p.drawText(QRectF(left, r.top() + 9, right - meta_w - left - 6, 20),
-                   Qt.AlignLeft | Qt.AlignVCenter, name)
+        p.drawText(m.rect(QRectF(left, r.top() + 9, right - meta_w - left - 6, 20)),
+                   m.align(Qt.AlignLeft | Qt.AlignVCenter), name)
 
         # second line
         y2 = r.top() + 33
@@ -337,27 +361,28 @@ class QueueDelegate(QStyledItemDelegate):
             pct_font = self._font(base, 12)
             p.setFont(pct_font)
             p.setPen(QColor(t.text2))
-            pct_txt = f"{it.pct:.0f}%" if it.pct > 0 else "Starting…"
+            pct_txt = f"{it.pct:.0f}%" if it.pct > 0 else tr("Starting…")
             pw = QFontMetrics(pct_font).horizontalAdvance(pct_txt) + 4
-            p.drawText(QRectF(right - pw, y2 - 4, pw, 16), Qt.AlignRight | Qt.AlignVCenter, pct_txt)
-            bar = QRectF(left, y2 + 3, right - pw - left - 10, 4)
+            p.drawText(m.rect(QRectF(right - pw, y2 - 4, pw, 16)), m.align(Qt.AlignRight | Qt.AlignVCenter), pct_txt)
+            bar = m.rect(QRectF(left, y2 + 3, right - pw - left - 10, 4))
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(t.track))
             p.drawRoundedRect(bar, 2, 2)
             if it.pct > 0:
                 p.setBrush(QColor(t.accent))
-                p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4, bar.width() * it.pct / 100), 4), 2, 2)
+                fill = max(4, bar.width() * it.pct / 100)
+                p.drawRoundedRect(QRectF(bar.right() - fill if rtl else bar.left(), bar.top(), fill, 4), 2, 2)
         else:
             text, color = self._status_text(it)
             room = right - left - (LISTEN_ROOM if listen else 0)
             f = self._font(base, 12)
             p.setFont(f)
             p.setPen(QColor(color))
-            p.drawText(QRectF(left, y2 - 4, room, 16), Qt.AlignLeft | Qt.AlignVCenter,
+            p.drawText(m.rect(QRectF(left, y2 - 4, room, 16)), m.align(Qt.AlignLeft | Qt.AlignVCenter),
                        QFontMetrics(f).elidedText(text, Qt.ElideRight, int(room)))
             if listen:
                 playing = view.playing_path is not None and view.playing_path == it.path
-                paint_listen(p, listen_rect(option.rect), playing, view._hot_row == index.row())
+                paint_listen(p, listen_rect(option.rect, rtl), playing, view._hot_row == index.row())
         p.restore()
 
     def _glyph(self, p: QPainter, it: Item, c: QPointF, view):
@@ -522,12 +547,12 @@ class QueueView(ListenMixin, QListView):
             f.setWeight(QFont.DemiBold)
             p.setFont(f)
             p.setPen(QColor(t.text2))
-            p.drawText(QRectF(0, h / 2 - 16, w, 26), Qt.AlignCenter, "Drop audio or video files here")
+            p.drawText(QRectF(0, h / 2 - 16, w, 26), Qt.AlignCenter, tr("Drop audio or video files here"))
             f.setPixelSize(13)
             f.setWeight(QFont.Normal)
             p.setFont(f)
             p.setPen(QColor(t.text3))
-            p.drawText(QRectF(0, h / 2 + 12, w, 22), Qt.AlignCenter, "or click  Add files  ·  Ctrl+O")
+            p.drawText(QRectF(0, h / 2 + 12, w, 22), Qt.AlignCenter, tr("or click  Add files  ·  Ctrl+O"))
         if self._drop_row is not None:
             if self._drop_row < model.rowCount():
                 y = self.visualRect(model.index(self._drop_row)).top()

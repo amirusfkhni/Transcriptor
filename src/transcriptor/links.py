@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable, List
 
 from . import core
+from .i18n import tr
 
 RELEASES = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
 UPDATE_EVERY = 24 * 3600                 # ask the helper to update itself at most once a day
@@ -80,7 +81,7 @@ def ensure_helper(progress: Callable[[int, int], None] | None = None,
                 if progress:
                     progress(done, total)
         if done < 1_000_000 or (total and done != total):
-            raise LinkError("The download of the link helper was cut off. Please try again.")
+            raise LinkError(tr("The download of the link helper was cut off. Please try again."))
         if sys.platform != "win32":
             part.chmod(0o755)
         os.replace(part, path)
@@ -89,8 +90,7 @@ def ensure_helper(progress: Callable[[int, int], None] | None = None,
         raise
     except OSError as exc:
         part.unlink(missing_ok=True)
-        raise LinkError("Could not download the helper that reads video links. Check your internet "
-                        "connection and try again.") from exc
+        raise LinkError(tr("Could not download the helper that reads video links. Check your internet connection and try again.")) from exc
 
 
 def fetch_subtitles(url: str, folder: Path, language: str | None = None,
@@ -149,7 +149,7 @@ def _run(url, folder, args, on_progress, cancel, what="the audio") -> Path | Non
                                 encoding="utf-8", errors="replace",
                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **_hidden())
     except OSError as exc:
-        raise LinkError("The link helper could not be started.") from exc
+        raise LinkError(tr("The link helper could not be started.")) from exc
     title, path, errors = "", None, []
     for line in proc.stdout:
         line = line.strip()
@@ -174,13 +174,13 @@ def _run(url, folder, args, on_progress, cancel, what="the audio") -> Path | Non
     if proc.returncode != 0 or path is None or not path.exists():
         detail = errors[-1] if errors else ""
         if "Unsupported URL" in detail:
-            raise LinkError("That link isn't a page with a video or recording on it.")
+            raise LinkError(tr("That link isn't a page with a video or recording on it."))
         if any(k in detail for k in ("Private video", "Sign in", "members-only", "confirm your age")):
-            raise LinkError("That video needs a sign-in, so it can't be downloaded.")
+            raise LinkError(tr("That video needs a sign-in, so it can't be downloaded."))
         if any(k in detail for k in ("Unable to download", "Unable to connect", "timed out", "getaddrinfo",
                                      "Connection refused", "Network is unreachable")):
-            raise LinkError("Could not reach that site. Check your internet connection and try again.")
-        raise LinkError(f"Could not get {what} from that link." + (f" ({detail[:160]})" if detail else ""))
+            raise LinkError(tr("Could not reach that site. Check your internet connection and try again."))
+        raise LinkError(tr("Could not get {what} from that link.").format(what=what) + (f" ({detail[:160]})" if detail else ""))
     return path
 
 

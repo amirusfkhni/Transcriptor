@@ -11,6 +11,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 
+from ..i18n import tr
+
 RATES = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
 
 
@@ -47,7 +49,7 @@ class AudioPlayer(QObject):
         self.close()
         self.media = Path(media)
         if not available():
-            self.ready.emit("Listening needs Qt's media player (the PySide6-Addons package)")
+            self.ready.emit(tr("Listening needs Qt's media player (the PySide6-Addons package)"))
             return
         if not self.media.exists():
             self.ready.emit("missing")
@@ -75,7 +77,7 @@ class AudioPlayer(QObject):
             self.ready.emit("")
         elif status == QMediaPlayer.InvalidMedia and self._loading:
             self._loading = False
-            self.ready.emit("This recording can't be played")
+            self.ready.emit(tr("This recording can't be played"))
         elif status == QMediaPlayer.EndOfMedia:
             self._timer.stop()
             self.position.emit(self.duration)
@@ -83,8 +85,8 @@ class AudioPlayer(QObject):
     def _on_error(self, _error, message):
         if self._loading:
             self._loading = False
-            self.ready.emit(f"This recording can't be played ({message})" if message
-                            else "This recording can't be played")
+            self.ready.emit(tr("This recording can't be played ({message})").format(message=message) if message
+                            else tr("This recording can't be played"))
 
     def _on_position(self, ms):
         self._anchor = (ms / 1000, time.monotonic())

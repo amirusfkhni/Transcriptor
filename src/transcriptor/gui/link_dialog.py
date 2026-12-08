@@ -8,6 +8,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLineEdit, QVBoxLayout
 
 from .. import core, links
+from ..i18n import tr
 from . import winfx
 from .theme import theme
 from .widgets import IconButton, label
@@ -38,22 +39,21 @@ class LinkFetcher(QObject):
             path, error = "", ""
             try:
                 links.ensure_helper(lambda d, t: self.progress.emit(url, d * 100 / t if t else 0,
-                                                                    "Getting ready to read links"), cancel)
+                                                                    tr("Getting ready to read links")), cancel)
                 path = str(links.fetch_audio(url, folder, lambda pct, title: self.progress.emit(url, pct, title),
                                              cancel))
                 extra = {}
                 if subtitles is not None:
-                    self.progress.emit(url, 100, "Looking for the video's own subtitles")
+                    self.progress.emit(url, 100, tr("Looking for the video's own subtitles"))
                     extra["subs"] = links.fetch_subtitles(url, folder, subtitles or None, cancel)
                 if video:
                     extra["video"] = links.fetch_video(
-                        url, folder, lambda pct, title: self.progress.emit(url, pct, "The picture, for the "
-                                                                                     "subtitled video"), cancel)
+                        url, folder, lambda pct, title: self.progress.emit(url, pct, tr("The picture, for the subtitled video")), cancel)
                 self.extras[url] = extra
             except core.DownloadCancelled:
                 error = "-"
             except Exception as exc:                 # LinkError carries a message meant for people
-                error = str(exc) or "Could not get the audio from that link."
+                error = str(exc) or tr("Could not get the audio from that link.")
             self._cancel.pop(url, None)
             self.finished.emit(url, path, error)
 
@@ -68,14 +68,13 @@ class LinkFetcher(QObject):
 class LinkDialog(QDialog):
     def __init__(self, folder: Path, parent=None, use_subs: bool = False, make_video: bool = False):
         super().__init__(parent)
-        self.setWindowTitle("Add from a link")
+        self.setWindowTitle(tr("Add from a link"))
         self.setMinimumWidth(600)
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 18)
         root.setSpacing(8)
-        root.addWidget(label("Add from a link", "title"))
-        root.addWidget(label("Paste a link to a video or recording on YouTube or most other video sites. "
-                             "Only the audio is downloaded.", "muted", wrap=True))
+        root.addWidget(label(tr("Add from a link"), "title"))
+        root.addWidget(label(tr("Paste a link to a video or recording on YouTube or most other video sites. Only the audio is downloaded."), "muted", wrap=True))
         root.addSpacing(6)
         self.url = QLineEdit()
         self.url.setPlaceholderText("https://…")
@@ -85,26 +84,23 @@ class LinkDialog(QDialog):
             self.url.setText(clip)
             self.url.selectAll()
         root.addWidget(self.url)
-        root.addWidget(label(f"The audio is saved in “{folder.name or folder}”, and the transcript next to it "
-                             "unless Settings say otherwise.", "caption", wrap=True))
+        root.addWidget(label(tr("The audio is saved in “{value}”, and the transcript next to it unless Settings say otherwise.").format(value=folder.name or folder), "caption", wrap=True))
         root.addSpacing(4)
-        self.use_subs = QCheckBox("Use the video's own subtitles when it has them, instead of transcribing")
-        self.use_subs.setToolTip("Quicker, when the video's makers added subtitles. Automatic captions are "
-                                 "not used: Transcriptor's own transcript is better than those.")
+        self.use_subs = QCheckBox(tr("Use the video's own subtitles when it has them, instead of transcribing"))
+        self.use_subs.setToolTip(tr("Quicker, when the video's makers added subtitles. Automatic captions are not used: Transcriptor's own transcript is better than those."))
         self.use_subs.setChecked(use_subs)
-        self.make_video = QCheckBox("Also make a copy of the video with the subtitles on it")
-        self.make_video.setToolTip("Downloads the picture too, and saves “… (subtitled).mp4” when the "
-                                   "transcript is ready.")
+        self.make_video = QCheckBox(tr("Also make a copy of the video with the subtitles on it"))
+        self.make_video.setToolTip(tr("Downloads the picture too, and saves “… (subtitled).mp4” when the transcript is ready."))
         self.make_video.setChecked(make_video)
         root.addWidget(self.use_subs)
         root.addWidget(self.make_video)
         root.addSpacing(8)
         foot = QHBoxLayout()
         foot.addStretch()
-        cancel = IconButton("Cancel")
+        cancel = IconButton(tr("Cancel"))
         cancel.clicked.connect(self.reject)
         foot.addWidget(cancel)
-        self.ok = IconButton("Add", "plus", variant="primary", color="on_accent")
+        self.ok = IconButton(tr("Add"), "plus", variant="primary", color="on_accent")
         self.ok.setDefault(True)
         self.ok.clicked.connect(self.accept)
         foot.addWidget(self.ok)

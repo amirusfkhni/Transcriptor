@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from . import icons
 from .theme import system_accent, theme
 
@@ -316,9 +317,9 @@ class ChipGroup(QWidget):
         return [v for v, b in self._buttons.items() if b.isChecked()]
 
 
-ACCENT_CHOICES = [("system", "System accent"), ("#0067C0", "Blue"), ("#7C4DFF", "Violet"),
-                  ("#0E9F8E", "Teal"), ("#2E9E4F", "Green"), ("#E8590C", "Orange"),
-                  ("#D6336C", "Pink")]
+ACCENT_CHOICES = [("system", tr("System accent")), ("#0067C0", tr("Blue")), ("#7C4DFF", tr("Violet")),
+                  ("#0E9F8E", tr("Teal")), ("#2E9E4F", tr("Green")), ("#E8590C", tr("Orange")),
+                  ("#D6336C", tr("Pink"))]
 
 
 class AccentSwatches(QWidget):
@@ -451,7 +452,7 @@ class _SplitHandle(QSplitterHandle):
         super().__init__(orientation, parent)
         self.setMouseTracking(True)
         self._hover = self._pressed = False
-        self.setToolTip("Drag to resize  ·  double-click to reset")
+        self.setToolTip(tr("Drag to resize  ·  double-click to reset"))
 
     def mousePressEvent(self, e):
         self._pressed = True
@@ -523,9 +524,9 @@ class UpdateBar(QFrame):
         row.setSpacing(8)
         self.text = label("", "")
         row.addWidget(self.text, 1)
-        self.get = IconButton("Download", "download", variant="primary", color="on_accent", size=14)
-        later = IconButton("Not now", variant="link")
-        skip = IconButton("Skip this version", variant="link")
+        self.get = IconButton(tr("Download"), "download", variant="primary", color="on_accent", size=14)
+        later = IconButton(tr("Not now"), variant="link")
+        skip = IconButton(tr("Skip this version"), variant="link")
         row.addWidget(skip)
         row.addWidget(later)
         row.addWidget(self.get)
@@ -538,8 +539,7 @@ class UpdateBar(QFrame):
     def show_update(self, version: str, page: str):
         from .. import __version__
         self.version, self.page = version, page
-        self.text.setText(f"Transcriptor {version} is out (you have {__version__}). Your settings, history and "
-                          "models are kept when you update.")
+        self.text.setText(tr("Transcriptor {version} is out (you have {version__}). Your settings, history and models are kept when you update.").format(version=version, version__=__version__))
         self.show()
 
     def _open(self):
