@@ -262,6 +262,9 @@ class Stage:
         w.runner._thread = None
         w.completed = False                       # nothing left to run: don't start the real engine
         w.on_finished()
+        w.status_label.setText("Finished in 9m 52s")          # what the app says when a run ends
+        w.stats_label.setText("")
+        w.bar.setValue(1000)
         w.queue.set_spinning(False)
 
     # -- the Library and a finished transcript --
