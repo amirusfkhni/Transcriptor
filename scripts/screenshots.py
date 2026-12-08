@@ -111,6 +111,47 @@ def write_interview(media: Path, outs):
     core.write_review(media, segs, words, who, {"file": media.name, "language": "es"}, outs)
 
 
+BOARD = "Board meeting October.m4a"
+BOARD_LINES = [
+    (0.0, 6.0, "Good morning, everyone. Let's start with the quarterly numbers."),
+    (312.0, 320.0, "Revenue is up eleven percent, mostly from the new subscription plans."),
+    (1104.0, 1112.0, "The Lisbon office needs a decision today: lease or keep working remotely."),
+    (1980.0, 1990.0, "Then we agree: we sign the lease, starting in January."),
+    (2670.0, 2680.0, "On hiring, we'll open two engineering roles and one in support."),
+    (3420.0, 3430.0, "Maria will send the budget draft by Friday, and Tom will book the auditors."),
+]
+BOARD_SUMMARY = """## Summary
+The board reviewed a strong quarter, decided to open an office in Lisbon, and agreed on next quarter's hiring.
+
+## Key points
+- Revenue grew 11%, driven mainly by the new subscription plans.
+- Remote work stays the norm; Lisbon gets a small shared office.
+- Three new roles: two in engineering, one in support.
+
+## Decisions and action items
+- Sign the Lisbon lease, starting in January.
+- Maria sends the budget draft by Friday.
+- Tom books the auditors.
+
+## Chapters
+- [0:00] Quarterly numbers
+- [18:24] The Lisbon office
+- [44:30] Hiring plans
+- [57:00] Next steps"""
+
+
+def write_board(media: Path, outs):
+    segs = [(s, e, x) for s, e, x in BOARD_LINES]
+    for o in outs:
+        o.write_text(core.render(segs, "srt" if o.suffix == ".srt" else "txt"), encoding="utf-8")
+    core.write_review(media, segs, None, None, {"file": media.name, "language": "en"}, outs)
+    from transcriptor import assistant
+    assistant.save_results(media, {
+        "summary": {"text": BOARD_SUMMARY, "by": "on this computer (Better model)", "when": time.time() - 7000,
+                    "source": assistant.fingerprint(segs)},
+        "qa": [["Who is booking the auditors?", "Tom will book the auditors [57:00]."]]})
+
+
 def seed_history(folder: Path):
     """Fake entries from earlier runs, with real files so they don't show as missing."""
     now = time.time()
@@ -122,6 +163,8 @@ def seed_history(folder: Path):
             o.write_text("", encoding="utf-8")
         if name == INTERVIEW:
             write_interview(media, outs)
+        if name == BOARD:
+            write_board(media, outs)
         history.add(history.Entry(media=str(media), outputs=[str(o) for o in outs], finished=now - ago * 3600,
                                   duration=length, model=model, language=lang, session="earlier"))
 
@@ -160,6 +203,12 @@ def main():
             win.review._hide_banner()                            # "no speakers": only this headless machine
             pump(app, 300)
             snap(win, out / "screenshot-history.png")
+            win.history.view.setCurrentIndex(win.history.model.index(1))
+            pump(app, 800)
+            win.review.show_tab("summary")
+            win.review._hide_banner()
+            pump(app, 300)
+            snap(win, out / "screenshot-summary.png")
             win.show_page(0)
         if mode == "dark":
             win.runner._thread = None

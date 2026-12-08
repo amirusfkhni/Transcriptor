@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QSlider,
+    QStackedWidget,
     QStyle,
     QStyledItemDelegate,
     QTableView,
@@ -48,9 +49,10 @@ from PySide6.QtWidgets import (
 )
 
 from .. import core
+from .assistant_view import SummaryPage, TranslationPage
 from .player import RATES, AudioPlayer
 from .theme import theme
-from .widgets import ComboBox, IconButton, label
+from .widgets import ComboBox, IconButton, Segmented, label
 
 PAD_X, PAD_Y = 10, 7                 # room around each line's text
 RESUME_REWIND = 1.0                  # Play after a pause goes back this far, to catch the last words
@@ -497,6 +499,9 @@ class ReviewView(QWidget):
     zoom = Signal(int)
     requeue = Signal(object)          # the recording, to transcribe again
     rate_changed = Signal(float)
+    report = Signal(str, str)         # a problem to report: message, details
+    open_settings = Signal()
+    tab_changed = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -512,7 +517,33 @@ class ReviewView(QWidget):
         self.player.position.connect(self._on_position)
         self.player.playing_changed.connect(self._on_playing)
 
-        col = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        tabs = QHBoxLayout()
+        tabs.setContentsMargins(12, 0, 12, 4)
+        self.tabs = Segmented([("transcript", "Transcript", "text-size"), ("summary", "Summary", "sparkle"),
+                               ("translation", "Translation", "globe")])
+        self.tabs.setFixedWidth(400)
+        self.tabs.set_value("transcript")
+        self.tabs.changed.connect(self.show_tab)
+        tabs.addWidget(self.tabs)
+        tabs.addStretch()
+        outer.addLayout(tabs)
+        self.pages = QStackedWidget()
+        outer.addWidget(self.pages, 1)
+        self.cfg = None
+        self.language = None
+        self.transcript_page = QWidget()
+        self.pages.addWidget(self.transcript_page)
+        self.summary = SummaryPage()
+        self.translation = TranslationPage()
+        for page in (self.summary, self.translation):
+            page.seek.connect(self._play_at)
+            page.report.connect(self.report.emit)
+            page.open_settings.connect(self.open_settings.emit)
+            self.pages.addWidget(page)
+        col = QVBoxLayout(self.transcript_page)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
 
@@ -564,10 +595,12 @@ class ReviewView(QWidget):
         self.table.space_pressed.connect(self.toggle_play)
         self.table.zoom.connect(self.zoom.emit)
         col.addWidget(self.table, 1)
-        col.addWidget(self._build_player_bar())
+        outer.addWidget(self._build_player_bar())
 
         for keys, action in (("Ctrl+Space", self.toggle_play), ("Alt+Left", lambda: self.player.skip(-5)),
-                             ("Alt+Right", lambda: self.player.skip(5)), ("Ctrl+S", self.save)):
+                             ("Alt+Right", lambda: self.player.skip(5)), ("Ctrl+S", self.save),
+                             ("Ctrl+1", lambda: self.show_tab("transcript")), ("Ctrl+2", lambda: self.show_tab("summary")),
+                             ("Ctrl+3", lambda: self.show_tab("translation"))):
             QShortcut(QKeySequence(keys), self, activated=action, context=Qt.WidgetWithChildrenShortcut)
 
     def _build_player_bar(self):
@@ -625,6 +658,7 @@ class ReviewView(QWidget):
         self.close()
         self.media, self.playing_from = media, media
         self.outputs = [Path(p) for p in outputs if Path(p).exists()]
+        self.language = found.meta.get("language") or None
         self.model = ReviewModel(found, self)
         self.model.edited.connect(self._refresh_save)
         self.model.edited.connect(lambda: self.table.resizeRowToContents(self.table.currentIndex().row()))
@@ -648,9 +682,12 @@ class ReviewView(QWidget):
         else:
             self._hide_banner()
             self.player.load(media)
+        self._feed_pages()
         return True
 
     def close(self):
+        self.summary.clear()
+        self.translation.clear()
         self.player.close()
         self._enable_player(False)
         self.model = None
@@ -661,6 +698,39 @@ class ReviewView(QWidget):
     @property
     def is_open(self) -> bool:
         return self.model is not None
+
+    # -- summary and translation ------------------------------------------------ #
+    def _feed_pages(self):
+        if self.model is None or self.cfg is None:
+            return
+        for page in (self.summary, self.translation):
+            page.set_source(self.cfg, self.media, self.model.segments(), self.model.speakers(), self.language)
+
+    def show_tab(self, name: str):
+        self.commit_typing()
+        if name != "transcript":
+            self._feed_pages()
+        self.tabs.set_value(name)
+        self.pages.setCurrentWidget({"summary": self.summary, "translation": self.translation}.get(
+            name, self.transcript_page))
+        self.tab_changed.emit(name)
+
+    @property
+    def tab(self) -> str:
+        return self.tabs.value() or "transcript"
+
+    def results_changed(self, media):
+        """Results made in the background for *media* (after it was transcribed)."""
+        if self.media is not None and core._norm_path(media) == core._norm_path(self.media):
+            from .. import assistant
+            results = assistant.load_results(self.media)
+            self.summary.set_result(results)
+            self.translation.set_result(results)
+
+    def _play_at(self, seconds: float):
+        if self.player.loaded:
+            self.follow = True
+            self.player.play(seconds)
 
     @property
     def dirty(self) -> bool:
@@ -743,6 +813,7 @@ class ReviewView(QWidget):
                 self.player.seek(r["start"])
                 return
         moved = self.model.set_playhead(seconds)
+        self.translation.set_playhead(seconds)
         if moved and self.follow and not self.table.editing and self.model.current >= 0:
             self.table.scrollTo(self.model.index(self.model.current, 1), QAbstractItemView.EnsureVisible)
         if not self.slider.isSliderDown():
@@ -786,6 +857,11 @@ class ReviewView(QWidget):
     def plain_text(self) -> str:
         if self.model is None:
             return ""
+        if self.tab == "summary":
+            from .assistant_view import plain
+            return plain(self.summary.text())
+        if self.tab == "translation" and self.translation.lines:
+            return core.paragraphs(self.translation.translated_segments())
         if self.model.timed:
             return core.paragraphs(self.model.segments(), speakers=self.model.speakers())
         return "\n\n".join(r["text"] for r in self.model.rows)
@@ -794,6 +870,8 @@ class ReviewView(QWidget):
         """Highlight *query* and go to the next line that has it: (this one, how many)."""
         if self.model is None:
             return 0, 0
+        if self.tab != "transcript":
+            self.show_tab("transcript")
         self.model.query = query
         if not again:
             self._matches, self._match = self.model.matches(query), -1
@@ -842,6 +920,7 @@ class ReviewView(QWidget):
             if r["edited"]:
                 r["edited"], r["words"] = False, None
         self._refresh_save()
+        self._feed_pages()
         self.saved.emit(written)
         return True
 

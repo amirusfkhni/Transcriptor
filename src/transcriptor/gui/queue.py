@@ -37,6 +37,7 @@ class Item:
     duration: float | None = None      # media length in seconds, once known
     took: float | None = None          # wall time spent transcribing
     note: str = ""                        # skip reason / error text
+    details: str = ""                     # the whole error, for a problem report
     resume_at: float | None = None        # seconds: where a stopped run left off
     resume_pct: float = 0.0
     outputs: list = field(default_factory=list)   # transcript files written for this item

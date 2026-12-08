@@ -59,6 +59,16 @@ class AppConfig:
     notify: bool = True               # desktop notification when a batch finishes
     watch: bool = False               # transcribe new recordings saved to watch_dir (while open)
     watch_dir: str = ""
+    # assistant
+    assistant: str = "local"          # "local" (on this computer) or "account" (the user's AI service)
+    local_model: str = "better"       # see assistant.LOCAL_MODELS
+    service: str = "claude"           # see assistant.SERVICES
+    service_models: dict = field(default_factory=dict)    # service -> model
+    service_urls: dict = field(default_factory=dict)      # service -> address (local servers, other)
+    summary_language: str = ""        # "" = the recording's own language
+    translate_to: str = ""            # the last language translated into
+    auto_summary: bool = False        # summarise each new transcript
+    auto_translate: str = ""          # translate each new transcript into this language ("" = off)
     # appearance
     theme: str = "system"
     accent: str = "system"            # "system" or a #rrggbb colour
@@ -130,6 +140,22 @@ class AppConfig:
                 setattr(self, name, "")
         if not self.name_pattern.strip():
             self.name_pattern = d.name_pattern
+        from .assistant import LOCAL_MODELS, SERVICES
+        if self.assistant not in ("local", "account"):
+            self.assistant = d.assistant
+        if self.local_model not in LOCAL_MODELS:
+            self.local_model = d.local_model
+        if self.service not in SERVICES:
+            self.service = d.service
+        for name in ("service_models", "service_urls"):
+            value = getattr(self, name)
+            setattr(self, name, {k: v for k, v in value.items() if isinstance(v, str)}
+                    if isinstance(value, dict) else {})
+        for name in ("summary_language", "translate_to", "auto_translate"):
+            if getattr(self, name) not in core.LANGUAGE_NAMES:
+                setattr(self, name, "")
+        if not isinstance(self.auto_summary, bool):
+            self.auto_summary = False
         if not isinstance(self.recent_out_dirs, list):
             self.recent_out_dirs = []
         self.recent_out_dirs = [p for p in self.recent_out_dirs if isinstance(p, str) and p][:RECENT_DIRS]

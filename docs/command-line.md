@@ -13,6 +13,7 @@ transcriptor-cli talk.mp4 --model large --lang en -o ./out
 transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
 transcriptor-cli meeting.m4a --speakers --people 3 -f docx,pdf
 transcriptor-cli ./calls --name "{date} {name}"         # name the transcripts with a pattern
+transcriptor-cli lecture.mp4 --summary --translate-to fa -f srt   # plus a summary and Persian subtitles
 transcriptor-cli --models                               # which models are downloaded, and where
 transcriptor-cli --download turbo                       # get a model ready for offline use
 transcriptor-cli                                        # no arguments: a short interactive menu
@@ -39,6 +40,9 @@ transcriptor-cli                                        # no arguments: a short 
 | `--models-dir` | Where models are stored. |
 | `--overwrite` | Transcribe again even when a transcript exists. |
 | `--skip-silence` | Skip silent parts: faster, but may drop very quiet speech. |
+| `--summary` | Also write a summary, with key points, decisions and action items and chapters, as `<name> summary.md`. Made on this computer. |
+| `--summary-model` | `better` (default, 2.4 GB) or `standard` (1.1 GB): the assistant model for `--summary`, downloaded once. |
+| `--translate-to LANG` | Also translate each transcript into `LANG` (such as `fa` or `es`), saved as `<name> (Language)` in the same formats. Made on this computer. |
 | `-q`, `--quiet` | Don't print the text as it is recognised. |
 | `--models` | List the models and whether they are downloaded. |
 | `--download MODEL` | Download a model now. |

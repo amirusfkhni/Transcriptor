@@ -185,7 +185,35 @@ def self_test(argv) -> int:
         except Exception as exc:
             playable = False
             lines.append(f"player: FAILED {exc!r}")
-        ok = "file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
+        try:                                     # the assistant: translation, llama.cpp, the key store
+            from .. import assistant, keys
+            text = assistant.translate(["Good morning, everyone."], "en", "fr")[0]
+            tiny = core.download_files("ggml-org/stories15M_MOE", ["stories15M_MOE-Q8_0.gguf"], work / "tiny")
+            from llama_cpp import Llama
+            from llama_cpp.llama_chat_format import Jinja2ChatFormatter
+            llm = Llama(model_path=str(tiny / "stories15M_MOE-Q8_0.gguf"), n_ctx=256, n_threads=2, verbose=False)
+            chunks = llm.create_chat_completion(messages=[{"role": "user", "content": "Once upon a time"}],
+                                                max_tokens=8, stream=True)      # as the assistant asks
+            story = "".join(c["choices"][0]["delta"].get("content") or "" for c in chunks)
+            template = ("{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n"
+                        "{% endfor %}<|im_start|>assistant\n")                  # Qwen's kind of chat template
+            chat = Jinja2ChatFormatter(template=template, eos_token="<|im_end|>", bos_token="")(
+                messages=[{"role": "user", "content": "Hi"}]).prompt
+            story = story if "<|im_start|>user\nHi" in chat else ""
+            import anthropic  # noqa: F401
+            safe = keys.stored_safely() or sys.platform != "win32"
+            if safe and sys.platform == "win32":
+                keys.put("self-test", "x")
+                safe = keys.get("self-test") == "x"
+                keys.put("self-test", "")
+            helped = bool(text.strip()) and "bonjour" in text.lower() and bool(story.strip()) and safe
+            lines.append(f"assistant: {'ok' if helped else 'FAILED'} (translation {text!r}, llama.cpp "
+                         f"{story!r}, keys {'safe' if safe else 'NOT SAFE'})")
+        except Exception as exc:
+            helped = False
+            lines.append(f"assistant: FAILED {exc!r}")
+        ok = ("file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
+              and helped)
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:
         lines.append(traceback.format_exc())

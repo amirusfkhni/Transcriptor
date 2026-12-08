@@ -31,7 +31,7 @@ Write-Host "Building Transcriptor $version"
 
 Step "Installing build requirements"
 python -m pip install --quiet --upgrade pip
-python -m pip install --quiet -e ".[dev]"
+python -m pip install --quiet -e ".[dev]" --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu --only-binary llama-cpp-python
 Check "pip install"
 
 if (-not $SkipTests) {

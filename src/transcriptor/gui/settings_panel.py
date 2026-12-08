@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from .. import REPO_URL, __version__, core, speakers
+from .. import REPO_URL, __version__, assistant, core, keys, speakers
 from ..config import AppConfig, config_dir
 from .widgets import (
     AccentSwatches,
@@ -33,7 +33,9 @@ PRESET_HINT = {
     "best": "Most accurate, but much slower",
 }
 TEXT_SIZES = [("13", "Small", ""), ("15", "Medium", ""), ("18", "Large", ""), ("22", "Huge", "")]
-ISSUES_URL = REPO_URL + "/issues/new/choose"
+KEY_PAGES = {"claude": "https://console.anthropic.com/settings/keys",
+             "openai": "https://platform.openai.com/api-keys",
+             "gemini": "https://aistudio.google.com/apikey"}
 RELEASES_URL = REPO_URL + "/releases/latest"
 
 
@@ -58,6 +60,7 @@ class SettingsPanel(QFrame):
     accent_changed = Signal(str)
     view_changed = Signal()             # transcript text size
     manage_models = Signal()
+    report_problem = Signal()
     closed = Signal()
 
     def __init__(self, cfg: AppConfig, parent=None):
@@ -225,6 +228,92 @@ class SettingsPanel(QFrame):
         col.addLayout(self._switch_row("Re-transcribe existing",
                                        "Replace transcripts that already exist.", self.overwrite))
 
+        # -- Assistant ---------------------------------------------------------- #
+        self._divider()
+        col.addWidget(self._section("Assistant"))
+        col.addWidget(label("Summaries, chapters, answers to your questions and translations, from the "
+                            "Summary and Translation tabs of a finished transcript.", "caption", wrap=True))
+        col.addSpacing(4)
+        self.ai_where = Segmented([("local", "On this computer", "cpu"), ("account", "My AI account", "globe")])
+        col.addWidget(self.ai_where)
+        self.ai_local = QWidget()
+        box = QVBoxLayout(self.ai_local)
+        box.setContentsMargins(0, 6, 0, 0)
+        box.setSpacing(6)
+        box.addWidget(label("Model", "label"))
+        self.ai_model = Segmented([(k, v[3], "") for k, v in assistant.LOCAL_MODELS.items()])
+        box.addWidget(self.ai_model)
+        self.ai_model_hint = label("", "caption", wrap=True)
+        box.addWidget(self.ai_model_hint)
+        col.addWidget(self.ai_local)
+
+        self.ai_account = QWidget()
+        box = QVBoxLayout(self.ai_account)
+        box.setContentsMargins(0, 6, 0, 0)
+        box.setSpacing(6)
+        box.addWidget(label("Service", "label"))
+        self.ai_service = ComboBox()
+        for key, (name, *_rest) in assistant.SERVICES.items():
+            self.ai_service.addItem(name, key)
+        box.addWidget(self.ai_service)
+        self.ai_url_label = label("Address", "label")
+        box.addWidget(self.ai_url_label)
+        self.ai_url = QLineEdit()
+        self.ai_url.setPlaceholderText("e.g. http://localhost:8080/v1")
+        box.addWidget(self.ai_url)
+        key_head = QHBoxLayout()
+        self.ai_key_label = label("API key", "label")
+        key_head.addWidget(self.ai_key_label)
+        key_head.addStretch()
+        self.ai_get_key = IconButton("Get a key", "external", variant="link", color="accent", size=13)
+        self.ai_get_key.clicked.connect(self._open_key_page)
+        key_head.addWidget(self.ai_get_key)
+        box.addLayout(key_head)
+        self.ai_key = QLineEdit()
+        self.ai_key.setEchoMode(QLineEdit.Password)
+        self.ai_key.setPlaceholderText("Paste your API key")
+        box.addWidget(self.ai_key)
+        box.addWidget(label("Model", "label"))
+        model_row = QHBoxLayout()
+        model_row.setSpacing(6)
+        self.ai_service_model = ComboBox()
+        self.ai_service_model.setEditable(True)
+        self.ai_service_model.lineEdit().setPlaceholderText("Choose or type a model name")
+        model_row.addWidget(self.ai_service_model, 1)
+        self.ai_list = IconButton("", "restart", variant="ghost", color="text2", size=16,
+                                  tooltip="Look up the models this service offers")
+        self.ai_list.clicked.connect(self._list_models)
+        model_row.addWidget(self.ai_list)
+        box.addLayout(model_row)
+        self.ai_account_hint = label("", "caption", wrap=True)
+        box.addWidget(self.ai_account_hint)
+        col.addWidget(self.ai_account)
+
+        col.addSpacing(8)
+        self.ai_auto = ToggleSwitch()
+        col.addLayout(self._switch_row("Summarise new transcripts",
+                                       "Each finished transcript gets its summary and chapters right away.",
+                                       self.ai_auto))
+        col.addSpacing(4)
+        col.addWidget(label("Translate new transcripts into", "label"))
+        self.ai_auto_translate = ComboBox()
+        self.ai_auto_translate.setMaxVisibleItems(14)
+        self.ai_auto_translate.addItem("Don't translate", "")
+        for name, code in LANGUAGES:
+            if code:
+                self.ai_auto_translate.addItem(name, code)
+        col.addWidget(self.ai_auto_translate)
+
+        self.ai_where.changed.connect(lambda *_: self._ai_emit())
+        self.ai_model.changed.connect(lambda *_: self._ai_emit())
+        self.ai_service.currentIndexChanged.connect(lambda *_: self._ai_service_changed())
+        self.ai_service_model.currentTextChanged.connect(lambda *_: self._ai_emit())
+        self.ai_url.editingFinished.connect(self._ai_emit)
+        self.ai_key.editingFinished.connect(self._ai_key_changed)
+        self.ai_auto.toggled.connect(lambda *_: self._ai_emit())
+        self.ai_auto_translate.currentIndexChanged.connect(lambda *_: self._ai_emit())
+        self._ai_job = None
+
         # -- Performance ------------------------------------------------------- #
         self._divider()
         col.addWidget(self._section("Performance"))
@@ -300,12 +389,14 @@ class SettingsPanel(QFrame):
         col.addWidget(label(f"Transcriptor {__version__}  ·  MIT License", "muted"))
         col.addWidget(label("Private and offline. Your recordings never leave this computer.",
                             "caption", wrap=True))
-        links = [("View on GitHub", "github", REPO_URL), ("Check for updates", "download", RELEASES_URL),
-                 ("Report a problem", "bug", ISSUES_URL)]
+        links = [("View on GitHub", "github", REPO_URL), ("Check for updates", "download", RELEASES_URL)]
         for text, icon, url in links:
             b = IconButton(text, icon, variant="link", color="accent", size=15)
             b.clicked.connect(lambda _=False, u=url: QDesktopServices.openUrl(QUrl(u)))
             col.addWidget(b, 0, Qt.AlignLeft)
+        report = IconButton("Report a problem", "bug", variant="link", color="accent", size=15)
+        report.clicked.connect(self.report_problem.emit)
+        col.addWidget(report, 0, Qt.AlignLeft)
         logs = IconButton("Open the settings and log folder", "folder", variant="link", color="accent", size=15)
         logs.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_dir()))))
         col.addWidget(logs, 0, Qt.AlignLeft)
@@ -396,6 +487,7 @@ class SettingsPanel(QFrame):
         self._refresh_watch()
         for w in self._inputs():
             w.blockSignals(False)
+        self._ai_load()
         self.appearance.set_value(cfg.theme)
         self.accent.set_value(cfg.accent)
         self.set_text_size(cfg.font_size)
@@ -453,6 +545,147 @@ class SettingsPanel(QFrame):
         self._refresh_names()
         self.out_reset.setVisible(bool(c.out_dir))
         self._refresh_device_hint()
+
+    # -- assistant --------------------------------------------------------------------- #
+    def _ai_widgets(self):
+        return (self.ai_where, self.ai_model, self.ai_service, self.ai_service_model, self.ai_url, self.ai_key,
+                self.ai_auto, self.ai_auto_translate)
+
+    def _ai_load(self):
+        c = self.cfg
+        for w in self._ai_widgets():
+            w.blockSignals(True)
+        self.ai_where.set_value(c.assistant)
+        self.ai_model.set_value(c.local_model)
+        self.ai_service.setCurrentIndex(max(0, self.ai_service.findData(c.service)))
+        self.ai_auto.setChecked(c.auto_summary)
+        self.ai_auto_translate.setCurrentIndex(max(0, self.ai_auto_translate.findData(c.auto_translate)))
+        self._ai_fill_service()
+        for w in self._ai_widgets():
+            w.blockSignals(False)
+        self._ai_refresh()
+
+    def _ai_fill_service(self):
+        """The address, key and model fields for the chosen service."""
+        c, service = self.cfg, self.ai_service.currentData()
+        _name, proto, address, needs_key = assistant.SERVICES[service]
+        self.ai_url.setText(c.service_urls.get(service, address))
+        self.ai_key.setText(keys.get(service))
+        self.ai_service_model.clear()
+        if proto == "anthropic":
+            for model, text in assistant.CLAUDE_MODELS:
+                self.ai_service_model.addItem(text, model)
+            self.ai_service_model.setEditable(False)
+            chosen = c.service_models.get(service, assistant.CLAUDE_MODELS[0][0])
+            self.ai_service_model.setCurrentIndex(max(0, self.ai_service_model.findData(chosen)))
+        else:
+            self.ai_service_model.setEditable(True)
+            self.ai_service_model.lineEdit().setPlaceholderText("Choose or type a model name")
+            chosen = c.service_models.get(service, "")
+            if chosen:
+                self.ai_service_model.addItem(chosen, chosen)
+            self.ai_service_model.setEditText(chosen)
+
+    def _ai_service_changed(self):
+        self.cfg.service = self.ai_service.currentData()
+        for w in (self.ai_service_model, self.ai_url, self.ai_key):
+            w.blockSignals(True)
+        self._ai_fill_service()
+        for w in (self.ai_service_model, self.ai_url, self.ai_key):
+            w.blockSignals(False)
+        self._ai_emit()
+
+    def _ai_emit(self):
+        c, service = self.cfg, self.ai_service.currentData()
+        c.assistant = self.ai_where.value() or "local"
+        c.local_model = self.ai_model.value() or "better"
+        c.service = service
+        if assistant.SERVICES[service][1] == "anthropic":
+            c.service_models[service] = self.ai_service_model.currentData() or assistant.CLAUDE_MODELS[0][0]
+        else:
+            text = self.ai_service_model.currentText().strip()
+            if text:
+                c.service_models[service] = text
+            else:
+                c.service_models.pop(service, None)
+        url = self.ai_url.text().strip()
+        if url and url != assistant.SERVICES[service][2]:
+            c.service_urls[service] = url
+        else:
+            c.service_urls.pop(service, None)
+        c.auto_summary = self.ai_auto.isChecked()
+        c.auto_translate = self.ai_auto_translate.currentData() or ""
+        self._ai_refresh()
+        self.changed.emit()
+
+    def _ai_key_changed(self):
+        keys.put(self.ai_service.currentData(), self.ai_key.text())
+        self._ai_refresh()
+
+    def _ai_refresh(self):
+        c = self.cfg
+        local = c.assistant != "account"
+        self.ai_local.setVisible(local)
+        self.ai_account.setVisible(not local)
+        mb = assistant.LOCAL_MODELS[c.local_model][2]
+        about = {"standard": "Quicker and lighter; good for short, clear recordings.",
+                 "better": "Clearer summaries and better answers; needs about 4 GB of free memory."}
+        state = "on this computer" if assistant.local_ready(c.local_model) else \
+            f"{human_mb(mb)}, downloaded the first time"
+        self.ai_model_hint.setText(f"{about.get(c.local_model, '')}  ·  {state}. Translation uses its own "
+                                   f"{assistant.TRANSLATOR[2]} MB model. Nothing leaves your computer.")
+        service = c.service
+        _name, proto, address, needs_key = assistant.SERVICES[service]
+        self.ai_key_label.setText("API key" if needs_key else "API key (if it needs one)")
+        self.ai_get_key.setVisible(service in KEY_PAGES)
+        show_url = service in ("ollama", "lmstudio", "custom")
+        self.ai_url_label.setVisible(show_url)
+        self.ai_url.setVisible(show_url)
+        self.ai_list.setVisible(proto != "anthropic")
+        company = assistant.PRIVACY.get(service)
+        hint = (f"Transcripts are sent to {company} when you use the assistant." if company
+                else "Transcripts are sent to the address above.")
+        if needs_key and not keys.stored_safely():
+            hint += " The key is kept only until Transcriptor closes."
+        elif needs_key:
+            hint += " The key is kept safely in Windows Credential Manager."
+        self.ai_account_hint.setText(hint)
+
+    def _open_key_page(self):
+        QDesktopServices.openUrl(QUrl(KEY_PAGES[self.ai_service.currentData()]))
+
+    def _list_models(self):
+        from .assistant_view import Job
+        keys.put(self.ai_service.currentData(), self.ai_key.text())
+        service = self.ai_service.currentData()
+        url = self.ai_url.text().strip()
+
+        def work(_job):
+            writer = assistant.OpenAIWriter(service, keys.get(service), "list", url)
+            return writer.models()
+
+        def done(names):
+            current = self.ai_service_model.currentText()
+            self.ai_service_model.blockSignals(True)
+            self.ai_service_model.clear()
+            for n in names:
+                self.ai_service_model.addItem(n, n)
+            self.ai_service_model.setEditText(current if current else (names[0] if names else ""))
+            self.ai_service_model.blockSignals(False)
+            self.ai_account_hint.setText(f"{len(names)} models found." if names else "No models found.")
+            self._ai_emit()
+            self.ai_list.setEnabled(True)
+
+        def failed(message, _details):
+            self.ai_account_hint.setText(message)
+            self.ai_list.setEnabled(True)
+
+        self.ai_list.setEnabled(False)
+        self.ai_account_hint.setText("Looking up models…")
+        self._ai_job = Job(work, self)
+        self._ai_job.done.connect(done)
+        self._ai_job.failed.connect(failed)
+        self._ai_job.start()
 
     def _show_choice(self):
         """Point the Custom controls at the model and speed a preset just chose."""
