@@ -49,8 +49,9 @@ PAPER = QColor("#f5f5f7")
 # Scenes, in beats (one beat = 0.625 s). Every cut lands on a downbeat of the music.
 SCENES = [("intro", 0, 6), ("drop", 6, 14), ("write", 14, 22), ("languages", 22, 30), ("offline", 30, 38),
           ("listen", 38, 46), ("edit", 46, 54), ("summary", 54, 62), ("translate", 62, 70), ("export", 70, 78),
-          ("more", 78, 86), ("end", 86, 94)]
-TOTAL = 94 * BEAT
+          ("more", 78, 86), ("end", 86, 96)]
+TOTAL = 96 * BEAT
+FLIP = 2.75                                               # seconds into "more": the switch to dark
 
 DROPPED = [("Interview - Sarah Collins.mp3", "en", 1450), ("Riunione di team.m4a", "it", 2310),
            ("Charlas de café - Episodio 8.mp3", "es", 1985), ("Conférence - Histoire de l'art.mp4", "fr", 3125)]
@@ -1235,7 +1236,7 @@ class Film:
     def more(self, p, t, d):
         s, P, pts = self.stage, self.paint, self.stage.pts
         gear, panel, dark = pts["settings"], pts["panel"], pts["dark"]
-        flip = 3.15
+        flip = FLIP
         clicks = [Click(0.6, gear, s.rect_in_window(s.win.settings_btn), s.open_settings, 30),
                   Click(flip, dark)]
         pressed, press = self.run_clicks(t, clicks)
@@ -1244,9 +1245,9 @@ class Film:
             s.once(f"slide-{int(k * 40)}", lambda: s.slide_settings(k), 5)
         if t > 1.15:
             s.once("slide-end", lambda: s.slide_settings(1.0), 10)
-        if 1.6 <= t <= 2.8:
+        if 1.45 <= t <= 2.45:
             bar = s.settings_scroll.verticalScrollBar()
-            want = int(pts["appearance_scroll"] * ease((t - 1.6) / 1.1))
+            want = int(pts["appearance_scroll"] * ease((t - 1.45) / 0.95))
             if bar.value() != want:
                 s.once(f"scroll-{want}", lambda: bar.setValue(want), 5)
         if t >= flip + 0.12 and not hasattr(self, "dark_image"):
@@ -1255,35 +1256,39 @@ class Film:
             s.pump(400)
             s.capture()
             self.dark_image = s.image
-        k = ease((t - flip - 0.15) / 0.7) if hasattr(self, "dark_image") else 0.0
+        x = clamp((t - flip - 0.12) / 1.45) if hasattr(self, "dark_image") else 0.0
+        k = x * x * (3 - 2 * x)                             # a slow, even dissolve into dark
+        leave = ease((t - (d - 0.8)) / 0.8)                 # the window settles into the black
         inside = (panel.center().x() - 30, panel.top() + 260, 1.42)
         pos = arc(t, [(0, *self.cursor_pos), (0.45, *gear), (0.75, *gear),
-                      (1.4, panel.center().x() + 40, panel.top() + 300), (2.8, panel.center().x() + 40,
-                                                                        panel.top() + 330),
-                      (3.05, *dark), (d, dark[0] + 26, dark[1] + 36)])
+                      (1.4, panel.center().x() + 40, panel.top() + 300), (2.35, panel.center().x() + 40,
+                                                                         panel.top() + 330),
+                      (2.62, *dark), (d, dark[0] + 26, dark[1] + 36)])
         cam = self.punch(self.plan(t, [(0, *self.cam), (0.5, *self.follow((gear[0] - 200, gear[1] + 170), 1.4)),
-                                       (1.3, *inside), (3.4, inside[0], inside[1] + 20, inside[2]),
-                                       (d, *top_cam(WIN_W / 2 + 120, 1.18))]), t, clicks)
+                                       (1.3, *inside), (3.1, inside[0], inside[1] + 20, inside[2]),
+                                       (d, *top_cam(WIN_W / 2 + 120, 1.12))]), t, clicks)
         P.background(p, mix_color(PAPER, QColor("#000000"), k), glow=k < 0.5)
+        p.save()
+        p.setOpacity(1 - leave)
         P.window(p, self.light_image if k > 0 else s.image, cam, pressed=pressed)
         if k > 0:
-            p.save()
-            p.setOpacity(k)
+            p.setOpacity(k * (1 - leave))
             P.window(p, self.dark_image, cam, dark=True)
-            p.restore()
+        p.restore()
         self.ripples(p, cam, t, clicks)
-        P.scrim(p, mix_color(PAPER, QColor("#000000"), k), self.scrim_for(cam, t, (1.2, None)))
-        P.title(p, "Make it yours.", t, 1.2, color=mix_color(INK, QColor("#f5f5f7"), k))
-        P.text(p, "Light or dark, quality, languages, formats. And much more to explore.", t, 1.65,
+        P.scrim(p, mix_color(PAPER, QColor("#000000"), k), self.scrim_for(cam, t, (1.2, d - 0.7)))
+        P.title(p, "Make it yours.", t, 1.2, d - 0.7, color=mix_color(INK, QColor("#f5f5f7"), k))
+        P.text(p, "Light or dark, quality, languages, formats. And much more to explore.", t, 1.65, d - 0.7,
                color=mix_color(GREY, QColor("#a1a1a6"), k))
-        P.cursor(p, cam, pos, opacity=1 - clamp((t - 4.3) / 0.4), press=press)
+        P.cursor(p, cam, pos, opacity=1 - clamp((t - 3.5) / 0.5), press=press)
 
     def end(self, p, t, d):
         P = self.paint
         P.background(p, QColor("#000000"), glow=False)
-        fade = 1 - ease((t - (d - 1.0)) / 1.0)
-        k = ease_back((t - 0.1) / 0.8)
-        a = clamp((t - 0.1) / 0.4) * fade
+        x = clamp((t - (d - 2.0)) / 2.0)
+        fade = 1 - x * x * (3 - 2 * x)                      # fades with the music's last chord
+        k = ease_back((t - 0.2) / 0.9)
+        a = ease_out((t - 0.2) / 0.6) * fade
         size = 170 * (0.85 + 0.15 * k)
         p.save()
         p.setOpacity(a)
@@ -1292,8 +1297,8 @@ class Film:
         white, grey = QColor("#f5f5f7"), QColor("#86868b")
         white.setAlphaF(fade)
         grey.setAlphaF(fade)
-        P.title(p, "Transcriptor", t, 0.55, y=590, size=96, color=white)
-        P.text(p, "Private transcription. Free for Windows.", t, 1.1, y=680, size=38, color=grey,
+        P.title(p, "Transcriptor", t, 0.65, y=590, size=96, color=white)
+        P.text(p, "Private transcription. Free for Windows.", t, 1.2, y=680, size=38, color=grey,
                weight=QFont.Medium)
 
     # -------------------------------------------------------------------------------- render == #
@@ -1318,7 +1323,9 @@ class Film:
 
 
 def soundtrack(clicks):
-    return music.compose(TOTAL, clicks=clicks, breakdown=(30, 38), drums_from=6, hats_from=14, end_at=86)
+    flip = dict((n, b0) for n, b0, _ in SCENES)["more"] * BEAT + FLIP
+    return music.compose(TOTAL, clicks=clicks, breakdown=(30, 38), drums_from=6, hats_from=14, end_at=86,
+                         whooshes=[flip + 0.35], fade_out=3.4)
 
 
 def encode(out: Path, only=None):

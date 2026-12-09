@@ -66,8 +66,8 @@ class Mix:
         self.bus[bus][i:i + len(mono), 1] += mono * right
 
 
-def pad_note(freq, length, rng):
-    n = int((length + 1.6) * RATE)
+def pad_note(freq, length, rng, release=0.9):
+    n = int((length + max(1.6, release * 5)) * RATE)
     t = np.arange(n) / RATE
     out = np.zeros(n)
     for detune in (-0.0045, 0.0, 0.0052):
@@ -75,23 +75,23 @@ def pad_note(freq, length, rng):
         phase = rng.uniform(0, 2 * np.pi)
         for h in range(1, 7):
             out += np.sin(2 * np.pi * f * h * t + phase * h) / h ** 1.6
-    out *= env_adsr(n, 0.45, 0.6, 0.75, 0.9, length)
+    out *= env_adsr(n, 0.45, 0.6, 0.75, release, length)
     return out / 6
 
 
-def bell(freq, length=1.2):
+def bell(freq, length=1.2, decay=0.42):
     n = int((length + 0.6) * RATE)
     t = np.arange(n) / RATE
     tone = (np.sin(2 * np.pi * freq * t) + 0.35 * np.sin(2 * np.pi * freq * 2 * t) * np.exp(-t / 0.18)
             + 0.12 * np.sin(2 * np.pi * freq * 3.01 * t) * np.exp(-t / 0.08))
-    return tone * np.exp(-t / 0.42) * np.minimum(t / 0.004, 1)
+    return tone * np.exp(-t / decay) * np.minimum(t / 0.004, 1)
 
 
-def bass_note(freq, length):
-    n = int((length + 0.3) * RATE)
+def bass_note(freq, length, release=0.12):
+    n = int((length + max(0.3, release * 5)) * RATE)
     t = np.arange(n) / RATE
     tone = np.sin(2 * np.pi * freq * t) + 0.25 * np.sin(2 * np.pi * freq * 2 * t)
-    return tone * env_adsr(n, 0.01, 0.25, 0.7, 0.12, length)
+    return tone * env_adsr(n, 0.01, 0.25, 0.7, release, length)
 
 
 def kick():
@@ -153,7 +153,7 @@ def reverb(x, seconds=2.2, rng=None):
 
 
 def compose(total_seconds, clicks=(), breakdown=(30, 42), drums_from=6, hats_from=14, end_at=78,
-            whooshes=()):
+            whooshes=(), fade_out=1.2):
     """*clicks* are times of mouse clicks (seconds). Beats for sections are counted from 0."""
     rng = np.random.default_rng(2026)
     mix = Mix(total_seconds)
@@ -166,10 +166,10 @@ def compose(total_seconds, clicks=(), breakdown=(30, 42), drums_from=6, hats_fro
     mix.add("pad", 0, sum(pad_note(hz(nn), BAR0 * BEAT, rng) for nn in CHORDS[3][1:]), gain=0.18)
     for bar_start in range(BAR0, total_beats, 4):
         last = bar_start >= end_at
-        length = (8 if last else 4) * BEAT
+        length = (5 if last else 4) * BEAT
         idx = 0 if last else chord_at(bar_start)
         notes = CHORDS[idx]
-        tone = sum(pad_note(hz(nn), length, rng) for nn in notes[1:])
+        tone = sum(pad_note(hz(nn), length, rng, release=1.9 if last else 0.9) for nn in notes[1:])
         quiet = bar_start < drums_from or breakdown[0] <= bar_start < breakdown[1]
         g = 0.22 if quiet else 0.3
         mix.add("pad", bar_start * BEAT, tone, pan=-0.15, gain=g)
@@ -180,7 +180,7 @@ def compose(total_seconds, clicks=(), breakdown=(30, 42), drums_from=6, hats_fro
     # Bells: from the logo on, every eighth note; sparse in the intro and the quiet section.
     for e in range(0, total_beats * 2):
         beat = e / 2
-        if beat >= end_at + 1:
+        if beat >= end_at:
             break
         quiet = beat < drums_from or breakdown[0] <= beat < breakdown[1]
         if quiet and e % 2:
@@ -189,9 +189,13 @@ def compose(total_seconds, clicks=(), breakdown=(30, 42), drums_from=6, hats_fro
         note = ARP[idx][e % 8]
         gain = 0.3 if quiet else 0.26
         mix.add("arp", beat * BEAT, bell(hz(note)), pan=0.35 if e % 2 else -0.35, gain=gain)
-    # Final bell chord on the end card.
-    for i, nn in enumerate([72, 76, 79, 83]):
-        mix.add("arp", end_at * BEAT + i * 0.06, bell(hz(nn), 2.5), pan=(i - 1.5) * 0.2, gain=0.15)
+    # The last chord on the end card: rolled slowly upward, left to ring, then two quiet echoes.
+    for i, nn in enumerate([60, 67, 72, 76, 79, 83]):
+        mix.add("arp", end_at * BEAT + i * 0.085, bell(hz(nn), 5.0, decay=1.5), pan=(i - 2.5) * 0.16,
+                gain=0.16 if nn > 60 else 0.12)
+    for beats, nn, g in ((2, 79, 0.1), (3.5, 76, 0.07), (5, 72, 0.05)):
+        mix.add("arp", (end_at + beats) * BEAT, bell(hz(nn), 3.0, decay=1.1), pan=0.3 if nn != 76 else -0.3,
+                gain=g)
 
     # Bass: root on 1, fifth-ish push on the "and" of 3.
     for bar_start in range(BAR0, int(end_at), 4):
@@ -202,7 +206,7 @@ def compose(total_seconds, clicks=(), breakdown=(30, 42), drums_from=6, hats_fro
         mix.add("bass", bar_start * BEAT, bass_note(hz(root), (4 if held else 2.4) * BEAT), gain=0.26)
         if not held:
             mix.add("bass", (bar_start + 2.5) * BEAT, bass_note(hz(root), 1.2 * BEAT), gain=0.2)
-    mix.add("bass", end_at * BEAT, bass_note(hz(36), 6 * BEAT), gain=0.25)
+    mix.add("bass", end_at * BEAT, bass_note(hz(36), 4 * BEAT, release=1.4), gain=0.25)
 
     # Drums.
     k, c = kick(), clap(rng)
@@ -212,22 +216,24 @@ def compose(total_seconds, clicks=(), breakdown=(30, 42), drums_from=6, hats_fro
             continue
         kick_times.append(b * BEAT)
         mix.add("drums", b * BEAT, k, gain=0.55)
-        if b >= hats_from and (b - BAR0) % 2 == 1:
+        breath = b >= end_at - 2
+        if b >= hats_from and (b - BAR0) % 2 == 1 and not breath:
             mix.add("drums", b * BEAT, c, gain=0.45)
-        if b >= hats_from:
+        if b >= hats_from and not breath:
             mix.add("drums", (b + 0.5) * BEAT, hat(rng), pan=0.25, gain=0.6)
             if (b - BAR0) % 4 == 3:
                 mix.add("drums", (b + 0.75) * BEAT, hat(rng), pan=0.3, gain=0.35)
-    mix.add("drums", end_at * BEAT, k, gain=0.6)
+    mix.add("drums", end_at * BEAT, k, gain=0.5)
     kick_times.append(end_at * BEAT)
 
     # Risers into the logo drop and out of the quiet section.
-    for target, length in ((drums_from, 2.4 * BEAT), (breakdown[1], 3.6 * BEAT)):
+    for target, length, g in ((drums_from, 2.4 * BEAT, 0.6), (breakdown[1], 3.6 * BEAT, 0.6),
+                              (end_at, 3.0 * BEAT, 0.42)):
         r = riser(rng, length)
-        mix.add("fx", target * BEAT - length, r, gain=0.6)
-    for w in whooshes:
-        r = riser(rng, 0.5)
-        mix.add("fx", w - 0.5, r, gain=0.25)
+        mix.add("fx", target * BEAT - length, r, gain=g)
+    for w in whooshes:                      # a soft swell under a visual change
+        r = riser(rng, 1.3)
+        mix.add("fx", w - 1.0, r, gain=0.2)
     for at in clicks:
         mix.add("fx", at, tick(), gain=0.22)
 
@@ -249,8 +255,8 @@ def compose(total_seconds, clicks=(), breakdown=(30, 42), drums_from=6, hats_fro
     wet = reverb(pad * 0.5 + mix.bus["arp"] * 0.9 + mix.bus["drums"] * 0.15 + mix.bus["fx"] * 0.4)
     out = dry + 0.35 * wet
     out = highpass(out, 30)
-    fade = int(1.2 * RATE)
-    out[-fade:] *= np.linspace(1, 0, fade)[:, None] ** 2
+    fade = int(fade_out * RATE)
+    out[-fade:] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, fade)))[:, None]   # an even fade to silence
     out[: int(0.02 * RATE)] *= np.linspace(0, 1, int(0.02 * RATE))[:, None]
     out /= np.abs(out).max()
     out = np.tanh(out * 1.6) / np.tanh(1.6)      # gentle glue
