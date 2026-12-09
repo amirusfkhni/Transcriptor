@@ -77,6 +77,7 @@ PAST = [  # (recording, hours ago, length, model, language, formats, saved as)
 
 
 INTERVIEW = "Entrevista con Lucía.mp3"
+UNSURE = ("desván",)                       # words shown as uncertain (underlined)
 LINES = [  # (start, end, text, speaker): the interview shown in the History screenshot
     (0.0, 4.2, "Gracias por venir hoy, Lucía. Para empezar, ¿cómo llegaste a la fotografía?", 1),
     (4.6, 10.8, "Pues empezó casi por casualidad. Mi abuelo tenía una cámara vieja en el desván "
@@ -104,7 +105,7 @@ def write_interview(media: Path, outs):
     for s, e, x, _ in LINES:
         ws = x.split()
         step = (e - s) / len(ws)
-        words.append([(s + i * step, s + (i + 1) * step, " " + w, 0.35 if w.startswith("desván") else 0.97)
+        words.append([(s + i * step, s + (i + 1) * step, " " + w, 0.35 if w.startswith(UNSURE) else 0.97)
                       for i, w in enumerate(ws)])
     who = [w for *_, w in LINES]
     meta = {"file": media.name, "language": "es", "speaker_names": {"1": "Marta", "2": "Lucía"},

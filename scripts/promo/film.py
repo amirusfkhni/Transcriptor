@@ -47,10 +47,10 @@ GREY = QColor("#6e6e73")
 PAPER = QColor("#f5f5f7")
 
 # Scenes, in beats (one beat = 0.625 s). Every cut lands on a downbeat of the music.
-SCENES = [("intro", 0, 6), ("drop", 6, 14), ("write", 14, 22), ("languages", 22, 30), ("offline", 30, 42),
-          ("listen", 42, 50), ("summary", 50, 58), ("translate", 58, 66), ("export", 66, 74),
-          ("dark", 74, 78), ("end", 78, 90)]
-TOTAL = 90 * BEAT
+SCENES = [("intro", 0, 6), ("drop", 6, 14), ("write", 14, 22), ("languages", 22, 30), ("offline", 30, 38),
+          ("listen", 38, 46), ("edit", 46, 54), ("summary", 54, 62), ("translate", 62, 70), ("export", 70, 78),
+          ("more", 78, 86), ("end", 86, 94)]
+TOTAL = 94 * BEAT
 
 DROPPED = [("Interview - Sarah Collins.mp3", "en", 1450), ("Riunione di team.m4a", "it", 2310),
            ("Charlas de café - Episodio 8.mp3", "es", 1985), ("Conférence - Histoire de l'art.mp4", "fr", 3125)]
@@ -140,7 +140,12 @@ class Stage:
         os.environ["TRANSCRIPTOR_DATA_DIR"] = str(scratch)
         self.media = scratch / "Media"
         self.media.mkdir()
+        right = list(shots.LINES)
+        start, end, text, who = right[3]
+        shots.LINES[3] = (start, end, text.replace("fotos", "photos"), who)   # a word Whisper misheard
+        shots.UNSURE = ("desván", "photos")
         shots.seed_history(self.media)
+        shots.LINES[:] = right
         shots.seed_translation(self.media / shots.INTERVIEW)
         self.app = create_app([])
         cfg = config.AppConfig(theme="light", accent="#0067C0", formats=["txt", "srt"])
@@ -150,6 +155,7 @@ class Stage:
         win.resize(WIN_W, WIN_H)
         win.move(0, 0)
         win.show()
+        self.toast = win.toast.show_message
         win.toast.show_message = lambda *a, **k: None       # toasts animate in real time: leave them out
         win._record_history = lambda *a, **k: None          # keep the Library as seeded
         win.helper.after_transcribing = lambda *a, **k: None
@@ -158,6 +164,55 @@ class Stage:
         self.dialog = None
         self.dialog_image = None
         self.done = set()
+        self.pts = {}
+        self.measure()
+
+    def measure(self):
+        """Read every place the cursor will go from the real layout, before filming, so nothing jumps."""
+        from PySide6.QtWidgets import QScrollArea
+        w, shots, pts = self.win, self.shots, self.pts
+        pts["run"] = self.at(w.run_btn)
+        pts["queue"] = self.at(w.queue, 0.5, 0.42)
+        pts["settings"] = self.at(w.settings_btn)
+        w.show_page(1)
+        self.pump(200)
+        pts["library"] = self.at(w.history_tab)
+        for name in (shots.INTERVIEW, shots.BOARD):
+            pts[name] = self.row_point(name)
+        self.open_row(shots.INTERVIEW)
+        self.pump(1200)
+        self.show_tab("transcript")
+        self.pump(200)
+        rv = w.review
+        for name in ("transcript", "summary", "translation"):
+            pts["tab-" + name] = self.tab_point(name)
+        pts["export"] = self.at(w.export_btn)
+        pts["abuelo"] = self.word_point(1, "abuelo")
+        pts["photos"] = self.word_point(3, "photos")
+        pts["slider"] = self.rect_in_window(rv.slider)
+        pts["body"] = self.rect_in_window(w.body)
+        rv.save_bar.show()
+        self.pump(150)
+        pts["save"] = self.at(rv.save_btn)
+        rv.save_bar.hide()
+        self.pump(100)
+        w.open_settings()
+        self.pump(900)
+        panel = w.settings_panel
+        pts["panel"] = self.rect_in_window(panel)
+        pts["panel_x"] = panel.x()
+        scroll = self.settings_scroll = panel.findChild(QScrollArea)
+        scroll.ensureWidgetVisible(panel.appearance, 0, 80)
+        self.pump(150)
+        pts["appearance_scroll"] = scroll.verticalScrollBar().value()
+        pts["dark"] = self.at(panel.appearance._buttons["dark"])
+        scroll.verticalScrollBar().setValue(0)
+        w.close_settings()
+        self.pump(900)
+        w.show_live()
+        w.show_page(0)
+        self.pump(300)
+        self.done.clear()
 
     # -- plumbing --
     def pump(self, ms):
@@ -335,6 +390,58 @@ class Stage:
 
     def dark(self):
         self.theme.set_mode("dark")
+        self.win.settings_panel.appearance.set_value("dark")
+
+    # -- correcting a word --
+    def slider_point(self, seconds, length=30.0):
+        r = self.pts["slider"]
+        return (r.left() + 9 + (r.width() - 18) * seconds / length, r.center().y())
+
+    def begin_edit(self, row, word):
+        rv = self.win.review
+        idx = rv.model.index(row, 1)
+        text = rv.model.rows[row]["text"]
+        at = text.index(word)
+        rv.table.setCurrentIndex(idx)
+        rv.text_delegate.last_char = at + len(word)
+        rv.table.edit(idx)
+        self.pump(80)
+        ed = self.editor = rv.table.indexWidget(idx)
+        ed.setFocus()
+        cur = ed.textCursor()
+        cur.setPosition(at)
+        cur.setPosition(at + len(word), cur.MoveMode.KeepAnchor)
+        ed.setTextCursor(cur)
+        self.edit_text, self.edit_at, self.edit_len = text, at, len(word)
+
+    def type_into(self, typed):
+        ed, text, at = self.editor, self.edit_text, self.edit_at
+        ed.setPlainText(text[:at] + typed + text[at + self.edit_len:])
+        cur = ed.textCursor()
+        cur.setPosition(at + len(typed))
+        ed.setTextCursor(cur)
+
+    def commit_edit(self):
+        self.win.review.text_delegate._finish(self.editor)
+        self.editor = None
+
+    def save(self):
+        w = self.win
+        w.toast.show_message = self.toast                  # the real "Saved" message, this once
+        w.review.save()
+        w.toast.show_message = lambda *a, **k: None
+
+    # -- settings --
+    def open_settings(self):
+        w = self.win
+        w.open_settings()
+        w._flyout_anim.stop()
+        w.settings_panel.move(w.centralWidget().width(), 12)
+
+    def slide_settings(self, k):
+        w = self.win
+        start = w.centralWidget().width()
+        w.settings_panel.move(int(lerp(start, self.pts["panel_x"], k)), 12)
 
 
 # ------------------------------------------------------------------------------------------ drawing == #
@@ -678,8 +785,8 @@ class Painter:
             p.drawRoundedRect(card.adjusted(-i * 2, -i * 2 + 12, i * 2, i * 2 + 12), 24 + i, 24 + i)
         p.setBrush(QColor("#ffffff"))
         p.drawRoundedRect(card, 24, 24)
-        prog = ease((t - 0.5) / 1.7)
-        ready = ease_out((t - 2.25) / 0.45)
+        prog = ease((t - 0.4) / 1.35)
+        ready = ease_out((t - 1.85) / 0.4)
         blue, green = QColor("#0067C0"), QColor("#1a7f37")
         circle = QRectF(card.left() + 40, card.top() + 45, 80, 80)
         p.setBrush(mix_color(QColor("#e8f1fb"), QColor("#e6f4ea"), ready))
@@ -783,7 +890,7 @@ class Film:
             u = (t - c.at) / 0.45
             if 0 <= u <= 1:
                 bump = max(bump, math.sin(math.pi * u) * (1 - u) ** 0.5)
-        return (cam[0], cam[1], cam[2] * (1 + 0.022 * bump))
+        return (cam[0], cam[1], cam[2] * (1 + 0.01 * bump))
 
     # -- clicks --
     def run_clicks(self, t, clicks):
@@ -919,87 +1026,126 @@ class Film:
     def offline(self, p, t, d):
         P = self.paint
         P.background(p, PAPER)
-        half = 6 * BEAT
+        half = 2.4
         if t < half:
-            P.wifi_off(p, (W / 2, 360), 170, t - 0.1)
-            P.title(p, "No internet. No uploads.", t, 0.9, half - 0.4, y=640, size=80)
-            P.text(p, "Your recordings never leave your computer.", t, 1.5, half - 0.4, y=730, size=36)
+            P.wifi_off(p, (W / 2, 360), 170, t + 0.15)
+            P.title(p, "No internet. No uploads.", t, 0.45, half - 0.35, y=640, size=80)
+            P.text(p, "Your recordings never leave your computer.", t, 0.9, half - 0.35, y=730, size=36)
         else:
             u = t - half
             P.title(p, "The speech model downloads once.", u, 0.0, None, y=230, size=74)
-            P.title(p, "After that, no internet needed.", u, 0.45, None, y=325, size=74, color=GREY)
-            P.download_card(p, u - 0.5)
+            P.title(p, "After that, no internet needed.", u, 0.35, None, y=325, size=74, color=GREY)
+            P.download_card(p, u - 0.05)
+
+    def plan(self, t, keys):
+        """A planned camera path (keyframes), smoothed by the spring so moves start and land softly."""
+        return self.steer(keyed(t, keys), stiffness=6.0)
 
     def listen(self, p, t, d):
-        s, P = self.stage, self.paint
+        s, P, pts = self.stage, self.paint, self.stage.pts
         if self.first:
             s.once("finished", s.finish_run, 80)
             self.cursor_pos = (WIN_W * 0.55, WIN_H * 0.7)
-        lib = s.at(s.win.history_tab)
-        row = s.row_point(s.shots.INTERVIEW) if "listen-click-0" in s.done else (lib[0] + 60, lib[1] + 260)
+        lib, row, word = pts["library"], pts[s.shots.INTERVIEW], pts["abuelo"]
 
         def opened():
             s.play_at(0.0, False)
-            s.win.review._hide_banner()
 
-        word = s.word_point(1, "abuelo") if "listen-click-1" in s.done else (760, 330)
         clicks = [Click(0.75, lib, s.rect_in_window(s.win.history_tab), s.library, 150),
                   Click(1.55, row, None, lambda: (s.open_row(s.shots.INTERVIEW), s.show_tab("transcript")),
                         1200, opened),
-                  Click(2.75, word)]
+                  Click(2.6, word)]
         pressed, press = self.run_clicks(t, clicks)
-        if t >= 2.87:
-            media_t = 4.6 + (t - 2.87) * 1.05
-            s.once(f"play-{int(media_t * 8)}", lambda: (s.play_at(media_t), s.win.review._hide_banner()), 15)
-        pos = arc(t, [(0, *self.cursor_pos), (0.6, *lib), (0.95, *lib), (1.45, *row), (1.75, *row),
-                      (2.6, *word), (d, word[0] + 26, word[1] + 34)])
-        if t < 0.25:
-            goal = top_cam(WIN_W / 2, 1.12)
-        elif t < 2.1:
-            goal = self.follow(pos, 1.55, lead=(90, 40))
-        else:
-            goal = self.follow(pos, 1.85, lead=(60, 20))
-        cam = self.punch(self.steer(goal, snap=self.first), t, clicks)
+        if t >= 2.72:
+            media_t = 4.6 + (t - 2.72) * 1.05
+            s.once(f"play-{int(media_t * 8)}", lambda: s.play_at(media_t), 15)
+        pos = arc(t, [(0, *self.cursor_pos), (0.6, *lib), (0.95, *lib), (1.4, *row), (1.7, *row),
+                      (2.45, *word), (d, word[0] + 22, word[1] + 30)])
+        wide = top_cam(WIN_W / 2, 1.12)
+        left = self.follow((lib[0] + 150, (lib[1] + row[1]) / 2 + 60), 1.4)
+        close = self.follow((word[0] - 40, word[1] + 30), 1.8)
+        cam = self.punch(self.steer(wide, snap=True) if self.first else
+                         self.plan(t, [(0, *wide), (0.35, *wide), (1.0, *left), (1.75, *left), (2.55, *close),
+                                       (d, close[0] + 10, close[1], 1.83)]), t, clicks)
         P.background(p, PAPER)
         P.window(p, s.image, cam, pressed=pressed)
         self.ripples(p, cam, t, clicks)
-        P.scrim(p, PAPER, self.scrim_for(cam, t, (0.15, 2.5)))
-        P.title(p, "Listen. Check. Correct.", t, 0.15, 2.5)
-        P.text(p, "Click any word to hear that moment. Fix what you hear.", t, 0.7, 2.5)
+        P.scrim(p, PAPER, self.scrim_for(cam, t, (2.75, None)))
+        P.title(p, "Click a word. Hear it.", t, 2.75)
+        P.text(p, "Every word lights up as it's spoken.", t, 3.2)
+        P.cursor(p, cam, pos, press=press)
+        self.cursor_pos = pos
+
+    def edit(self, p, t, d):
+        s, P, pts = self.stage, self.paint, self.stage.pts
+        here = 4.6 + (6 * BEAT - 2.72) * 1.05            # where playback had got to
+        grab, drop = 0.75, 2.05
+        a, b = here + 0.25 * 1.05, 15.4
+        knob_a, knob_b = s.slider_point(a), s.slider_point(b)
+        word, save = pts["photos"], pts["save"]
+        if t < grab:
+            m = here + t * 1.05
+            s.once(f"edit-play-{int(m * 8)}", lambda: s.play_at(m), 15)
+        elif t <= drop + 0.05:
+            m = lerp(a, b, ease((t - grab) / (drop - grab)))
+            s.once(f"scrub-{int(m * 10)}", lambda: s.play_at(m, False), 15)
+        clicks = [Click(grab, knob_a),
+                  Click(2.55, word), Click(2.69, word, None, lambda: s.begin_edit(3, "photos"), 60),
+                  Click(4.15, save, s.rect_in_window(s.win.review.save_btn), s.save, 450)]
+        pressed, press = self.run_clicks(t, clicks)
+        for k, at in enumerate((3.0, 3.1, 3.2, 3.3, 3.4)):
+            if t >= at:
+                s.once(f"type-{k}", lambda k=k: s.type_into("fotos"[:k + 1]), 20)
+        if t >= 3.65:
+            s.once("commit", s.commit_edit, 120)
+        if t >= d - 0.12:
+            s.once("toast-gone", lambda: s.win.toast.hide(), 20)
+        if grab <= t <= drop:
+            press = 1.0                                     # held down while dragging
+        knob = s.slider_point(lerp(a, b, ease((t - grab) / (drop - grab))))
+        pos = arc(t, [(0, *self.cursor_pos), (0.6, *knob_a), (grab, *knob_a)], bend=0.08) if t < grab else (
+            knob if t <= drop else arc(t, [(drop, *knob_b), (2.45, *word), (3.8, *word), (4.05, *save),
+                                           (d, save[0] + 30, save[1] + 40)], bend=0.08))
+        sl = pts["slider"]
+        bar = self.follow((sl.center().x(), sl.top() - 170), 1.5)
+        fix = self.follow((word[0] - 30, word[1] - 10), 1.75)
+        keep = self.follow(((word[0] + save[0]) / 2 - 40, (word[1] + save[1]) / 2 + 10), 1.62)
+        cam = self.punch(self.plan(t, [(0, *self.cam), (0.7, *bar), (drop, bar[0] + 20, bar[1], bar[2]),
+                                       (2.6, *fix), (3.75, *fix), (4.2, *keep), (d, *keep)]), t, clicks)
+        P.background(p, PAPER)
+        P.window(p, s.image, cam, pressed=pressed)
+        self.ripples(p, cam, t, clicks)
+        P.scrim(p, PAPER, self.scrim_for(cam, t, (1.15, None)))
+        P.title(p, "Slide to any moment. Fix any word.", t, 1.15)
+        P.text(p, "The text follows you. Save, and every file is corrected.", t, 1.6)
         P.cursor(p, cam, pos, press=press)
         self.cursor_pos = pos
 
     def summary(self, p, t, d):
-        s, P = self.stage, self.paint
-        if t >= 0.1:
-            s.once("pause", lambda: s.play_at(6.6, False), 30)
-        row = s.row_point(s.shots.BOARD)
-        tab = s.tab_point("summary") if "summary-click-0" in s.done else (700, 150)
-        clicks = [Click(1.0, row, None, lambda: (s.open_row(s.shots.BOARD), s.win.review._hide_banner()), 900),
-                  Click(1.85, tab, s.rect_in_window(s.win.review.tabs._buttons["summary"]),
+        s, P, pts = self.stage, self.paint, self.stage.pts
+        row, tab, body = pts[s.shots.BOARD], pts["tab-summary"], pts["body"]
+        clicks = [Click(1.0, row, None, lambda: (s.open_row(s.shots.BOARD), s.show_tab("transcript")), 900),
+                  Click(1.8, tab, s.rect_in_window(s.win.review.tabs._buttons["summary"]),
                         lambda: s.show_tab("summary"), 500)]
         pressed, press = self.run_clicks(t, clicks)
-        area = s.rect_in_window(s.win.transcript)
-        pos = arc(t, [(0, *self.cursor_pos), (0.85, *row), (1.15, *row), (1.7, *tab), (2.3, *tab),
-                      (3.4, tab[0] + 120, tab[1] + 300)])
-        if t < 2.35:
-            goal = self.follow(pos, 1.5, lead=(120, 80))
-        else:
-            goal = (area.center().x() - 10, area.top() + 250 + 40 * ease((t - 2.35) / 2.6), 1.62)
-        cam = self.punch(self.steer(goal, stiffness=4.5), t, clicks)
+        pos = arc(t, [(0, *self.cursor_pos), (0.85, *row), (1.15, *row), (1.65, *tab), (2.2, *tab),
+                      (3.3, tab[0] + 140, tab[1] + 320)])
+        both = self.follow(((row[0] + tab[0]) / 2, (row[1] + tab[1]) / 2 + 40), 1.3)
+        read = (body.center().x() - 10, body.top() + 240, 1.6)
+        cam = self.punch(self.plan(t, [(0, *self.cam), (0.8, *both), (2.0, *both), (3.0, *read),
+                                       (d, read[0], read[1] + 14, 1.62)]), t, clicks)
         P.background(p, PAPER)
         P.window(p, s.image, cam, pressed=pressed)
         self.ripples(p, cam, t, clicks)
-        P.scrim(p, PAPER, self.scrim_for(cam, t, (0.15, 2.4)))
-        P.title(p, "The gist, in seconds.", t, 0.15, 2.4)
-        P.text(p, "A summary, key points, decisions and chapters you can click.", t, 0.7, 2.4)
-        P.cursor(p, cam, pos, opacity=1 - clamp((t - 3.0) / 0.4), press=press)
+        P.scrim(p, PAPER, self.scrim_for(cam, t, (2.3, None)))
+        P.title(p, "The gist, in seconds.", t, 2.3)
+        P.text(p, "A summary, key points, decisions and chapters you can click.", t, 2.75)
+        P.cursor(p, cam, pos, opacity=1 - clamp((t - 2.9) / 0.4), press=press)
         self.cursor_pos = pos
 
     def translate(self, p, t, d):
-        s, P = self.stage, self.paint
-        row = s.row_point(s.shots.INTERVIEW)
-        tab = s.tab_point("translation") if "translate-click-0" in s.done else (800, 150)
+        s, P, pts = self.stage, self.paint, self.stage.pts
+        row, tab, body = pts[s.shots.INTERVIEW], pts["tab-translation"], pts["body"]
 
         def shown():
             s.play_at(5.2, False)
@@ -1010,47 +1156,53 @@ class Film:
                   Click(1.75, tab, s.rect_in_window(s.win.review.tabs._buttons["translation"]),
                         lambda: s.show_tab("translation"), 600, shown)]
         pressed, press = self.run_clicks(t, clicks)
-        area = s.rect_in_window(s.win.transcript)
-        start = (area.center().x(), area.top() + 330)
-        pos = arc(t, [(0, *start), (0.3, *start), (0.85, *row), (1.15, *row), (1.6, *tab), (2.3, *tab),
-                      (3.4, tab[0] + 160, tab[1] + 320)])
-        if t < 2.35:
-            goal = self.follow(pos, 1.5, lead=(120, 80))
-        else:
-            goal = (area.center().x() - 10, area.top() + 230 + 30 * ease((t - 2.35) / 2.6), 1.62)
-        cam = self.punch(self.steer(goal, stiffness=4.5), t, clicks)
+        pos = arc(t, [(0, *self.cursor_pos), (0.8, *row), (1.1, *row), (1.6, *tab), (2.2, *tab),
+                      (3.3, tab[0] + 160, tab[1] + 320)])
+        both = self.follow(((row[0] + tab[0]) / 2, (row[1] + tab[1]) / 2 + 40), 1.3)
+        read = (body.center().x() - 10, body.top() + 220, 1.6)
+        cam = self.punch(self.plan(t, [(0, *self.cam), (0.8, *both), (1.95, *both), (2.95, *read),
+                                       (d, read[0], read[1] + 12, 1.62)]), t, clicks)
         P.background(p, PAPER)
         P.window(p, s.image, cam, pressed=pressed)
         self.ripples(p, cam, t, clicks)
-        P.scrim(p, PAPER, self.scrim_for(cam, t, (0.15, 2.4)))
-        P.title(p, "Translated, sentence by sentence.", t, 0.15, 2.4)
-        P.text(p, "Into dozens of languages, side by side, ready as subtitles.", t, 0.7, 2.4)
-        P.cursor(p, cam, pos, opacity=clamp((t - 0.05) / 0.3) * (1 - clamp((t - 3.0) / 0.4)), press=press)
+        P.scrim(p, PAPER, self.scrim_for(cam, t, (2.25, None)))
+        P.title(p, "Translated, sentence by sentence.", t, 2.25)
+        P.text(p, "Into dozens of languages, side by side, ready as subtitles.", t, 2.7)
+        P.cursor(p, cam, pos, opacity=1 - clamp((t - 2.9) / 0.4), press=press)
         self.cursor_pos = pos
 
     def export(self, p, t, d):
-        s, P = self.stage, self.paint
+        s, P, pts = self.stage, self.paint, self.stage.pts
         if self.first:
             s.once("transcript-tab", lambda: s.show_tab("transcript"), 300)
-        btn = s.at(s.win.export_btn)
+        btn = pts["export"]
         center = (WIN_W / 2, TB + WIN_H / 2 + 10)
         dlg = s.dialog
 
         def item_point(i):
             if dlg is None:
-                return (center[0] - 120, center[1] - 120 + 30 * i)
+                return (center[0] - 140, center[1] - 150 + 31 * i)
             from PySide6.QtCore import QPoint
             r = dlg.list.visualItemRect(dlg.list.item(i))
             q = dlg.list.viewport().mapTo(dlg, QPoint(r.left() + 120, r.center().y()))
             return (center[0] - 300 + q.x(), center[1] - 280 + q.y())
 
+        if dlg is not None and not hasattr(self, "export_word"):
+            self.export_word = item_point(1)                  # measured once the window is open
+        if dlg is not None and t >= 3.65 and not hasattr(self, "export_last"):
+            from PySide6.QtCore import QPoint
+            vp = dlg.list.viewport()
+            last = dlg.list.row(dlg.list.itemAt(QPoint(vp.width() // 2, vp.height() // 2 + 40)))
+            self.export_last = (last, item_point(last))       # after the list has scrolled
+        word = getattr(self, "export_word", item_point(1))
+        last, web = getattr(self, "export_last", (1, word))
+
         def pick(i):
             dlg.list.setCurrentRow(i)
 
-        word, web = item_point(1), item_point(4)
         clicks = [Click(0.7, btn, s.rect_in_window(s.win.export_btn), s.open_export, 400),
-                  Click(1.55, word, None, lambda: pick(1), 30),
-                  Click(4.0, web, None, lambda: pick(4), 30)]
+                  Click(1.6, word, None, lambda: pick(1), 30),
+                  Click(4.0, web, None, lambda: pick(last), 30)]
         pressed, press = self.run_clicks(t, clicks)
         if dlg is not None:
             bar = dlg.list.verticalScrollBar()
@@ -1062,14 +1214,11 @@ class Film:
         if t >= 4.55:
             s.once("close-export", s.close_export, 50)
         pos = arc(t, [(0, *self.cursor_pos), (0.5, *btn), (0.85, *btn), (1.4, *word), (1.75, *word),
-                      (3.7, *web), (d, web[0] + 30, web[1] + 60)])
-        if t < 0.9:
-            goal = self.follow(pos, 1.5, lead=(-160, 80))
-        elif t < 4.45:
-            goal = (center[0] + 0.25 * (pos[0] - center[0]), center[1] + 0.25 * (pos[1] - center[1]) - 20, 1.38)
-        else:
-            goal = OVERVIEW
-        cam = self.punch(self.steer(goal, stiffness=4.5), t, clicks)
+                      (3.65, *word), (3.95, *web), (d, web[0] + 30, web[1] + 60)])
+        near = self.follow((btn[0] - 220, btn[1] + 160), 1.4)
+        dialog = (center[0], center[1] - 18, 1.38)
+        cam = self.punch(self.plan(t, [(0, *self.cam), (0.55, *near), (0.85, *near), (1.4, *dialog),
+                                       (4.35, *dialog), (d, *OVERVIEW)]), t, clicks)
         P.background(p, PAPER)
         show = clamp((t - 0.82) / 0.35) * (1 - clamp((t - 4.4) / 0.3))
         P.window(p, s.image, cam, dim=show, pressed=pressed)
@@ -1077,34 +1226,57 @@ class Film:
             P.dialog(p, s.dialog_image, cam, center, scale=0.94 + 0.06 * ease_out((t - 0.82) / 0.35),
                      opacity=show)
         self.ripples(p, cam, t, clicks)
-        P.scrim(p, PAPER, self.scrim_for(cam, t, (0.15, 2.6)))
-        P.title(p, "Word. PDF. Subtitles. And more.", t, 0.15, 2.6)
-        P.text(p, "Export with your corrections and the speakers' names.", t, 0.7, 2.6)
+        P.scrim(p, PAPER, self.scrim_for(cam, t, (1.15, None)))
+        P.title(p, "Word. PDF. Subtitles. And more.", t, 1.15)
+        P.text(p, "Export with your corrections and the speakers' names.", t, 1.6)
         P.cursor(p, cam, pos, opacity=1 - clamp((t - 4.4) / 0.4), press=press)
+        self.cursor_pos = pos
 
-    def dark(self, p, t, d):
-        s, P = self.stage, self.paint
-        if not hasattr(self, "light_image"):
-            s.close_export()
-            s.capture()
+    def more(self, p, t, d):
+        s, P, pts = self.stage, self.paint, self.stage.pts
+        gear, panel, dark = pts["settings"], pts["panel"], pts["dark"]
+        flip = 3.15
+        clicks = [Click(0.6, gear, s.rect_in_window(s.win.settings_btn), s.open_settings, 30),
+                  Click(flip, dark)]
+        pressed, press = self.run_clicks(t, clicks)
+        if 0.72 <= t <= 1.15:
+            k = ease_out((t - 0.72) / 0.4)
+            s.once(f"slide-{int(k * 40)}", lambda: s.slide_settings(k), 5)
+        if t > 1.15:
+            s.once("slide-end", lambda: s.slide_settings(1.0), 10)
+        if 1.6 <= t <= 2.8:
+            bar = s.settings_scroll.verticalScrollBar()
+            want = int(pts["appearance_scroll"] * ease((t - 1.6) / 1.1))
+            if bar.value() != want:
+                s.once(f"scroll-{want}", lambda: bar.setValue(want), 5)
+        if t >= flip + 0.12 and not hasattr(self, "dark_image"):
             self.light_image = s.image
             s.dark()
             s.pump(400)
-            s.win.review._hide_banner()
-            s.pump(50)
             s.capture()
             self.dark_image = s.image
-        k = ease((t - 0.35) / 0.8)
-        cam = self.steer(OVERVIEW, stiffness=4.5)
+        k = ease((t - flip - 0.15) / 0.7) if hasattr(self, "dark_image") else 0.0
+        inside = (panel.center().x() - 30, panel.top() + 260, 1.42)
+        pos = arc(t, [(0, *self.cursor_pos), (0.45, *gear), (0.75, *gear),
+                      (1.4, panel.center().x() + 40, panel.top() + 300), (2.8, panel.center().x() + 40,
+                                                                        panel.top() + 330),
+                      (3.05, *dark), (d, dark[0] + 26, dark[1] + 36)])
+        cam = self.punch(self.plan(t, [(0, *self.cam), (0.5, *self.follow((gear[0] - 200, gear[1] + 170), 1.4)),
+                                       (1.3, *inside), (3.4, inside[0], inside[1] + 20, inside[2]),
+                                       (d, *top_cam(WIN_W / 2 + 120, 1.18))]), t, clicks)
         P.background(p, mix_color(PAPER, QColor("#000000"), k), glow=k < 0.5)
-        P.window(p, self.light_image, cam, dark=False)
+        P.window(p, self.light_image if k > 0 else s.image, cam, pressed=pressed)
         if k > 0:
             p.save()
             p.setOpacity(k)
             P.window(p, self.dark_image, cam, dark=True)
             p.restore()
-        P.title(p, "Light or dark.", t, 0.1, color=mix_color(INK, QColor("#f5f5f7"), k))
-        P.text(p, "It follows Windows, or your choice.", t, 0.6, color=mix_color(GREY, QColor("#a1a1a6"), k))
+        self.ripples(p, cam, t, clicks)
+        P.scrim(p, mix_color(PAPER, QColor("#000000"), k), self.scrim_for(cam, t, (1.2, None)))
+        P.title(p, "Make it yours.", t, 1.2, color=mix_color(INK, QColor("#f5f5f7"), k))
+        P.text(p, "Light or dark, quality, languages, formats. And much more to explore.", t, 1.65,
+               color=mix_color(GREY, QColor("#a1a1a6"), k))
+        P.cursor(p, cam, pos, opacity=1 - clamp((t - 4.3) / 0.4), press=press)
 
     def end(self, p, t, d):
         P = self.paint
@@ -1146,7 +1318,7 @@ class Film:
 
 
 def soundtrack(clicks):
-    return music.compose(TOTAL, clicks=clicks, breakdown=(30, 42), drums_from=6, hats_from=14, end_at=78)
+    return music.compose(TOTAL, clicks=clicks, breakdown=(30, 38), drums_from=6, hats_from=14, end_at=86)
 
 
 def encode(out: Path, only=None):
