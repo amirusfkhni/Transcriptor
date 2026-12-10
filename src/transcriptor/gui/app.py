@@ -303,10 +303,11 @@ def main(argv=None) -> int:
     if "--version" in argv:
         print(f"{APP_NAME} {__version__}")
         return 0
-    if "--self-test" in argv:
-        return self_test(argv)
-    if "--smoke-test" in argv:
-        return smoke_test()
+    if "--self-test" in argv or "--smoke-test" in argv:
+        # Checks run by CI: if one hangs (say, on a dialog nobody can click), print where every
+        # thread is stuck and exit, rather than hold the build machine until it gives up.
+        faulthandler.dump_traceback_later(1200 if "--self-test" in argv else 240, exit=True)
+        return self_test(argv) if "--self-test" in argv else smoke_test()
 
     from PySide6.QtGui import QFont
 

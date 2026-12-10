@@ -34,6 +34,20 @@ done
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 step() { printf '\n\033[36m==> %s\033[0m\n' "$1"; }
+# Run a command, but stop it after $1 seconds: a GUI app that hangs (a dialog nobody can click on a
+# build machine) must fail the build, not hold it for hours. macOS has no `timeout` command.
+limit() {
+    local seconds=$1; shift
+    python - "$seconds" "$@" <<'PY'
+import subprocess, sys
+seconds, cmd = int(sys.argv[1]), sys.argv[2:]
+try:
+    sys.exit(subprocess.run(cmd, timeout=seconds).returncode)
+except subprocess.TimeoutExpired:
+    print(f"Timed out after {seconds} s: {' '.join(cmd)}", file=sys.stderr)
+    sys.exit(124)
+PY
+}
 
 VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/transcriptor/__init__.py)
 case "$(uname -m)" in
@@ -51,7 +65,7 @@ python -m pip install --quiet -e ".[dev]"
 
 if [[ $SKIP_TESTS == 0 ]]; then
     step "Running the tests"
-    QT_QPA_PLATFORM=offscreen python -m pytest -q
+    QT_QPA_PLATFORM=offscreen limit 1200 python -m pytest -q
 fi
 
 step "Building the app with PyInstaller"
@@ -62,7 +76,7 @@ codesign --verify --deep --strict "$APP"
 echo "  $APP ($(du -sh "$APP" | cut -f1))"
 
 step "Smoke test: start the app and close it again"
-if ! "$EXE" --smoke-test; then
+if ! limit 300 "$EXE" --smoke-test; then
     echo "Smoke test failed. See ~/Library/Application Support/Transcriptor/error.log" >&2
     exit 1
 fi
@@ -71,7 +85,7 @@ if [[ $SELF_TEST == 1 ]]; then
     step "Self-test: download the tiny model and transcribe a generated recording"
     REPORT="$ROOT/dist/self-test.txt"
     status=0
-    "$EXE" --self-test --report "$REPORT" >/dev/null || status=$?
+    limit 1500 "$EXE" --self-test --report "$REPORT" >/dev/null || status=$?
     [[ -f "$REPORT" ]] && cat "$REPORT"
     if [[ $status != 0 ]]; then echo "Self-test failed (exit code $status)" >&2; exit 1; fi
 fi
