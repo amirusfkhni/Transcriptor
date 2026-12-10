@@ -29,6 +29,8 @@
   all its subfolders (`Ctrl+Shift+S`) or a [video link](#video-links) (`Ctrl+L`).
 - Drag files, folders or a link from your browser onto the window.
 - In File Explorer, right-click recordings and choose *Send to → Transcriptor* or *Open with → Transcriptor*.
+  On a Mac, drop them on Transcriptor in the Dock, or Control-click them in the Finder and choose
+  *Open With → Transcriptor*.
 
 Supported: MP3, WAV, M4A, FLAC, OGG, OPUS, AAC, WMA, AIFF, AMR and video files (MP4, MKV, MOV, WEBM, AVI, WMV and
 more). No extra software is needed.
@@ -58,13 +60,13 @@ Pick it from the list next time; the bin deletes it.
 | **File name** | How transcripts are named. See [naming](#naming-and-saving-transcripts). |
 | **Save to** | Next to each recording (default), or one folder for everything. Also on the main screen. |
 | **Re-transcribe existing** | Replace transcripts that already exist instead of skipping those recordings. |
-| **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. |
+| **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. Macs always use the processor. |
 | **Processor threads** | How many CPU cores to use. Automatic is right for almost everyone. |
 | **Skip silence** | Faster on recordings with long pauses, but may drop very quiet speech. Off by default. |
-| **Keep the computer awake** | Stops Windows from going to sleep in the middle of a long batch. |
+| **Keep the computer awake** | Stops the computer from going to sleep in the middle of a long batch. |
 | **Notify me when done** | A desktop notification when a batch finishes while the window is in the background. |
 | **Watch a folder** | See [watching a folder](#watching-a-folder). |
-| **Appearance** | Light, dark or follow Windows; your accent colour; the size of the transcript text. |
+| **Appearance** | Light, dark or follow the system; your accent colour; the size of the transcript text. |
 
 Transcription settings are locked while a batch runs. Press Stop to change them.
 
@@ -317,6 +319,10 @@ remove or clear them, or when the app closes. Removing them from the Library nev
 
 ## Keyboard shortcuts
 
+On a Mac, use `⌘ Command` wherever the table says `Ctrl`, and `⌥ Option` for `Alt`, with two differences:
+**`⇧⌘L`** switches between Queue and Library (`⌘H` hides the app there), and **`⇧⌘Z`** redoes a change. The app's
+own tooltips and menus show the Mac keys.
+
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+O` / `Ctrl+Shift+O` / `Ctrl+Shift+S` | Add files / a folder / a folder with subfolders |
@@ -344,6 +350,9 @@ works. That needs the CUDA 12 libraries (`cublas`, `cudnn`) and enough video mem
 missing it quietly uses the processor and says so, and if the card fails part-way through a file it carries on from
 the same point on the processor.
 
+On a Mac, Whisper always runs on the processor, since Macs have no NVIDIA cards. If transcribing is slow on an
+older Intel Mac, try *Fast* quality. On Apple Silicon, the on-this-computer assistant runs on the GPU, through Metal.
+
 ## Installing, updating and uninstalling
 
 - **Installer:** installs for your user account only, without administrator rights. It adds a Start menu entry and,
@@ -360,21 +369,30 @@ folder. Either way your settings, history and models are kept.
   [run from source](development.md), which uses your signed Python, or turn Smart App Control off in *Windows
   Security → App & browser control*.
 
+**On a Mac** (macOS 14 Sonoma or later): download the disk image for your Mac, *apple-silicon* for an M1 chip or
+newer, *intel* otherwise (Apple menu → *About This Mac* says which). Open it and drag Transcriptor onto
+*Applications*. To update, do the same and choose *Replace*. To uninstall, drag Transcriptor from Applications to the
+Bin; your settings and models stay in `~/Library/Application Support/Transcriptor` until you delete that folder.
+
+**Mac warning:** the Mac app isn't signed by Apple yet, so the first time you open it, macOS says it can't check it
+for malicious software. Click **Done**, open **System Settings → Privacy & Security**, scroll down to the message
+about Transcriptor and click **Open Anyway**, then confirm. That's needed once; after that it opens normally.
+
 Every release is built by the public CI workflow, and each one lists SHA-256 checksums.
 
 ## Where things are kept
 
-| What | Installed app | Portable app |
-| --- | --- | --- |
-| Settings, history and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
-| Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*) | `data\models\` |
-| Speaker models and the link helper | `%LOCALAPPDATA%\Transcriptor\speakers` and `…\tools` | `data\speakers\`, `data\tools\` |
-| Assistant and translation models | `%LOCALAPPDATA%\Transcriptor\assistant` | `data\assistant\` |
-| Summaries, answers and translations | `%LOCALAPPDATA%\Transcriptor\assistant-results` | `data\assistant-results\` |
-| API keys for AI accounts | Windows Credential Manager | Windows Credential Manager |
-| Transcripts | next to each recording, or the folder you chose | same |
+| What | Installed app | Portable app | Mac |
+| --- | --- | --- | --- |
+| Settings, history and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe | `~/Library/Application Support/Transcriptor` |
+| Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*) | `data\models\` | `…/Transcriptor/models` |
+| Speaker models and the link helper | `%LOCALAPPDATA%\Transcriptor\speakers` and `…\tools` | `data\speakers\`, `data\tools\` | `…/Transcriptor/speakers` and `…/tools` |
+| Assistant and translation models | `%LOCALAPPDATA%\Transcriptor\assistant` | `data\assistant\` | `…/Transcriptor/assistant` |
+| Summaries, answers and translations | `%LOCALAPPDATA%\Transcriptor\assistant-results` | `data\assistant-results\` | `…/Transcriptor/assistant-results` |
+| API keys for AI accounts | Windows Credential Manager | Windows Credential Manager | the login keychain |
+| Transcripts | next to each recording, or the folder you chose | same | same |
 
-The uninstaller offers to remove models, settings and history too. Your transcripts are never touched.
+The Windows uninstaller offers to remove models, settings and history too. Your transcripts are never touched.
 
 ## Troubleshooting
 

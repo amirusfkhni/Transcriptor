@@ -9,7 +9,7 @@ Interviews, lectures, meetings, podcasts, videos: drop them in and get accurate 
 Nothing is ever uploaded.
 
 [![Download](https://img.shields.io/github/v/release/amirusfkhni/Transcriptor?label=download&color=0067C0)](https://github.com/amirusfkhni/Transcriptor/releases/latest)
-[![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4.svg)](#download)
+[![Platform: Windows and macOS](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20macOS%2014%2B-0078D4.svg)](#download)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 <img src="docs/screenshot-review.png" width="860" alt="Checking an interview by ear in Transcriptor: the Library on the left, the transcript with speakers and the player on the right">
@@ -52,21 +52,37 @@ Nothing is ever uploaded.
 
 ## Download
 
-### **[⬇ Download Transcriptor for Windows](https://github.com/amirusfkhni/Transcriptor/releases/latest)**
+### **[⬇ Download Transcriptor for Windows or Mac](https://github.com/amirusfkhni/Transcriptor/releases/latest)**
 
 Under *Assets* on that page, pick one:
+
+**Windows 10 and 11**
 
 - **`Transcriptor-…-setup.exe`** (recommended): installs in seconds, no administrator rights needed.
 - **`Transcriptor-…-portable.zip`**: no installation. Unzip anywhere and run `Transcriptor.exe`.
 
-To update, run the new installer: your settings, Library and downloaded models are kept.
+**macOS 14 Sonoma or later**
+
+- **`Transcriptor-…-mac-apple-silicon.dmg`**: for Macs with an M1 chip or newer.
+- **`Transcriptor-…-mac-intel.dmg`**: for Macs with an Intel processor.
+
+  Not sure which? Apple menu → *About This Mac*: it shows *Chip* on Apple Silicon and *Processor* on Intel. Open the
+  disk image and drag Transcriptor onto *Applications*.
+
+To update, run the new installer, or drag the new Mac app over the old one: your settings, Library and downloaded
+models are kept.
 
 > **Windows may warn you** because the app isn't code-signed yet. If you see "Windows protected your PC", click
 > **More info → Run anyway**. The full source is here and every release is built in the open by GitHub Actions.
+>
+> **On a Mac**, the first time you open it, macOS says it can't check Transcriptor for malicious software, because
+> it isn't signed by Apple yet. Click **Done**, open **System Settings → Privacy & Security**, scroll down and click
+> **Open Anyway**. You only do this once.
 
 ## Getting started
 
-1. **Add recordings:** click **Add files**, drag files or folders onto the window, or paste a video link with `Ctrl+L`.
+1. **Add recordings:** click **Add files**, drag files or folders onto the window, or paste a video link with `Ctrl+L`
+   (`⌘L` on a Mac).
 2. **Press Start.** The first time, the speech model is downloaded (1.6 GB for the recommended *Balanced* quality).
 3. **Read along** as the text appears. Finished transcripts are saved next to each recording, or in the folder you
    choose with the button next to Start.

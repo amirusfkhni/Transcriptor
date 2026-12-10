@@ -8,6 +8,7 @@ Save writes the corrections into every file the transcript was saved as.
 import bisect
 import copy
 import re
+import sys
 import traceback
 from pathlib import Path
 
@@ -56,13 +57,16 @@ from PySide6.QtWidgets import (
 )
 
 from .. import core, editing
-from ..i18n import tr
+from ..i18n import keys_label, tr
 from . import icons
 from .assistant_view import SummaryPage, TranslationPage
 from .edit_dialogs import SpeakersDialog, SubtitleCheckDialog, TimesDialog, clock
 from .player import RATES, AudioPlayer
 from .theme import theme
 from .widgets import ComboBox, IconButton, Menu, Segmented, label
+
+# Redo: Command-Shift-Z is the Mac's own (Command-Y also works); Ctrl+Y on Windows (Ctrl+Shift+Z works too).
+REDO_KEYS = "Ctrl+Shift+Z" if sys.platform == "darwin" else "Ctrl+Y"
 
 PAD_X, PAD_Y = 10, 7                 # room around each line's text
 RESUME_REWIND = 1.0                  # Play after a pause goes back this far, to catch the last words
@@ -856,7 +860,7 @@ class ReviewView(QWidget):
         tabs.addStretch()
         self.undo_btn = IconButton("", "undo", variant="ghost", color="text2", size=16, tooltip=tr("Undo  (Ctrl+Z)"))
         self.undo_btn.clicked.connect(self.undo)
-        self.redo_btn = IconButton("", "redo", variant="ghost", color="text2", size=16, tooltip=tr("Redo  (Ctrl+Y)"))
+        self.redo_btn = IconButton("", "redo", variant="ghost", color="text2", size=16, tooltip=tr("Redo  ({keys})").format(keys=keys_label(REDO_KEYS)))
         self.redo_btn.clicked.connect(self.redo)
         self.tools_btn = IconButton(tr("Edit"), "wand", variant="ghost", color="text2", size=15,
                                     tooltip=tr("Tools for correcting the transcript"))
@@ -1370,7 +1374,7 @@ class ReviewView(QWidget):
             return
         m = Menu(self)
         m.add(tr("Undo"), self.undo, "undo", tr("Ctrl+Z"), enabled=self.model.can_undo)
-        m.add(tr("Redo"), self.redo, "redo", tr("Ctrl+Y"), enabled=self.model.can_redo)
+        m.add(tr("Redo"), self.redo, "redo", keys_label(REDO_KEYS), enabled=self.model.can_redo)
         m.addSeparator()
         m.add(tr("Find and replace…"), self.replace_requested.emit, "search", tr("Ctrl+R"))
         m.add(tr("Remove filler words…"), self.remove_fillers, "wand")

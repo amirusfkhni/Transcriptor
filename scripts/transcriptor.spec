@@ -1,10 +1,17 @@
-# PyInstaller spec: builds dist/Transcriptor/Transcriptor.exe (a folder, which starts faster
-# and triggers fewer antivirus false positives than a single-file build).
+# PyInstaller spec: builds dist/Transcriptor/Transcriptor.exe on Windows (a folder, which starts
+# faster and triggers fewer antivirus false positives than a single-file build), and
+# dist/Transcriptor.app on a Mac.
 #
 #   pyinstaller scripts/transcriptor.spec --noconfirm
 #
-# scripts/build.ps1 runs this, tests the result and wraps it in an installer and a zip.
+# scripts/build.ps1 (Windows) and scripts/build-macos.sh (Mac) run this, test the result and wrap
+# it in an installer and a zip, or a disk image.
+#
+# On a Mac, $TRANSCRIPTOR_CODESIGN_IDENTITY (a "Developer ID Application: ..." certificate in the
+# keychain) signs every part of the app with the hardened runtime, ready to be notarized. Without
+# it the app is signed ad hoc, which Apple Silicon needs to run it at all.
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -25,7 +32,9 @@ datas += collect_data_files("certifi")
 datas += [(str(ROOT / "src" / "transcriptor" / "locales"), "transcriptor/locales")]   # interface translations
 hiddenimports += collect_submodules("huggingface_hub")   # imported lazily by faster_whisper
 hiddenimports += collect_submodules("keyring.backends")  # found by entry point, invisible to PyInstaller
-hiddenimports += ["win32ctypes.core", "anthropic"]
+hiddenimports += ["anthropic"]
+if sys.platform == "win32":
+    hiddenimports += ["win32ctypes.core"]
 
 # Things we never use; excluding them keeps the download smaller.
 excludes = [
@@ -72,6 +81,9 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+MAC = sys.platform == "darwin"
+identity = (os.environ.get("TRANSCRIPTOR_CODESIGN_IDENTITY") or None) if MAC else None
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -79,9 +91,12 @@ exe = EXE(
     exclude_binaries=True,
     name="Transcriptor",
     console=False,                       # no black console window
-    icon=str(ROOT / "assets" / "icon.ico"),
+    icon=str(ROOT / "assets" / ("icon.icns" if MAC else "icon.ico")),
     version=version_info,
     upx=False,
+    argv_emulation=False,                # files to open arrive as Qt FileOpen events (gui/app.py)
+    codesign_identity=identity,
+    entitlements_file=str(ROOT / "installer" / "macos" / "entitlements.plist") if identity else None,
 )
 
 coll = COLLECT(
@@ -92,3 +107,32 @@ coll = COLLECT(
     upx=False,
     name="Transcriptor",
 )
+
+if MAC:
+    # Recordings the Finder may offer to open with Transcriptor ("Open With"): audio, video, and
+    # subtitle files for converting. Rank "Alternate": it never takes over as the default app.
+    media_types = ["public.audio", "public.movie", "public.audiovisual-content"]
+    app = BUNDLE(
+        coll,
+        name="Transcriptor.app",
+        icon=str(ROOT / "assets" / "icon.icns"),
+        bundle_identifier="io.github.amirusfkhni.transcriptor",
+        version=VERSION,
+        info_plist={
+            "CFBundleName": "Transcriptor",
+            "CFBundleDisplayName": "Transcriptor",
+            "CFBundleShortVersionString": VERSION,
+            "CFBundleVersion": VERSION,
+            "LSMinimumSystemVersion": "14.0",
+            "LSApplicationCategoryType": "public.app-category.productivity",
+            "NSHighResolutionCapable": True,
+            "NSRequiresAquaSystemAppearance": False,      # follows Light and Dark mode
+            "NSHumanReadableCopyright": "MIT License",
+            "CFBundleDocumentTypes": [{
+                "CFBundleTypeName": "Audio and video",
+                "CFBundleTypeRole": "Viewer",
+                "LSHandlerRank": "Alternate",
+                "LSItemContentTypes": media_types,
+            }],
+        },
+    )
