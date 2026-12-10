@@ -46,6 +46,7 @@ jobs:
           name: llama-wheel
           path: wheels/*.whl
           if-no-files-found: error
+          retention-days: 1          # only passed on to the next jobs
 
   test:
     needs: llama
@@ -148,6 +149,7 @@ jobs:
             dist/SHA256SUMS.txt
             dist/self-test.txt
           if-no-files-found: error
+          retention-days: 7
       - name: Collect logs if something failed
         if: failure()
         shell: pwsh
@@ -161,6 +163,7 @@ jobs:
           name: failure-logs
           path: failure-logs
           if-no-files-found: ignore
+          retention-days: 7
 
   macos:
     # The Mac app, built natively for each kind of Mac. Signed and notarized only when the
@@ -219,6 +222,7 @@ jobs:
             dist/*.dmg
             dist/self-test.txt
           if-no-files-found: error
+          retention-days: 7
       - name: Collect logs if something failed
         if: failure()
         run: |
@@ -231,6 +235,7 @@ jobs:
           name: failure-logs-macos-${{ matrix.arch }}
           path: failure-logs
           if-no-files-found: ignore
+          retention-days: 7
 
   release:
     if: >-
