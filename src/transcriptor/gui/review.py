@@ -1140,6 +1140,7 @@ class ReviewView(QWidget):
 
     def _hide_banner(self):
         self._banner_kind = ""
+        self.banner_text.setText("")             # nothing stale left behind for screen readers (or tests)
         self.banner.hide()
 
     def _banner_action(self):
