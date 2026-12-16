@@ -318,8 +318,12 @@ def writer_for(cfg, progress: Progress | None = None, cancel=None) -> Writer:
     service = cfg.service
     if SERVICES[service][1] == "anthropic":
         return ClaudeWriter(keys.get(service), cfg.service_models.get(service, CLAUDE_MODELS[0][0]))
-    return OpenAIWriter(service, keys.get(service), cfg.service_models.get(service, ""),
-                        cfg.service_urls.get(service, ""))
+    model = cfg.service_models.get(service, "")
+    if service == "gemini":
+        from .online import RETIRED
+        if not model or model.removeprefix("models/") in RETIRED["gemini"]:
+            model = "gemini-flash-latest"          # Google's name for its current Flash model
+    return OpenAIWriter(service, keys.get(service), model, cfg.service_urls.get(service, ""))
 
 
 # --------------------------------------------------------------------------- #

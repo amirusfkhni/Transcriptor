@@ -3,6 +3,26 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Google Gemini stopped working** with "doesn't offer that model to your account" for both models in Settings:
+  Google shut down Gemini 2.5 Flash and Pro on 1 December 2026. The list now offers *Gemini Flash* and *Gemini Pro*
+  using Google's own "latest" names, which always point to a current model, plus Gemini 3.8 Flash. A choice saved
+  for a retired model moves to the current default by itself, and if Google retires a model later, the app asks
+  Google which models the key can use and carries on with the closest current one.
+- Gemini 3 models are no longer forced to temperature 0, which Google advises against.
+- The Assistant with Gemini uses the current Flash model when its saved model was retired.
+
+### Added
+- **Find models** next to the online model list: asks the service which models your key can use and lists them,
+  best for transcribing first.
+
+### Changed
+- Online error messages now quote the service's own explanation and tell more cases apart: a free key's limit per
+  minute or per day (no longer mistaken for "no credit"), a key that isn't valid, a key not allowed to use the
+  service, a region where it isn't offered, and a model that was retired.
+
 ## [1.8.1] - 2026-12-16
 
 ### Fixed
