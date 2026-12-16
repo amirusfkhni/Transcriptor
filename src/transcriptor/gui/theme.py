@@ -1,6 +1,6 @@
 """Design system: Fluent-style colour tokens, light/dark handling, one stylesheet.
 
-Colours derive from the Windows accent colour, so the app matches the user's
+Colours derive from the system's accent colour, so the app matches the user's
 system. ``theme`` is a process-wide singleton; widgets that custom-paint read
 ``theme.t`` and redraw on ``theme.changed``.
 """
@@ -19,9 +19,18 @@ DEFAULT_ACCENT = "#0067C0"
 FONT_CANDIDATES = ("Segoe UI Variable Text", "Segoe UI", "Inter", "Helvetica Neue", "Arial")
 
 
+_mac_accent = None
+
+
 def system_accent() -> QColor:
-    """The user's Windows accent colour. Near-grey accents look disabled on
+    """The user's Windows or macOS accent colour. Near-grey accents look disabled on
     buttons, so those fall back to Fluent blue (pick a colour in Settings to override)."""
+    global _mac_accent
+    if sys.platform == "darwin":
+        if _mac_accent is None:                    # read once, before the app's own palette replaces it
+            _mac_accent = QColor(QGuiApplication.palette().color(QPalette.ColorRole.Accent))
+        if _mac_accent.isValid() and _mac_accent.toHsl().hslSaturationF() >= 0.30:
+            return QColor(_mac_accent)
     if sys.platform == "win32":
         try:
             import winreg
@@ -95,6 +104,8 @@ def css(c) -> str:
 
 
 def pick_font_family() -> str:
+    if sys.platform == "darwin":                   # San Francisco, the Mac's own interface font
+        return QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
     have = set(QFontDatabase.families())
     return next((f for f in FONT_CANDIDATES if f in have), "Sans Serif")
 

@@ -1,4 +1,5 @@
-"""Windows-only polish: a themed title bar, a taskbar identity, staying awake."""
+"""Desktop polish: a themed title bar and a taskbar identity on Windows, staying awake and
+showing a file in its folder on Windows and macOS."""
 
 import ctypes
 import queue
@@ -48,9 +49,29 @@ _ES_CONTINUOUS = 0x80000000
 _ES_SYSTEM_REQUIRED = 0x00000001
 
 
+_caffeinate = None                    # macOS: the `caffeinate` process holding off sleep
+
+
 def keep_awake(on: bool) -> None:
-    """Stop Windows from going to sleep while a batch runs (the screen may still turn off).
+    """Stop the computer from going to sleep while a batch runs (the screen may still turn off).
     Must be called from the GUI thread, which lives as long as the app."""
+    global _caffeinate
+    if sys.platform == "darwin":
+        import os
+        import subprocess
+        if on and (_caffeinate is None or _caffeinate.poll() is not None):
+            try:     # -i: no idle sleep; -w: lets go by itself if the app ever quits without saying so
+                _caffeinate = subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                _caffeinate = None
+        elif not on and _caffeinate is not None:
+            _caffeinate.terminate()
+            try:
+                _caffeinate.wait(2)
+            except subprocess.TimeoutExpired:
+                _caffeinate.kill()
+            _caffeinate = None
     if sys.platform == "win32":
         try:
             flags = _ES_CONTINUOUS | (_ES_SYSTEM_REQUIRED if on else 0)
@@ -60,7 +81,8 @@ def keep_awake(on: bool) -> None:
 
 
 def reveal(path) -> None:
-    """Open the folder that holds *path* with the file selected (Explorer on Windows)."""
+    """Open the folder that holds *path* with the file selected (Explorer on Windows, the
+    Finder on a Mac)."""
     import subprocess
     from pathlib import Path
 
@@ -69,6 +91,8 @@ def reveal(path) -> None:
     path = Path(path)
     if sys.platform == "win32" and path.exists():
         subprocess.Popen(["explorer", "/select,", str(path)])
+    elif sys.platform == "darwin" and path.exists():
+        subprocess.Popen(["/usr/bin/open", "-R", str(path)])
     else:
         folder = path if path.is_dir() else path.parent
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

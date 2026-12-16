@@ -1,6 +1,5 @@
 """The main window: layout, queue management and the run/stop workflow."""
 
-import subprocess
 import sys
 import time
 import traceback
@@ -28,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from .. import APP_NAME, core, exports, history, links, video
 from ..config import AppConfig
-from ..i18n import tr
+from ..i18n import keys_label, tr
 from . import icons, winfx
 from .assistant_view import Helper
 from .export_dialog import ExportDialog, Source
@@ -44,6 +43,9 @@ from .transcript import TranscriptView
 from .watcher import FolderWatcher
 from .widgets import ElidedLabel, IconButton, Menu, Splitter, Toast, UpdateBar, label
 from .worker import BatchRunner
+
+# Switching to the Library. On a Mac, Command-H hides the app, so it is Shift-Command-L there.
+LIBRARY_KEYS = "Ctrl+Shift+L" if sys.platform == "darwin" else "Ctrl+H"
 
 DEFAULT_SPLIT = 0.4                    # the queue's share of the width (the transcript gets the rest)
 
@@ -240,7 +242,8 @@ class MainWindow(QMainWindow):
         head.setSpacing(8)
         self.queue_tab = IconButton(tr("Queue"), variant="tab", tooltip=tr("Files to transcribe"))
         self.history_tab = IconButton(tr("Library"), variant="tab",
-                                      tooltip=tr("Every file you transcribed: search them, inside too  (Ctrl+H)"))
+                                      tooltip=tr("Every file you transcribed: search them, inside too  ({keys})").format(
+                                          keys=keys_label(LIBRARY_KEYS)))
         for i, tab in enumerate((self.queue_tab, self.history_tab)):
             tab.setCheckable(True)
             tab.clicked.connect(lambda _=False, page=i: self.show_page(page))
@@ -507,7 +510,7 @@ class MainWindow(QMainWindow):
             sc(keys, lambda: self.transcript.zoom(1))
         sc("Ctrl+-", lambda: self.transcript.zoom(-1))
         sc("Ctrl+0", lambda: self.transcript.zoom(0))
-        sc("Ctrl+H", lambda: self.show_page(0 if self.pages.currentIndex() else 1))
+        sc(LIBRARY_KEYS, lambda: self.show_page(0 if self.pages.currentIndex() else 1))
 
     # ============================================================== theming == #
     def _on_theme(self):
@@ -1163,11 +1166,7 @@ class MainWindow(QMainWindow):
         sel = self.queue.selected_items()
         if not sel:
             return
-        path = sel[0].path
-        if sys.platform == "win32":
-            subprocess.Popen(["explorer", "/select,", str(path)])
-        else:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+        winfx.reveal(sel[0].path)
 
     # -- queue / history pages -------------------------------------------------------- #
     def show_page(self, page: int):

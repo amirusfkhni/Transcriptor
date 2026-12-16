@@ -1,15 +1,12 @@
 """Export a finished transcript (or convert a transcript file) into any format, including a web
 page that plays the recording and a video with the subtitles burned in."""
 
-import subprocess
-import sys
 import threading
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -273,10 +270,7 @@ class ExportDialog(QDialog):
     def _show(self):
         if not self.saved:
             return
-        if sys.platform == "win32":
-            subprocess.Popen(["explorer", "/select,", str(self.saved)])
-        else:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.saved.parent)))
+        winfx.reveal(self.saved)
 
     def _style_titlebar(self):
         winfx.style_titlebar(self, theme.dark, theme.t.window, theme.t.text)
