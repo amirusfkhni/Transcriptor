@@ -43,6 +43,10 @@ def model_label(name: str) -> str:
     """How a model is named to people: 'Medium' for the key 'medium'."""
     if name in SPECIAL_LABELS:
         return SPECIAL_LABELS[name]
+    if isinstance(name, str) and name.startswith("online:"):      # made with an online account
+        from .online import label, parse_key
+        found = parse_key(name)
+        return label(found[0]) if found else "Online"
     return (name or "").capitalize()
 
 
@@ -167,9 +171,17 @@ class Settings:
     speakers: int = -1                  # label speakers: -1 off, 0 work out how many, n = n people
     keep_review: bool = False           # keep a private copy of the timings (see write_review)
     denoise: bool = False               # turn down steady background noise first
+    online: str = ''                    # '' = on this computer, else an online.SERVICES key
+    online_model: str = ''              # that service's model ('' = its default)
+    engines: dict = field(default_factory=dict)         # media Path -> 'local' or a service, per file
 
     def __post_init__(self):
         self.model = model_for(self.model, self.task)
+
+    def engine_for(self, media: Path) -> str:
+        """'' to transcribe *media* on this computer, else the online service to use."""
+        choice = self.engines.get(media, self.online or 'local')
+        return '' if choice in ('', 'local') else choice
 
     @property
     def subtitles(self) -> bool:
@@ -1848,7 +1860,7 @@ def _label_speakers(settings: Settings, writer: TranscriptWriter, engine, media:
 
 
 def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Event,
-              engine: Engine | None = None) -> None:
+              engine: Engine | None = None, make_online=None) -> None:
     """Work through *jobs* until it is empty (including files added meanwhile).
 
     Events sent through *emit* (``media`` is always the source Path):
@@ -1859,9 +1871,18 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     file_skipped(media,reason,total) · file_cancelled(media,count,path)
     file_partial(media,count,path,resume_at) · file_error(media,name,message,details)
     file_resume(media,at,count,tail) · file_note(text[,media]) · device(device,note)
-    done(succeeded,total,elapsed,stopped)
+    online_failed(media,service,message,kind) · done(succeeded,total,elapsed,stopped)
+
+    Each file is transcribed on this computer or with the online service settings.engine_for()
+    names. If an online service can't be used (key, credit, limits, connection), the batch stops
+    with the file's progress kept, and online_failed lets the app offer to finish it here.
+    *make_online*(service, model) builds an online engine (tests pass their own).
     """
-    engine = engine or Engine()
+    from . import online as online_mod
+    local = engine or Engine()
+    onlines = {}
+    make_online = make_online or online_mod.engine_for
+    shown_engine = [None]
     t0, ok, seen, started, loaded, stopped = time.time(), 0, 0, 0, False, False
 
     last_step = [-1]
@@ -1894,7 +1915,24 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             continue
         out, fmt = todo[0]
 
-        if not loaded:                       # load lazily: nothing to do = no wait
+        service = settings.engine_for(media)
+        if service:
+            try:
+                if service not in onlines:
+                    model = settings.online_model if service == settings.online else ''
+                    onlines[service] = make_online(service, model)
+                    onlines[service].cancel = stop
+                engine = onlines[service]
+            except online_mod.OnlineError as exc:
+                emit('online_failed', media=media, service=service, message=str(exc), kind=exc.kind)
+                stopped = True
+                break
+            if shown_engine[0] != engine.device:
+                shown_engine[0] = engine.device
+                emit('device', device=engine.device, note='')
+        else:
+            engine = local
+        if not service and not loaded:       # load lazily: nothing to do = no wait
             emit('loading', model=settings.model)
             try:
                 engine.load(settings.model, device=settings.device, threads=settings.threads,
@@ -1910,6 +1948,10 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 emit('fatal', message=msg)
                 return
             loaded = True
+            shown_engine[0] = engine.device
+            emit('device', device=engine.device, note=engine.gpu_note)
+        elif not service and shown_engine[0] != engine.device:
+            shown_engine[0] = engine.device
             emit('device', device=engine.device, note=engine.gpu_note)
 
         emit('file_start', media=media, name=media.name, index=seen - 1, total=total)
@@ -1940,7 +1982,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 duration = max(info.duration, 0.001)
                 emit('info', language=info.language,
                      probability=info.language_probability, duration=info.duration)
-                meta = {'file': media.name, 'model': settings.model, 'task': settings.task,
+                meta = {'file': media.name, 'model': engine.loaded_model if service else settings.model,
+                        'task': settings.task,
                         'language': info.language, 'duration': round(info.duration, 3)}
                 # The in-progress copy keeps the recording's own name, so Stop/Resume and
                 # "Restart from the beginning" find it whatever the transcript is called.
@@ -1986,6 +2029,14 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 if count:
                     emit('file_partial', media=media, count=count, path=writer.partial,
                          resume_at=writer.last_end)
+                stopped = True
+                break
+            except online_mod.OnlineError as exc:
+                count = writer.abort() if writer else 0     # kept: it can resume, here or online
+                if count:
+                    emit('file_partial', media=media, count=count, path=writer.partial,
+                         resume_at=writer.last_end)
+                emit('online_failed', media=media, service=service, message=str(exc), kind=exc.kind)
                 stopped = True
                 break
             except Exception as exc:

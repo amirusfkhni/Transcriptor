@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, core, exports, history, links, video
+from .. import APP_NAME, core, exports, history, links, online, video
 from ..config import AppConfig
 from ..i18n import tr
 from . import icons, winfx
@@ -38,7 +38,7 @@ from .models_dialog import Downloads, ModelsDialog
 from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel, QueueView
 from .report_dialog import ProblemPopup, ReportDialog
 from .review import ReviewView
-from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, human_mb
+from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, agree_to_upload, human_mb
 from .theme import theme
 from .transcript import TranscriptView
 from .watcher import FolderWatcher
@@ -134,6 +134,9 @@ class MainWindow(QMainWindow):
         self.shown = None              # (media, outputs) of the finished transcript on show
         self.redo = set()              # media to transcribe again although done ("Transcribe again")
         self.file_lang = ""            # language of the file being transcribed
+        self.file_engines = {}         # media Path -> "local" or an online service (shared with the worker)
+        self.engine_key = ""           # what is transcribing now: "" = this computer, else online:<service>/<model>
+        self._online_failed = None     # an online service that stopped the run, to offer this computer
         self._status_idle = ""
 
         self._build()
@@ -147,6 +150,7 @@ class MainWindow(QMainWindow):
         theme.changed.connect(self._on_theme)
 
         self.settings_panel.load(cfg)
+        self.model.default_engine = cfg.online
         QTimer.singleShot(5000, self, self.check_for_update)
         self.transcript.set_view(cfg.font_size, cfg.show_times)
         self.times_btn.setChecked(cfg.show_times)
@@ -482,6 +486,16 @@ class MainWindow(QMainWindow):
         self.act_rename = self.item_menu.add(tr("Rename output…"), lambda: self.rename_selected(), "text-size")
         self.act_restart = self.item_menu.add(tr("Restart from the beginning"), self.restart_selected, "restart")
         self.act_report = self.item_menu.add(tr("Report this problem…"), self._report_selected, "bug")
+        self.engine_menu = Menu(self)
+        self.engine_menu.setTitle(tr("Transcribe with"))
+        self.engine_menu.setIcon(icons.icon("globe", theme.t.text2, 16))
+        self.engine_acts = {}
+        for key, text in [("", tr("As in Settings")), ("local", tr("This computer"))] + [
+                (k, f"{tr('Online')} · {v[0]}") for k, v in online.SERVICES.items()]:
+            act = self.engine_menu.add(text, lambda k=key: self.set_engine(self.queue.selected_items(), k))
+            act.setCheckable(True)
+            self.engine_acts[key] = act
+        self.act_engine = self.item_menu.addMenu(self.engine_menu)
         self.item_menu.add(tr("Show in folder"), self.show_in_folder, "folder")
         self.item_menu.add(tr("Remove"), self.remove_selected, "trash", tr("Del"))
 
@@ -582,6 +596,7 @@ class MainWindow(QMainWindow):
             self.settings_panel.hide()
 
     def _on_settings_changed(self):
+        self._sync_engine_default()
         self._refresh_watch()
         self._attach_resume()
         self._update_summary()
@@ -592,7 +607,10 @@ class MainWindow(QMainWindow):
         self.settings_btn.setText(self.settings_panel.summary)
         c = self.cfg
         model = c.run_model
-        if core.model_on_disk(model, c.models_path):
+        if c.online:
+            self.transcript.empty_hint = tr("Add files, then press Start online. {name} transcribes them: nothing "
+                                            "is downloaded.").format(name=online.name_of(c.online))
+        elif core.model_on_disk(model, c.models_path):
             self.transcript.empty_hint = tr("Add files, then press Start")
         else:
             self.transcript.empty_hint = tr("Add files, then press Start. The first run downloads the {model_label} model ({human_mb}) once.").format(model_label = core.model_label(model), human_mb = human_mb(core.model_size_mb(model)))
@@ -1042,6 +1060,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(tr("Added {added} file{value}{note}").format(added=added, value='s' if added != 1 else '', note=note), "ok")
         if not self.runner.is_running():
             self._idle_status()
+            self._update_run_label()
         else:
             self._update_overall()
         return added
@@ -1144,6 +1163,10 @@ class MainWindow(QMainWindow):
         self.act_restart.setEnabled(any(it.resume_at and it.status == PENDING
                                         for it in self.queue.selected_items()))
         self.act_report.setVisible(bool(one and one.status == ERROR))
+        self.act_engine.setEnabled(pending)
+        chosen = {it.engine for it in selected if it.status == PENDING}
+        for key, act in self.engine_acts.items():
+            act.setChecked(chosen == {key})
         self.item_menu.exec(global_pos)
 
     def open_transcript(self, item=None):
@@ -1208,7 +1231,8 @@ class MainWindow(QMainWindow):
     def _record_history(self, item, outputs):
         entry = history.add(history.Entry(
             media=str(item.path), outputs=[str(p) for p in outputs], duration=item.duration,
-            took=item.took, model=self.cfg.run_model, language=self.file_lang or (self.cfg.language or ""),
+            took=item.took, model=self.engine_key or self.cfg.run_model,
+            language=self.file_lang or (self.cfg.language or ""),
             task=self.cfg.task))
         item.history_id = entry.id
 
@@ -1335,12 +1359,73 @@ class MainWindow(QMainWindow):
             self.toast.show_message(tr("{n} file{value} will start from the beginning").format(n=n, value='s' if n != 1 else ''), "info")
 
     def _update_run_label(self, force=False):
-        """The main button says Resume when there is saved progress to continue."""
+        """The main button says Resume when there is saved progress to continue, and Start online
+        when files will be uploaded."""
         if self.runner.is_running() and not force:
             return
         paused = bool(self._paused_items())
-        self.run_btn.setText(tr("Resume") if paused else tr("Start"))
-        self.run_btn.setToolTip((tr("Continue where it stopped") if paused else tr("Start")) + tr("  (Ctrl+Enter)"))
+        services = self._online_services()
+        if paused:
+            self.run_btn.setText(tr("Resume"))
+            tip = tr("Continue where it stopped")
+        elif services:
+            self.run_btn.setText(tr("Start online"))
+            tip = tr("Upload the recordings to {names} and transcribe them there").format(
+                names=", ".join(online.name_of(sv) for sv in services))
+        else:
+            self.run_btn.setText(tr("Start"))
+            tip = tr("Start")
+        self.run_btn.setToolTip(tip + tr("  (Ctrl+Enter)"))
+
+    # -- online or on this computer ------------------------------------------------------ #
+    def engine_of(self, item) -> str:
+        """"" for this computer, else the online service that will transcribe *item*."""
+        choice = item.engine or self.cfg.online or "local"
+        return "" if choice == "local" else choice
+
+    def _online_services(self) -> list:
+        return list(dict.fromkeys(self.engine_of(it) for it in self.model.items
+                                  if it.status == PENDING and self.engine_of(it)))
+
+    def set_engine(self, items, engine: str) -> bool:
+        """Transcribe *items* with *engine*: "" as in Settings, "local", or an online service."""
+        if engine not in ("", "local") and not agree_to_upload(self, self.cfg, engine):
+            return False
+        for it in items:
+            it.engine = engine
+            if engine:
+                self.file_engines[it.path] = engine
+            else:
+                self.file_engines.pop(it.path, None)
+        self.model.refresh_all()
+        self._update_run_label()
+        return True
+
+    def _sync_engine_default(self):
+        self.model.default_engine = self.cfg.online
+        self.model.refresh_all()
+        self._update_run_label()
+
+    def _offer_this_computer(self, failed: dict):
+        """An online service stopped the run: offer to finish here, from where it stopped."""
+        from PySide6.QtWidgets import QMessageBox
+        service = failed["service"]
+        name = online.name_of(service)
+        box = QMessageBox(QMessageBox.Warning, tr("Couldn't transcribe online"), failed["message"],
+                          QMessageBox.NoButton, self)
+        box.setInformativeText(tr("You can finish on this computer instead: nothing is uploaded, and it continues "
+                                  "from where {name} stopped.").format(name=name))
+        here = box.addButton(tr("Finish on this computer"), QMessageBox.AcceptRole)
+        settings = box.addButton(tr("Settings…"), QMessageBox.ActionRole) if failed.get("kind") == "key" else None
+        box.addButton(tr("Not now"), QMessageBox.RejectRole)
+        box.setDefaultButton(here)
+        box.exec()
+        if box.clickedButton() is here:
+            waiting = [it for it in self.model.items if it.status == PENDING and self.engine_of(it) == service]
+            self.set_engine(waiting, "local")
+            self.start()
+        elif settings is not None and box.clickedButton() is settings:
+            self.open_settings()
 
     def _sync_queue(self):
         if self.jobs is not None:
@@ -1411,6 +1496,7 @@ class MainWindow(QMainWindow):
             winfx.keep_awake(True)
         settings = self.cfg.to_core()
         settings.custom_names = self.custom_names           # renames made while it runs still apply
+        settings.engines = self.file_engines                # so do per-file engine choices
         settings.redo = self.redo
         self.runner.start(settings, self.jobs)
 
@@ -1445,6 +1531,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
         self._update_overall()
         self._update_summary()                     # the model may have been downloaded meanwhile
+        if self._online_failed:
+            failed, self._online_failed = self._online_failed, None
+            QTimer.singleShot(0, lambda: self._offer_this_computer(failed))
 
     # ============================================================ run events == #
     def _fraction(self) -> float:
@@ -1548,9 +1637,9 @@ class MainWindow(QMainWindow):
             if self.running:
                 self.running.duration = d["duration"]
                 m.touch(self.running)
-            lang = LANGUAGE_BY_CODE.get(d["language"], d["language"])
-            self.transcript.add_meta(f"{lang} ({d['probability']:.0%})  ·  "
-                                     f"{core.format_duration(d['duration'])}")
+            lang = LANGUAGE_BY_CODE.get(d["language"], d["language"]) or tr("Language not reported")
+            sure = f" ({d['probability']:.0%})" if d.get("probability") is not None else ""
+            self.transcript.add_meta(f"{lang}{sure}  ·  {core.format_duration(d['duration'])}")
         elif kind == "segment":
             if self.running:
                 self.running.pct = d["pct"]
@@ -1600,11 +1689,22 @@ class MainWindow(QMainWindow):
         elif kind == "file_note":
             self.transcript.add_meta(d["text"])
         elif kind == "device":
-            if d["device"].startswith("cpu"):
+            if d["device"].startswith("online/"):
+                _, service, model = d["device"].split("/", 2)
+                self.engine_key = online.engine_key(service, model)
+                self.transcript.add_meta(tr("Transcribing online with {name} ({model}): the audio is sent to {name}.")
+                                         .format(name=online.name_of(service), model=model))
+            elif d["device"].startswith("cpu"):
+                self.engine_key = ""
                 why = tr("  (the graphics card could not be used)") if d["note"] else ""
                 self.transcript.add_meta(tr("Using the processor{why}").format(why = why))
             else:
+                self.engine_key = ""
                 self.transcript.add_meta(tr("Using the graphics card"))
+        elif kind == "online_failed":
+            self._online_failed = d
+            self.transcript.add_result(d["message"], ok=False)
+            self.status_label.setText(tr("Stopped: {name} couldn't be used").format(name=online.name_of(d["service"])))
         elif kind == "file_partial":
             it = m.find(d["media"])
             if it and d.get("resume_at") is not None:

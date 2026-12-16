@@ -5,6 +5,7 @@
 - [Adding recordings](#adding-recordings)
 - [Settings](#settings)
 - [Quality and models](#quality-and-models)
+- [Transcribing online](#transcribing-online)
 - [Output formats](#output-formats)
 - [Naming and saving transcripts](#naming-and-saving-transcripts)
 - [Reading and correcting a transcript](#reading-and-correcting-a-transcript)
@@ -97,6 +98,41 @@ A model is downloaded once, the first time you use it. *Settings → Manage mode
 download or delete them, and lets you keep them in another folder. Models you already have from another
 faster-whisper app, in the shared Hugging Face folder (`%USERPROFILE%\.cache\huggingface\hub`), are used from there
 without downloading them again.
+
+## Transcribing online
+
+Transcriptor normally works entirely on your computer. If your computer is slow, or you'd rather not download a
+model, you can let an online service transcribe instead, with your own account:
+
+| Service | What you get | Cost |
+| --- | --- | --- |
+| **OpenAI** | Whisper on OpenAI's servers. Every word is timed, so clicking a word, subtitles and uncertain words all work as usual | Paid per minute of audio from your API credit |
+| **Google Gemini** | Good accuracy in many languages. Lines are timed, single words aren't, so subtitles are a little less precise and you click a line rather than a word to hear it | Keys from Google AI Studio include a free daily allowance |
+| **Groq** | Whisper large v3, very fast. Every word is timed | A free daily allowance, then a few cents an hour |
+
+**A chatbot subscription isn't the same thing.** ChatGPT Plus, Claude Pro and Gemini Advanced only work in those
+companies' own apps. Other apps use an *API key*, which is billed separately (or, with Gemini and Groq, has a free
+daily allowance). Claude isn't offered for transcribing because it can't listen to audio; it can still write
+summaries and translations in the Assistant.
+
+To start, open *Settings*, choose **Transcribe with → Online account**, pick the service, and paste your API key
+(*Get a key* opens the right page). The first time you choose a service, Transcriptor tells you what will happen
+and asks before anything is uploaded. Keys are kept in Windows Credential Manager, the same place as the
+Assistant's, never in the settings file.
+
+While an online service is chosen, the main button reads **Start online**, and each waiting file says where it will
+be transcribed. To keep a particular recording on your computer, right-click it in the queue and choose **Transcribe
+with → This computer**; you can also send just one file online the same way while Settings stays on *This
+computer*. Speaker labels, *Remove made-up text*, every output format and the Library work the same either way;
+speaker labels are still worked out on your computer.
+
+**If the service can't be used** (no internet, a wrong key, no credit left, or the account's limit reached),
+Transcriptor stops, keeps everything transcribed so far, and offers to **Finish on this computer**, continuing from
+exactly where the service stopped.
+
+Long recordings are sent in parts of about ten minutes, compressed without losing quality, so even a two-hour lecture
+stays well under every service's size limit. Transcripts made online show *Online · OpenAI* (or Gemini, or Groq) in
+the Library.
 
 ## Output formats
 
@@ -219,7 +255,7 @@ Choose in *Settings → Assistant*:
   **LM Studio** on this computer, or any other service that speaks the OpenAI-compatible protocol. Paste your API
   key (*Get a key* opens the right page) and choose a model. Keys are kept in Windows Credential Manager, never in
   the settings file. With an online service, the transcript is sent to that company when you use the assistant;
-  the recording itself never is. With Claude, if a model declines a request, it is retried on another Claude model
+  the recording itself isn't (unless you [transcribe online](#transcribing-online)). With Claude, if a model declines a request, it is retried on another Claude model
   automatically.
 
 ### Automatically after transcribing
@@ -388,6 +424,9 @@ The uninstaller offers to remove models, settings and history too. Your transcri
 - **A summary or translation fails with "not enough free memory".** Close other programs, or choose the
   **Standard** model in *Settings → Assistant*.
 - **"Couldn't reach Ollama" (or LM Studio).** Start it first, and check the address in *Settings → Assistant*.
+- **Online transcription says the key wasn't accepted, or there is no credit left.** Check the key in *Settings →
+  Transcription*; for OpenAI, add credit on its billing page (a ChatGPT subscription doesn't include API use).
+  Meanwhile, *Finish on this computer* continues the file without uploading anything.
 - **Something else went wrong.** Details are saved to `error.log` and `transcriptor.log` in the settings folder
   (*Settings → Open the settings and log folder*). See [Reporting a problem](#reporting-a-problem).
 

@@ -6,7 +6,7 @@
 
 **Turn recordings into text, on your own computer.**
 Interviews, lectures, meetings, podcasts, videos: drop them in and get accurate transcripts and subtitles.
-Nothing is ever uploaded.
+Nothing is uploaded, unless you choose to use your own online account.
 
 [![Download](https://img.shields.io/github/v/release/amirusfkhni/Transcriptor?label=download&color=0067C0)](https://github.com/amirusfkhni/Transcriptor/releases/latest)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4.svg)](#download)
@@ -21,6 +21,9 @@ Nothing is ever uploaded.
 - **Accurate transcripts in about 100 languages**, using OpenAI's Whisper speech models. It detects the language by
   itself, or translates any language into English.
 - **Private.** Everything runs on your computer. It only goes online to download a model, once.
+- **Or online, with your own account.** On a slow computer, let OpenAI, Google Gemini or Groq transcribe instead,
+  with your own API key. It's off until you choose it, asks before the first upload, and you can keep any recording
+  on your computer. If the service stops working mid-file, it finishes on your computer from where it stopped.
 - **Text, Word, PDF and subtitles.** Readable paragraphs, a Word or PDF document, SRT or WebVTT subtitles that are
   easy to read, timestamps or JSON. Pick as many as you like.
 - **Who said what.** Optional speaker labels mark each person as Speaker 1, Speaker 2…

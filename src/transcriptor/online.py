@@ -1,0 +1,512 @@
+"""Transcribing through the user's own online account: OpenAI, Google Gemini or Groq.
+
+OnlineEngine has the same interface as core.Engine, so the batch runner, Stop and Resume, the
+Guard, speaker labels and every output format work the same whichever engine wrote the text.
+The recording is decoded here, cut into parts of about ten minutes at quiet moments, and each
+part is sent as a small FLAC file: under every service's size limit, and quick to upload.
+
+OpenAI (whisper-1) and Groq (Whisper large v3) return the time of every word. Gemini returns
+lines with their times, so its transcripts can be played line by line but not word by word.
+Claude isn't offered: it doesn't accept audio.
+"""
+
+import base64
+import io
+import json
+import re
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+from typing import List
+
+from . import core
+
+# key -> (name, models, default model, address)
+SERVICES = {
+    "openai": ("OpenAI", [("whisper-1", "Whisper")], "whisper-1", "https://api.openai.com/v1"),
+    "groq": ("Groq", [("whisper-large-v3-turbo", "Whisper large v3 turbo · fastest"),
+                      ("whisper-large-v3", "Whisper large v3 · most accurate")],
+             "whisper-large-v3-turbo", "https://api.groq.com/openai/v1"),
+    "gemini": ("Google Gemini", [("gemini-2.5-flash", "Gemini 2.5 Flash"),
+                                 ("gemini-2.5-pro", "Gemini 2.5 Pro · more accurate, slower")],
+               "gemini-2.5-flash", "https://generativelanguage.googleapis.com/v1beta"),
+}
+WORD_TIMES = {"openai", "groq"}               # services that time every word
+PART_SECONDS = 600                            # ten minutes: about 10 MB as FLAC
+PROMPT_CHARS = 800                            # Whisper reads only the last ~224 tokens of a prompt
+RETRIES = (2, 6, 15)                          # seconds to wait before trying a part again
+
+
+def name_of(service: str) -> str:
+    return SERVICES[service][0]
+
+
+def label(service: str, model: str = "") -> str:
+    """How a transcript made online is described: "Online · OpenAI"."""
+    return f"Online · {name_of(service)}" if service in SERVICES else "Online"
+
+
+def engine_key(service: str, model: str = "") -> str:
+    """What is stored as the transcript's "model": online:<service>/<model>."""
+    return f"online:{service}/{model or SERVICES[service][2]}"
+
+
+def parse_key(model: str) -> tuple[str, str] | None:
+    """(service, model) for a key made by engine_key, else None."""
+    if not isinstance(model, str) or not model.startswith("online:"):
+        return None
+    service, _, name = model[len("online:"):].partition("/")
+    return (service, name) if service in SERVICES else None
+
+
+class OnlineError(RuntimeError):
+    """The service couldn't be used (key, credit, limits, connection). *kind* says which, so the
+    app can offer to carry on on this computer; the message is meant for people."""
+
+    def __init__(self, message: str, kind: str = "other"):
+        super().__init__(message)
+        self.kind = kind
+
+
+# --------------------------------------------------------------------------- #
+# Audio → small FLAC parts
+# --------------------------------------------------------------------------- #
+def flac_bytes(samples) -> bytes:
+    """16 kHz mono float samples as a FLAC file in memory."""
+    import av
+    import numpy as np
+    pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1, 1) * 32767).astype(np.int16)
+    buf = io.BytesIO()
+    with av.open(buf, "w", format="flac") as out:
+        stream = out.add_stream("flac", rate=core.SAMPLE_RATE)
+        stream.layout = "mono"
+        step = 4608
+        for i in range(0, max(len(pcm), 1), step):
+            chunk = pcm[i:i + step]
+            if not len(chunk):
+                chunk = np.zeros(1, dtype=np.int16)
+            frame = av.AudioFrame.from_ndarray(chunk.reshape(1, -1), format="s16", layout="mono")
+            frame.sample_rate = core.SAMPLE_RATE
+            frame.pts = i
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode():
+            out.mux(packet)
+    return buf.getvalue()
+
+
+def plan_parts(audio, start: float = 0.0, part: float = PART_SECONDS) -> List[tuple]:
+    """Sample ranges to send, from *start* seconds on, each ending at a quiet moment."""
+    rate = core.SAMPLE_RATE
+    ranges = [(a, b) for a, b in core.split_points(audio, part) if b / rate > start + 0.05]
+    if not ranges:
+        return []
+    a, b = ranges[0]
+    ranges[0] = (max(a, int(start * rate)), b)
+    return [(a, b) for a, b in ranges if b - a > rate // 10]
+
+
+# --------------------------------------------------------------------------- #
+# Words and lines from the services' answers
+# --------------------------------------------------------------------------- #
+def _bare(token: str) -> str:
+    return re.sub(r"[^\w]", "", token.lower())
+
+
+def attach_words(text: str, words, start: float, end: float) -> List[SimpleNamespace]:
+    """Time every word of a line's *text* (which keeps its punctuation) from the service's
+    word list (which may not), so the words joined give back the text exactly."""
+    tokens = text.split()
+    if not tokens:
+        return []
+    timed = [w for w in words if w is not None]
+    out, j = [], 0
+    for tok in tokens:
+        key, found = _bare(tok), None
+        for k in range(j, min(j + 4, len(timed))):      # allow a few unmatched words in between
+            for n in (1, 2, 3):                          # "it's" may come back as "it" + "'s"
+                if key and k + n <= len(timed) and "".join(_bare(w[2]) for w in timed[k:k + n]) == key:
+                    found = (k, k + n - 1)
+                    break
+            if found:
+                break
+        if found is not None:
+            s, e = timed[found[0]][0], timed[found[1]][1]
+            j = found[1] + 1
+        else:
+            s = out[-1].end if out else start
+            e = timed[j][0] if j < len(timed) else s
+        out.append(SimpleNamespace(start=float(s), end=float(max(e, s)), word=" " + tok, probability=None))
+    if not any(_bare(t) for t in tokens) or len([w for w in out if w.end > w.start]) < len(out) / 2:
+        return spread_words(text, start, end)            # too little matched: share the line evenly
+    return out
+
+
+def spread_words(text: str, start: float, end: float) -> List[SimpleNamespace]:
+    """Words timed by their length across the line: rough, but keeps subtitles readable."""
+    tokens = text.split()
+    total = sum(len(t) + 1 for t in tokens) or 1
+    out, at, span = [], start, max(end - start, 0.0)
+    for t in tokens:
+        d = span * (len(t) + 1) / total
+        out.append(SimpleNamespace(start=at, end=at + d, word=" " + t, probability=None))
+        at += d
+    return out
+
+
+def _language_code(value) -> str | None:
+    """"english", "English" or "en" → "en"."""
+    if not value:
+        return None
+    value = str(value).strip().lower()
+    if value in core.LANGUAGE_NAMES:
+        return value
+    for name, code in core.LANGUAGES:
+        if code and name.lower() == value:
+            return code
+    return None
+
+
+def _segment(start, end, text, words=None, no_speech=0.0, logprob=0.0):
+    return SimpleNamespace(start=float(start), end=float(end), text=" " + text.strip(), words=words,
+                           no_speech_prob=no_speech, avg_logprob=logprob)
+
+
+def whisper_segments(doc: dict, offset: float, length: float) -> List[SimpleNamespace]:
+    """OpenAI / Groq verbose_json → segments with words, moved to the recording's time."""
+    words = [(float(w.get("start", 0)), float(w.get("end", 0)), str(w.get("word", "")))
+             for w in doc.get("words") or []]
+    out = []
+    for seg in doc.get("segments") or []:
+        text = str(seg.get("text", "")).strip()
+        if not text:
+            continue
+        s, e = float(seg.get("start", 0)), float(seg.get("end", 0))
+        s, e = min(max(s, 0.0), length), min(max(e, s), length)
+        mine = [w for w in words if s - 0.2 <= (w[0] + w[1]) / 2 <= e + 0.2]
+        timed = attach_words(text, mine, s, e) if mine else spread_words(text, s, e)
+        for w in timed:
+            w.start, w.end = w.start + offset, w.end + offset
+        out.append(_segment(s + offset, e + offset, text, timed, float(seg.get("no_speech_prob") or 0.0),
+                            float(seg.get("avg_logprob") or 0.0)))
+    if not out and str(doc.get("text", "")).strip():         # no segments at all: one line
+        text = str(doc["text"]).strip()
+        out.append(_segment(offset, offset + length, text, spread_words(text, offset, offset + length)))
+    return out
+
+
+def gemini_segments(doc: dict, offset: float, length: float) -> List[SimpleNamespace]:
+    """Gemini's JSON lines → segments in the recording's time, with times kept in order and
+    inside the part. If the times are missing or make no sense, lines share the part by length."""
+    rows = []
+    for item in doc.get("segments") or []:
+        text = str(item.get("text", "")).strip()
+        if not text:
+            continue
+        try:
+            s, e = float(item.get("start", 0)), float(item.get("end", 0))
+        except (TypeError, ValueError):
+            s = e = 0.0
+        rows.append([s, e, text])
+    if not rows:
+        return []
+    usable = all(0 <= r[0] <= length + 2 for r in rows) and any(r[0] > 0 or r[1] > 0 for r in rows)
+    if not usable:
+        total = sum(len(r[2]) for r in rows) or 1
+        at = 0.0
+        for r in rows:
+            d = length * len(r[2]) / total
+            r[0], r[1], at = at, at + d, at + d
+    out, last = [], 0.0
+    for i, (s, e, text) in enumerate(rows):
+        s = min(max(s, last), length)
+        nxt = rows[i + 1][0] if i + 1 < len(rows) else length
+        if e <= s:
+            e = min(max(nxt, s + 0.5), length)
+        e = min(e, length)
+        last = s
+        out.append(_segment(s + offset, e + offset, text, None))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Talking to the services
+# --------------------------------------------------------------------------- #
+def _multipart(fields: list, file_name: str, data: bytes, mime: str) -> tuple[bytes, str]:
+    boundary = "----transcriptor" + uuid.uuid4().hex
+    out = io.BytesIO()
+    for name, value in fields:
+        out.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n".encode())
+        out.write(str(value).encode("utf-8") + b"\r\n")
+    out.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n"
+              f"Content-Type: {mime}\r\n\r\n".encode())
+    out.write(data + b"\r\n" + f"--{boundary}--\r\n".encode())
+    return out.getvalue(), f"multipart/form-data; boundary={boundary}"
+
+
+def _problem(service: str, exc: Exception) -> OnlineError:
+    """A failed request → a message people understand, and what kind of problem it is."""
+    from urllib.error import HTTPError, URLError
+    name = name_of(service)
+    if isinstance(exc, OnlineError):
+        return exc
+    if isinstance(exc, HTTPError):
+        try:
+            body = exc.read().decode("utf-8", "replace")
+        except Exception:
+            body = ""
+        text = body.lower()
+        if exc.code in (401, 403) and "location" not in text:
+            return OnlineError(f"{name} didn't accept the API key. Check it in Settings › Transcription.", "key")
+        if exc.code == 402 or "insufficient_quota" in text or "billing" in text or "credit" in text:
+            return OnlineError(f"Your {name} account has no credit left. Add credit on {name}'s website, "
+                               "or transcribe on this computer.", "credit")
+        if exc.code == 429:
+            return OnlineError(f"{name}'s limit for your account was reached. Try again later, "
+                               "or transcribe on this computer.", "limit")
+        if exc.code == 400 and ("location" in text or "region" in text or "country" in text):
+            return OnlineError(f"{name} isn't available in your country or region.", "other")
+        if exc.code == 404:
+            return OnlineError(f"{name} doesn't offer that model to your account. Choose another in Settings › "
+                               "Transcription.", "other")
+        detail = ""
+        try:
+            doc = json.loads(body)
+            err = doc.get("error")
+            detail = (err.get("message") if isinstance(err, dict) else err) or ""
+        except (ValueError, AttributeError):
+            pass
+        return OnlineError(f"{name} reported a problem ({exc.code}){': ' + str(detail)[:200] if detail else ''}.",
+                           "server" if exc.code >= 500 else "other")
+    if isinstance(exc, (URLError, TimeoutError, ConnectionError, OSError)):
+        return OnlineError(f"Couldn't reach {name}. Check your internet connection, "
+                           "or transcribe on this computer.", "network")
+    return OnlineError(f"{name}: {exc}", "other")
+
+
+def _transient(err: OnlineError) -> bool:
+    return err.kind in ("network", "limit", "server")
+
+
+@dataclass
+class Request:
+    """One part to transcribe."""
+    data: bytes                    # FLAC
+    length: float                  # seconds
+    language: str | None
+    prompt: str
+    task: str                      # transcribe / translate
+
+
+class Client:
+    """Sends one part to a service and returns its answer as segments (times from 0)."""
+
+    def __init__(self, service: str, key: str, model: str = "", address: str = ""):
+        if service not in SERVICES:
+            raise OnlineError(f"Unknown online service: {service}")
+        if not key:
+            raise OnlineError(f"Add your {name_of(service)} API key in Settings › Transcription.", "key")
+        self.service, self.key = service, key
+        self.model = model or SERVICES[service][2]
+        self.base = (address or SERVICES[service][3]).rstrip("/")
+
+    def _open(self, req, timeout: float = 600):
+        from urllib.request import urlopen
+        return urlopen(req, timeout=timeout, context=core._ssl_context())
+
+    def transcribe(self, part: Request) -> tuple[List[SimpleNamespace], str | None]:
+        if self.service == "gemini":
+            return self._gemini(part)
+        return self._whisper(part)
+
+    # -- OpenAI and Groq: the Whisper API --
+    def _whisper(self, part: Request):
+        from urllib.request import Request as HttpRequest
+        translate = part.task == "translate"
+        model = self.model
+        if translate and self.service == "groq":
+            model = "whisper-large-v3"                  # Groq translates with this one only
+        fields = [("model", model), ("response_format", "verbose_json"), ("temperature", "0")]
+        if not translate:
+            fields += [("timestamp_granularities[]", "word"), ("timestamp_granularities[]", "segment")]
+            if part.language:
+                fields.append(("language", part.language))
+        if part.prompt.strip():
+            fields.append(("prompt", part.prompt.strip()[-PROMPT_CHARS:]))
+        body, kind = _multipart(fields, "part.flac", part.data, "audio/flac")
+        path = "/audio/translations" if translate else "/audio/transcriptions"
+        req = HttpRequest(self.base + path, data=body, method="POST",
+                          headers={"Authorization": f"Bearer {self.key}", "Content-Type": kind, **core._USER_AGENT})
+        with self._open(req) as r:
+            doc = json.loads(r.read().decode("utf-8"))
+        return whisper_segments(doc, 0.0, part.length), _language_code(doc.get("language"))
+
+    # -- Gemini: audio in, lines with times out (as JSON) --
+    def _gemini(self, part: Request):
+        from urllib.request import Request as HttpRequest
+        ask = ("Transcribe this recording word for word, in the language spoken"
+               + (f" (language code {part.language})" if part.language else "")
+               + (". Then give the English translation instead of the original words" if part.task == "translate"
+                  else "")
+               + ". Split it into short lines of one sentence or less, the way subtitles are cut, each with its "
+                 "start and end time in seconds from the beginning of this recording, which is "
+               + f"{part.length:.0f} seconds long. Keep every word, including repetitions; leave out sounds that "
+                 "aren't speech, and write nothing for silence. Also give the ISO 639-1 code of the language "
+                 "spoken.")
+        if part.prompt.strip():
+            ask += " Names and terms that may come up: " + part.prompt.strip()[:PROMPT_CHARS]
+        schema = {"type": "OBJECT", "properties": {
+            "language": {"type": "STRING"},
+            "segments": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                "start": {"type": "NUMBER"}, "end": {"type": "NUMBER"}, "text": {"type": "STRING"}},
+                "required": ["start", "end", "text"]}}},
+            "required": ["segments"]}
+        body = {"contents": [{"parts": [
+                    {"inline_data": {"mime_type": "audio/flac", "data": base64.b64encode(part.data).decode()}},
+                    {"text": ask}]}],
+                "generationConfig": {"temperature": 0, "responseMimeType": "application/json",
+                                     "responseSchema": schema, "maxOutputTokens": 32768}}
+        req = HttpRequest(f"{self.base}/models/{self.model}:generateContent", method="POST",
+                          data=json.dumps(body).encode("utf-8"),
+                          headers={"x-goog-api-key": self.key, "Content-Type": "application/json",
+                                   **core._USER_AGENT})
+        with self._open(req) as r:
+            doc = json.loads(r.read().decode("utf-8"))
+        candidates = doc.get("candidates") or []
+        if not candidates:
+            why = (doc.get("promptFeedback") or {}).get("blockReason")
+            raise OnlineError(f"Gemini didn't transcribe this part{f' ({why})' if why else ''}.", "other")
+        text = "".join(p.get("text", "") for p in (candidates[0].get("content") or {}).get("parts") or [])
+        try:
+            answer = json.loads(text)
+        except ValueError as exc:
+            if candidates[0].get("finishReason") == "MAX_TOKENS":
+                raise OnlineError("Gemini's answer was cut off. Try a shorter recording, or another model.",
+                                  "other") from exc
+            raise OnlineError("Gemini's answer couldn't be read. Try again, or transcribe on this computer.",
+                              "other") from exc
+        return gemini_segments(answer, 0.0, part.length), _language_code(answer.get("language"))
+
+    def check(self) -> None:
+        """A quick request that only checks the key works (no audio is sent)."""
+        from urllib.request import Request as HttpRequest
+        if self.service == "gemini":
+            req = HttpRequest(f"{self.base}/models?pageSize=1", headers={"x-goog-api-key": self.key,
+                                                                         **core._USER_AGENT})
+        else:
+            req = HttpRequest(self.base + "/models", headers={"Authorization": f"Bearer {self.key}",
+                                                              **core._USER_AGENT})
+        try:
+            with self._open(req, timeout=20) as r:
+                r.read()
+        except Exception as exc:
+            raise _problem(self.service, exc) from exc
+
+
+# --------------------------------------------------------------------------- #
+# The engine
+# --------------------------------------------------------------------------- #
+class OnlineEngine:
+    """Transcribes with an online service. Drop-in for core.Engine in run_batch."""
+
+    on_gpu = False
+    allow_gpu = False
+    gpu_note = ""
+
+    def __init__(self, service: str, key: str, model: str = "", address: str = "", client: Client | None = None,
+                 sleep=time.sleep):
+        self.client = client or Client(service, key, model, address)
+        self.service, self.model = service, self.client.model
+        self.device = f"online/{service}/{self.model}"
+        self.last_audio = None
+        self._sleep = sleep
+        self.cancel = None                          # a threading.Event: stop waiting between retries
+
+    @property
+    def loaded_model(self) -> str:
+        return engine_key(self.service, self.model)
+
+    @property
+    def word_times(self) -> bool:
+        return self.service in WORD_TIMES
+
+    def load(self, *args, **kwargs) -> None:       # nothing to download or load
+        return None
+
+    def unload(self) -> None:
+        self.last_audio = None
+
+    def use_cpu(self) -> None:
+        return None
+
+    def _send(self, part: Request):
+        """One part, tried again after a short wait if the connection or the service hiccups."""
+        for wait in (*RETRIES, None):
+            try:
+                return self.client.transcribe(part)
+            except Exception as exc:
+                err = _problem(self.service, exc)
+                if wait is None or not _transient(err):
+                    raise err from exc
+                for _ in range(int(wait * 10)):
+                    if self.cancel is not None and self.cancel.is_set():
+                        raise core.StopTranscription from exc
+                    self._sleep(0.1)
+        raise OnlineError("unreachable")            # pragma: no cover
+
+    def transcribe(self, media: Path, language: str | None, vad: bool, start: float = 0.0, beam_size: int = 5,
+                   prompt: str = "", task: str = "transcribe", words: bool = False, guard: bool = False,
+                   denoise: bool = False):
+        """Returns (lazy segment iterator, info), like core.Engine.transcribe. Parts are sent one at a
+        time as the segments are read, so Stop works between parts and progress shows as it goes."""
+        audio = core.decode_audio(media)
+        self.last_audio = audio                     # for telling speakers apart afterwards
+        if denoise:
+            from .denoise import reduce_noise
+            audio = reduce_noise(audio)
+        rate = core.SAMPLE_RATE
+        duration = len(audio) / rate
+        parts = plan_parts(audio, start)
+        info = SimpleNamespace(language=language, language_probability=None, duration=duration)
+        if not parts:
+            return iter(()), info
+        # The first part is sent now, so the language is known before the first line is shown.
+        a, b = parts[0]
+        first, found = self._send(Request(flac_bytes(audio[a:b]), (b - a) / rate, language, prompt, task))
+        info.language = language or found
+        lang = info.language
+
+        def shifted(segs, offset):
+            for s in segs:
+                s.start += offset
+                s.end += offset
+                for w in s.words or ():
+                    w.start += offset
+                    w.end += offset
+                yield s
+
+        def all_parts():
+            yield from shifted(first, a / rate)
+            for pa, pb in parts[1:]:
+                segs, _ = self._send(Request(flac_bytes(audio[pa:pb]), (pb - pa) / rate, lang, prompt, task))
+                yield from shifted(segs, pa / rate)
+        return all_parts(), info
+
+
+ENV_KEYS = {"openai": ("OPENAI_API_KEY",), "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+            "groq": ("GROQ_API_KEY",)}
+
+
+def key_for(service: str) -> str:
+    """The key saved in the app for *service*, else the usual environment variable."""
+    import os
+
+    from . import keys
+    return keys.get(service) or next((os.environ[v] for v in ENV_KEYS.get(service, ()) if os.environ.get(v)), "")
+
+
+def engine_for(service: str, model: str = "", key: str | None = None) -> OnlineEngine:
+    """An engine using the key saved for *service*."""
+    return OnlineEngine(service, key_for(service) if key is None else key, model)
