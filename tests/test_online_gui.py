@@ -97,7 +97,7 @@ def test_after_a_failure_it_offers_to_finish_here(window, agree, media_dir, monk
     started = []
     monkeypatch.setattr(window, "start", lambda: started.append(True))
     window.on_event("online_failed", {"media": media_dir / "a.mp3", "service": "openai",
-                                      "message": "Your OpenAI account has no credit left.", "kind": "credit"})
+                                      "message": "Your OpenAI account has no credit left.", "reason": "credit"})
     window._offer_this_computer(window._online_failed)
     assert clicked["text"] == "Your OpenAI account has no credit left." and started
     assert all(it.engine == "local" for it in window.model.items)
@@ -119,3 +119,16 @@ def test_language_without_a_confidence_is_shown_plainly(window):
     window.on_event("info", {"language": "es", "probability": None, "duration": 65.0})
     meta = [e[1] for e in window.transcript._live if e[0] == "meta"][-1]
     assert meta.startswith("Spanish") and "%" not in meta
+
+
+def test_choosing_gemini_in_the_list_saves_the_models_id(window, agree):
+    """The editable Gemini list shows "Gemini 2.5 Flash"; the id is what must be saved."""
+    choose_online(window, "gemini")
+    combo = window.settings_panel.online_model
+    combo.setCurrentIndex(combo.findData("gemini-2.5-pro"))
+    assert window.cfg.online_models["gemini"] == "gemini-2.5-pro"
+    assert window.cfg.to_core().online_model == "gemini-2.5-pro"
+    combo.setEditText("Gemini 2.5 Flash")                    # the default, written out
+    assert "gemini" not in window.cfg.online_models
+    combo.setEditText("gemini-3-flash-preview")              # a newer model, typed in
+    assert window.cfg.online_models["gemini"] == "gemini-3-flash-preview"
