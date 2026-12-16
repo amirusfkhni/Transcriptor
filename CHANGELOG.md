@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Transcribing online with Google Gemini** failed at once with "URL can't contain control characters": the model's
+  shown name ("Gemini 2.5 Flash") was saved instead of its id (gemini-2.5-flash). The id is now saved, and a name
+  saved by 1.8.0 is repaired when the settings load.
+- When an online service couldn't be used, the run stopped with "TypeError: BatchRunner._emit() got multiple values
+  for argument 'kind'" instead of the service's own message and the offer to **Finish on this computer**.
+- **Report a problem**: sending tries again once after a dropped connection, and a failure now says why (cut off,
+  no answer in time, a certificate problem). The message under the report no longer runs over the report box.
+
 ## [1.8.0] - 2026-12-16
 
 ### Added

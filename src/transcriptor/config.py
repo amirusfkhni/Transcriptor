@@ -180,11 +180,13 @@ class AppConfig:
         if not isinstance(self.auto_summary, bool):
             self.auto_summary = False
         from .online import SERVICES as ONLINE
+        from .online import model_id
         if self.online not in ONLINE:
             self.online = ""
         if not isinstance(self.online_models, dict):
             self.online_models = {}
-        self.online_models = {k: v for k, v in self.online_models.items() if k in ONLINE and isinstance(v, str)}
+        self.online_models = {k: model_id(k, v) for k, v in self.online_models.items()   # a shown name: its id
+                              if k in ONLINE and isinstance(v, str)}
         if not isinstance(self.online_agreed, list):
             self.online_agreed = []
         self.online_agreed = [k for k in self.online_agreed if k in ONLINE]

@@ -812,8 +812,12 @@ class SettingsPanel(QFrame):
 
     def _online_emit(self):
         c, service = self.cfg, self.online_service.currentData()
-        model = self.online_model.currentData() if not self.online_model.isEditable() else None
-        model = model or self.online_model.currentText().strip()
+        # Gemini's list can be typed in, so its text is read; the text of an item in the
+        # list is the name shown ("Gemini 2.5 Flash"), so the item's own id is kept instead.
+        text = self.online_model.currentText().strip()
+        at = self.online_model.findText(text)
+        model = self.online_model.itemData(at) if at >= 0 else text
+        model = online.model_id(service, model) if model else ""
         if model and model != online.SERVICES[service][2]:
             c.online_models[service] = model
         else:
