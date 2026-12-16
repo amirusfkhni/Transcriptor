@@ -1416,7 +1416,7 @@ class MainWindow(QMainWindow):
         box.setInformativeText(tr("You can finish on this computer instead: nothing is uploaded, and it continues "
                                   "from where {name} stopped.").format(name=name))
         here = box.addButton(tr("Finish on this computer"), QMessageBox.AcceptRole)
-        settings = box.addButton(tr("Settings…"), QMessageBox.ActionRole) if failed.get("kind") == "key" else None
+        settings = box.addButton(tr("Settings…"), QMessageBox.ActionRole) if failed.get("reason") == "key" else None
         box.addButton(tr("Not now"), QMessageBox.RejectRole)
         box.setDefaultButton(here)
         box.exec()

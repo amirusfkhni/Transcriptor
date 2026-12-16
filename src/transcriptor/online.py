@@ -50,7 +50,28 @@ def label(service: str, model: str = "") -> str:
 
 def engine_key(service: str, model: str = "") -> str:
     """What is stored as the transcript's "model": online:<service>/<model>."""
-    return f"online:{service}/{model or SERVICES[service][2]}"
+    return f"online:{service}/{model_id(service, model)}"
+
+
+def model_id(service: str, model: str = "") -> str:
+    """The API's own name for *model*, which may have been saved as the name shown in the
+    list ("Gemini 2.5 Flash", or its translation) rather than the id ("gemini-2.5-flash").
+    A name typed in that isn't in the list is tidied into id form, since no service's
+    model ids have spaces in them."""
+    from .i18n import tr
+    name = (model or "").strip()
+    if name.startswith("models/"):                 # how Gemini's own model list writes them
+        name = name[len("models/"):]
+    if not name:
+        return SERVICES[service][2]
+    wanted = name.casefold()
+    for key, text in SERVICES[service][1]:
+        shown = {key, text, text.split(" · ")[0], tr(text), tr(text).split(" · ")[0]}
+        if wanted in {s.strip().casefold() for s in shown}:
+            return key
+    if " " in name:
+        name = re.sub(r"\s+", "-", name.split(" · ")[0].strip()).lower()
+    return name
 
 
 def parse_key(model: str) -> tuple[str, str] | None:
@@ -309,7 +330,7 @@ class Client:
         if not key:
             raise OnlineError(f"Add your {name_of(service)} API key in Settings › Transcription.", "key")
         self.service, self.key = service, key
-        self.model = model or SERVICES[service][2]
+        self.model = model_id(service, model)
         self.base = (address or SERVICES[service][3]).rstrip("/")
 
     def _open(self, req, timeout: float = 600):
@@ -368,7 +389,8 @@ class Client:
                     {"text": ask}]}],
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json",
                                      "responseSchema": schema, "maxOutputTokens": 32768}}
-        req = HttpRequest(f"{self.base}/models/{self.model}:generateContent", method="POST",
+        from urllib.parse import quote
+        req = HttpRequest(f"{self.base}/models/{quote(self.model, safe='-._~')}:generateContent", method="POST",
                           data=json.dumps(body).encode("utf-8"),
                           headers={"x-goog-api-key": self.key, "Content-Type": "application/json",
                                    **core._USER_AGENT})
