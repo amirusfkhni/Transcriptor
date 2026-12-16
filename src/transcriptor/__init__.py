@@ -1,5 +1,5 @@
 """Transcriptor - fast, private, offline speech-to-text for audio and video."""
 
-__version__ = "1.8.1"
+__version__ = "1.8.2"
 APP_NAME = "Transcriptor"
 REPO_URL = "https://github.com/amirusfkhni/Transcriptor"
