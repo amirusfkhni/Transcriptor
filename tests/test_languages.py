@@ -39,7 +39,6 @@ def test_the_command_line_picks_the_language_model(media_dir, monkeypatch, fake_
 
 def test_an_update_is_offered_once_a_day(window, monkeypatch):
     from transcriptor import updates
-    assert not updates.ENABLED                                  # off until the repository is public
     assert updates.newer("1.10.0", "1.9.3") and not updates.newer("1.6.0", "1.6.0")
     monkeypatch.setattr(updates, "ENABLED", True)
     monkeypatch.setattr(updates, "latest", lambda timeout=10: ("99.0.0", "https://example.com/release"))

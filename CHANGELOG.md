@@ -21,6 +21,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - Command line: `--online openai|gemini|groq` and `--online-model`, with the key from `OPENAI_API_KEY`,
   `GEMINI_API_KEY` or `GROQ_API_KEY`.
 
+### Changed
+- Transcriptor is now open source on GitHub, so the notice about new versions is switched on: once a day it checks
+  whether a newer version is out, and offers *Download*, *Not now* or *Skip this version* (*Settings → Tell me when a
+  new version is out* turns it off).
+
 ## [1.7.1] - 2026-12-08
 
 ### Fixed
