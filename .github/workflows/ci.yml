@@ -100,17 +100,30 @@ jobs:
         run: ./scripts/build.ps1 -SkipTests -SelfTest
       - name: Test the installer (install, start, update in place, uninstall)
         shell: pwsh
+        timeout-minutes: 20                # never hold a Windows runner until GitHub gives up on it
         run: |
           $setup = Get-Item dist/Transcriptor-*-setup.exe
           $dir = Join-Path $env:RUNNER_TEMP "Transcriptor install"
           $data = Join-Path $env:APPDATA "Transcriptor"
+          # Each program gets a few minutes: a hang is stopped and named, instead of waiting forever.
+          function Run($file, $arguments, $what, $minutes = 5) {
+            $p = Start-Process $file -ArgumentList $arguments -PassThru
+            $null = $p.Handle                  # keeps the exit code readable after the process ends
+            if (-not $p.WaitForExit($minutes * 60000)) {
+              Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir) } | Stop-Process -Force
+              $p | Stop-Process -Force -ErrorAction SilentlyContinue
+              throw "$what didn't finish within $minutes minutes"
+            }
+            return $p.ExitCode
+          }
           function Install() {
-            $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/NORESTART", "/DIR=`"$dir`"" -Wait -PassThru
-            if ($p.ExitCode -ne 0) { throw "Installer failed (exit code $($p.ExitCode))" }
+            $code = Run $setup.FullName @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/NORESTART", "/DIR=`"$dir`"") "The installer"
+            if ($code -ne 0) { throw "Installer failed (exit code $code)" }
           }
           Install
-          $p = Start-Process (Join-Path $dir "Transcriptor.exe") -ArgumentList "--smoke-test" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "The installed app failed its smoke test" }
+          if ((Run (Join-Path $dir "Transcriptor.exe") @("--smoke-test") "The installed app's smoke test") -ne 0) {
+            throw "The installed app failed its smoke test"
+          }
 
           # Updating: settings and history written by the installed version must survive a reinstall.
           New-Item -ItemType Directory -Force $data | Out-Null
@@ -119,12 +132,13 @@ jobs:
           Install
           if ((Get-Content (Join-Path $data "settings.json") -Raw) -notmatch '"small"') { throw "Updating lost the settings" }
           if (-not (Test-Path (Join-Path $data "history.jsonl"))) { throw "Updating lost the history" }
-          $p = Start-Process (Join-Path $dir "Transcriptor.exe") -ArgumentList "--smoke-test" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "The updated app failed its smoke test" }
+          if ((Run (Join-Path $dir "Transcriptor.exe") @("--smoke-test") "The updated app's smoke test") -ne 0) {
+            throw "The updated app failed its smoke test"
+          }
 
           # A silent uninstall removes the app but keeps the user's data.
-          $p = Start-Process (Join-Path $dir "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Uninstall failed (exit code $($p.ExitCode))" }
+          $code = Run (Join-Path $dir "unins000.exe") @("/VERYSILENT", "/SUPPRESSMSGBOXES") "The uninstaller"
+          if ($code -ne 0) { throw "Uninstall failed (exit code $code)" }
           for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $dir "Transcriptor.exe")); $i++) { Start-Sleep 1 }
           if (Test-Path (Join-Path $dir "Transcriptor.exe")) { throw "Uninstall left the app behind" }
           if (-not (Test-Path (Join-Path $data "settings.json"))) { throw "A silent uninstall deleted the settings" }
