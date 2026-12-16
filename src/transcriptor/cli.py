@@ -155,7 +155,7 @@ def build_parser():
                         "or groq. The audio is uploaded to that service. The key is read from OPENAI_API_KEY, "
                         "GEMINI_API_KEY or GROQ_API_KEY, or the one saved in the app.")
     p.add_argument("--online-model", default="", metavar="MODEL",
-                   help="The online service's model (default: whisper-1, gemini-2.5-flash, whisper-large-v3-turbo).")
+                   help="The online service's model (default: whisper-1, gemini-flash-latest, whisper-large-v3-turbo).")
     p.add_argument("--prompt", default="", help="Names or terms that help recognition.")
     p.add_argument("--quality", choices=list(core.QUALITY), default="balanced",
                    help="Search width: fast, balanced (default) or accurate.")
