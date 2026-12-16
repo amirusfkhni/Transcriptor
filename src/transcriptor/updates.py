@@ -6,8 +6,8 @@ import time
 
 from . import REPO_URL, __version__
 
-# Off while the repository is private: GitHub only answers for public repositories. Turn on at launch.
-ENABLED = False
+# GitHub only answers for public repositories (this one is public since 1.8.0).
+ENABLED = True
 API = REPO_URL.replace("https://github.com/", "https://api.github.com/repos/") + "/releases/latest"
 DAY = 24 * 3600
 
