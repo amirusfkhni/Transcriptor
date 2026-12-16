@@ -43,7 +43,7 @@ class FakeClient:
 
 def run(settings, media, engine_factory, local=None):
     events, stop = [], threading.Event()
-    core.run_batch(settings, core.JobQueue(media), lambda k, **d: events.append((k, d)), stop,
+    core.run_batch(settings, core.JobQueue(media), lambda kind, **d: events.append((kind, d)), stop,
                    local, make_online=engine_factory)
     return events
 
@@ -163,6 +163,36 @@ def test_gemini_request_sends_audio_and_asks_for_timed_lines(monkeypatch):
     assert lang == "fr" and segs[0].text.strip() == "Bonjour."
 
 
+@pytest.mark.parametrize("saved", ["Gemini 2.5 Flash", "gemini 2.5 flash", "models/gemini-2.5-flash",
+                                   "  gemini-2.5-flash ", ""])
+def test_gemini_is_asked_for_the_model_by_its_id_not_its_shown_name(monkeypatch, saved):
+    """The reported bug: the name shown in the list ("Gemini 2.5 Flash") was saved and put in the
+    address, which can't hold spaces, so every Gemini transcription failed before it was sent."""
+    client = online.Client("gemini", "AIza-test", saved)
+    sent = capture(monkeypatch, client, {"candidates": [{"content": {"parts": [{"text": '{"segments": []}'}]}}]})
+    client.transcribe(online.Request(b"FLAC", 2.0, None, "", "transcribe"))
+    assert sent[0].full_url.endswith("/v1beta/models/gemini-2.5-flash:generateContent")
+
+
+def test_every_service_maps_its_shown_names_to_ids():
+    for service, (_name, models, default, _address) in online.SERVICES.items():
+        assert online.model_id(service, "") == default
+        for model, text in models:
+            assert online.model_id(service, text) == model
+            assert online.model_id(service, text.split(" · ")[0]) == model
+            assert online.model_id(service, model) == model
+            assert online.engine_key(service, text) == f"online:{service}/{model}"
+    assert online.model_id("gemini", "Gemini 3 Pro Preview") == "gemini-3-pro-preview"   # typed in
+    assert online.model_id("gemini", "gemini-2.0-flash-lite") == "gemini-2.0-flash-lite"
+
+
+def test_a_shown_name_saved_by_an_earlier_version_is_repaired(tmp_path):
+    from transcriptor.config import AppConfig
+    cfg = AppConfig(online_models={"gemini": "Gemini 2.5 Pro · more accurate, slower"})
+    cfg._validate()
+    assert cfg.online_models["gemini"] == "gemini-2.5-pro"
+
+
 def test_a_missing_key_is_explained():
     with pytest.raises(online.OnlineError) as e:
         online.Client("openai", "")
@@ -221,11 +251,31 @@ def test_failure_keeps_the_progress_and_offers_this_computer(media_dir, monkeypa
                  lambda s, m: online.OnlineEngine(s, "k", m, client=client))
     kinds = [k for k, _ in events]
     failed = next(d for k, d in events if k == "online_failed")
-    assert failed["kind"] == "credit" and failed["service"] == "openai" and failed["media"] == media
+    assert failed["reason"] == "credit" and failed["service"] == "openai" and failed["media"] == media
     partial = next(d for k, d in events if k == "file_partial")
     assert partial["count"] == 2 and core.load_resume(media).at == partial["resume_at"]
     assert "file_error" not in kinds and kinds[-1] == "done" and events[-1][1]["stopped"]
     assert [d["media"].name for k, d in events if k == "file_start"] == ["a.mp3"]   # b wasn't tried
+
+
+def test_an_online_failure_reaches_the_app_without_crashing_it(media_dir, quiet_audio):
+    """The reported crash: the failure was passed on as emit(..., kind=...), which clashes with
+    the first parameter of the app's own emit(kind, **data) and turned a clear message about the
+    service into "TypeError: got multiple values for argument 'kind'"."""
+    from transcriptor.gui.worker import BatchRunner
+    events = []
+
+    def emit(kind, **data):                      # the same shape as BatchRunner._emit
+        events.append((kind, data))
+    client = FakeClient("gemini", fail={1: online.OnlineError("Google Gemini: the model wasn't found.", "other")})
+    core.run_batch(core.Settings(online="gemini"), core.JobQueue([media_dir / "a.mp3"]), emit,
+                   threading.Event(), None,
+                   make_online=lambda s, m: online.OnlineEngine(s, "k", m, client=client))
+    failed = next(d for k, d in events if k == "online_failed")
+    assert failed["message"] == "Google Gemini: the model wasn't found." and failed["reason"] == "other"
+    assert "file_error" not in [k for k, _ in events]
+    import inspect
+    assert list(inspect.signature(BatchRunner._emit).parameters)[:2] == ["self", "kind"]
 
 
 def test_no_key_stops_before_anything_is_sent(media_dir, quiet_audio):

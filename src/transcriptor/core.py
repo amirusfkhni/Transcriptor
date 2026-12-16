@@ -1871,7 +1871,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     file_skipped(media,reason,total) · file_cancelled(media,count,path)
     file_partial(media,count,path,resume_at) · file_error(media,name,message,details)
     file_resume(media,at,count,tail) · file_note(text[,media]) · device(device,note)
-    online_failed(media,service,message,kind) · done(succeeded,total,elapsed,stopped)
+    online_failed(media,service,message,reason) · done(succeeded,total,elapsed,stopped)
 
     Each file is transcribed on this computer or with the online service settings.engine_for()
     names. If an online service can't be used (key, credit, limits, connection), the batch stops
@@ -1924,7 +1924,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                     onlines[service].cancel = stop
                 engine = onlines[service]
             except online_mod.OnlineError as exc:
-                emit('online_failed', media=media, service=service, message=str(exc), kind=exc.kind)
+                emit('online_failed', media=media, service=service, message=str(exc), reason=exc.kind)
                 stopped = True
                 break
             if shown_engine[0] != engine.device:
@@ -2036,7 +2036,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 if count:
                     emit('file_partial', media=media, count=count, path=writer.partial,
                          resume_at=writer.last_end)
-                emit('online_failed', media=media, service=service, message=str(exc), kind=exc.kind)
+                emit('online_failed', media=media, service=service, message=str(exc), reason=exc.kind)
                 stopped = True
                 break
             except Exception as exc:
