@@ -14,6 +14,7 @@ transcriptor-cli lecture.mp4 --translate --prompt "Fourier, Nyquist"
 transcriptor-cli meeting.m4a --speakers --people 3 -f docx,pdf
 transcriptor-cli ./calls --name "{date} {name}"         # name the transcripts with a pattern
 transcriptor-cli lecture.mp4 --summary --translate-to fa -f srt   # plus a summary and Persian subtitles
+OPENAI_API_KEY=sk-... transcriptor-cli talk.mp3 --online openai   # with your own OpenAI account (uploads the audio)
 transcriptor-cli --models                               # which models are downloaded, and where
 transcriptor-cli --download turbo                       # get a model ready for offline use
 transcriptor-cli                                        # no arguments: a short interactive menu
@@ -28,6 +29,8 @@ transcriptor-cli                                        # no arguments: a short 
 | `-m`, `--model` | `tiny`, `base`, `small`, `medium`, `turbo` (default) or `large`. Translation uses `large` instead of `turbo`. |
 | `-f`, `--format` | `txt` (default), `docx`, `pdf`, `time`, `srt`, `vtt`, `json`. Several at once: `-f txt,srt` or `-f txt -f srt`. |
 | `-l`, `--lang` | The spoken language, such as `en`, `fr` or `fa`. Default: detect it. |
+| `--online SERVICE` | Transcribe with your own online account instead of on this computer: `openai`, `gemini` or `groq`. The audio is uploaded to that service. The key comes from `OPENAI_API_KEY`, `GEMINI_API_KEY` or `GROQ_API_KEY`, or the one saved in the app. If the service can't be used, the progress is kept: run again without `--online` to finish on this computer. |
+| `--online-model MODEL` | The online model: `whisper-1` (OpenAI), `gemini-2.5-flash` (Gemini), `whisper-large-v3-turbo` (Groq) by default. |
 | `-o`, `--out` | Output folder. Default: next to each recording. |
 | `-n`, `--name` | File name pattern: `{name}`, `{date}`, `{time}` and `{model}` are filled in. |
 | `--translate` | Write speech in any language in English. |

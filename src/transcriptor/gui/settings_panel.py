@@ -7,7 +7,7 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from .. import REPO_URL, __version__, assistant, core, i18n, keys, speakers, updates
+from .. import REPO_URL, __version__, assistant, core, i18n, keys, online, speakers, updates
 from ..config import AppConfig, config_dir
 from ..i18n import tr
 from .widgets import (
@@ -37,7 +37,43 @@ PRESET_HINT = {
 TEXT_SIZES = [("13", tr("Small"), ""), ("15", tr("Medium"), ""), ("18", tr("Large"), ""), ("22", tr("Huge"), "")]
 KEY_PAGES = {"claude": "https://console.anthropic.com/settings/keys",
              "openai": "https://platform.openai.com/api-keys",
-             "gemini": "https://aistudio.google.com/apikey"}
+             "gemini": "https://aistudio.google.com/apikey",
+             "groq": "https://console.groq.com/keys"}
+ONLINE_HINTS = {
+    "openai": tr("Whisper, on OpenAI's servers. Every word is timed, so everything works as usual. Paid per "
+                 "minute of audio from your OpenAI API credit: a ChatGPT subscription doesn't include it."),
+    "gemini": tr("Lines are timed, single words aren't, so subtitles are a little less precise. Keys from "
+                 "Google AI Studio include a free daily allowance."),
+    "groq": tr("Whisper large v3, very fast. Every word is timed. A free daily allowance, then a few cents "
+               "an hour."),
+}
+
+
+def agree_to_upload(parent, cfg, service: str) -> bool:
+    """The one-time notice before recordings are first sent to *service*. True = go ahead."""
+    if service in cfg.online_agreed:
+        return True
+    from PySide6.QtWidgets import QMessageBox
+    name = online.name_of(service)
+    pay = {"openai": tr("OpenAI charges your API account for it; a ChatGPT Plus subscription doesn't cover it."),
+           "gemini": tr("Google charges your account for it, or uses its free daily allowance, in which case "
+                        "Google may use the recordings to improve its products."),
+           "groq": tr("Groq's free allowance covers a few hours a day; after that it charges your account.")}
+    box = QMessageBox(QMessageBox.Question, tr("Transcribe online with {name}?").format(name=name),
+                      tr("Your recordings will be uploaded to {name} and transcribed on its servers, with your own "
+                         "API key.").format(name=name), QMessageBox.NoButton, parent)
+    box.setInformativeText(pay[service] + "\n\n" + tr("What {name} keeps, and for how long, is set by its own "
+                                                       "terms. Transcribing on this computer stays free and "
+                                                       "private: nothing is uploaded.").format(name=name))
+    go = box.addButton(tr("Transcribe online"), QMessageBox.AcceptRole)
+    box.addButton(tr("Cancel"), QMessageBox.RejectRole)
+    box.setDefaultButton(go)
+    box.exec()
+    if box.clickedButton() is not go:
+        return False
+    cfg.online_agreed = list(dict.fromkeys([*cfg.online_agreed, service]))
+    cfg.save()
+    return True
 RELEASES_URL = REPO_URL + "/releases/latest"
 
 
@@ -122,6 +158,44 @@ class SettingsPanel(QFrame):
 
         # -- Transcription ------------------------------------------------- #
         col.addWidget(self._section(tr("Transcription")))
+        col.addWidget(label(tr("Transcribe with"), "label"))
+        self.engine = Segmented([("local", tr("This computer"), "cpu"), ("online", tr("Online account"), "globe")])
+        self.engine.setToolTip(tr("On this computer nothing is uploaded. An online account sends the audio to "
+                                  "OpenAI, Google or Groq to transcribe it."))
+        col.addWidget(self.engine)
+        self.online_box = QWidget()
+        ob = QVBoxLayout(self.online_box)
+        ob.setContentsMargins(0, 6, 0, 2)
+        ob.setSpacing(6)
+        ob.addWidget(label(tr("Service"), "label"))
+        self.online_service = ComboBox()
+        for key, (name, *_rest) in online.SERVICES.items():
+            self.online_service.addItem(name, key)
+        ob.addWidget(self.online_service)
+        key_head = QHBoxLayout()
+        key_head.addWidget(label(tr("API key"), "label"))
+        key_head.addStretch()
+        self.online_get_key = IconButton(tr("Get a key"), "external", variant="link", color="accent", size=13)
+        self.online_get_key.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl(KEY_PAGES[self.online_service.currentData()])))
+        key_head.addWidget(self.online_get_key)
+        ob.addLayout(key_head)
+        self.online_key = QLineEdit()
+        self.online_key.setEchoMode(QLineEdit.Password)
+        self.online_key.setPlaceholderText(tr("Paste your API key"))
+        ob.addWidget(self.online_key)
+        ob.addWidget(label(tr("Model"), "label"))
+        self.online_model = ComboBox()
+        ob.addWidget(self.online_model)
+        self.online_hint = label("", "caption", wrap=True)
+        ob.addWidget(self.online_hint)
+        self.online_privacy = label("", "warn", wrap=True)
+        ob.addWidget(self.online_privacy)
+        col.addWidget(self.online_box)
+        self.local_note = label(tr("The quality below is used for files you transcribe on this computer."),
+                                "caption", wrap=True)
+        col.addWidget(self.local_note)
+        col.addSpacing(6)
         model_head = QHBoxLayout()
         model_head.addWidget(label(tr("Quality"), "label"))
         model_head.addStretch()
@@ -466,6 +540,11 @@ class SettingsPanel(QFrame):
         col.addWidget(logs, 0, Qt.AlignLeft)
         col.addStretch()
 
+        self.engine.changed.connect(lambda *_: self._online_changed())
+        self.online_service.currentIndexChanged.connect(lambda *_: self._online_changed(service_changed=True))
+        self.online_model.currentTextChanged.connect(lambda *_: self._online_emit())
+        self.online_key.editingFinished.connect(
+            lambda: keys.put(self.online_service.currentData(), self.online_key.text()) or self._online_refresh())
         self.model.currentIndexChanged.connect(lambda *_: self._emit())
         for combo in (self.language, self.device, self.threads, self.speaker_count):
             combo.currentIndexChanged.connect(lambda *_: self._emit())
@@ -563,6 +642,7 @@ class SettingsPanel(QFrame):
         for w in self._inputs():
             w.blockSignals(False)
         self._ai_load()
+        self._online_load()
         self._fill_presets()
         self.appearance.set_value(cfg.theme)
         self.accent.set_value(cfg.accent)
@@ -680,6 +760,80 @@ class SettingsPanel(QFrame):
             self.cfg.saved_presets.pop(name, None)
             self._fill_presets()
             self.changed.emit()
+
+    # -- online transcription -------------------------------------------------------- #
+    def _online_widgets(self):
+        return (self.engine, self.online_service, self.online_model, self.online_key)
+
+    def _online_load(self):
+        c = self.cfg
+        for w in self._online_widgets():
+            w.blockSignals(True)
+        self.engine.set_value("online" if c.online else "local")
+        shown = c.online or next(iter(c.online_models), "openai")
+        self.online_service.setCurrentIndex(max(0, self.online_service.findData(shown)))
+        self._online_fill()
+        for w in self._online_widgets():
+            w.blockSignals(False)
+        self._online_refresh()
+
+    def _online_fill(self):
+        """The key and models of the service shown."""
+        service = self.online_service.currentData()
+        self.online_key.setText(keys.get(service))
+        self.online_model.clear()
+        for model, text in online.SERVICES[service][1]:
+            self.online_model.addItem(tr(text), model)
+        editable = service == "gemini"                   # Google adds models often: any name works
+        self.online_model.setEditable(editable)
+        chosen = self.cfg.online_models.get(service, online.SERVICES[service][2])
+        at = self.online_model.findData(chosen)
+        if at >= 0:
+            self.online_model.setCurrentIndex(at)
+        elif editable:
+            self.online_model.setEditText(chosen)
+
+    def _online_changed(self, service_changed=False):
+        c, service = self.cfg, self.online_service.currentData()
+        if service_changed:
+            for w in (self.online_model, self.online_key):
+                w.blockSignals(True)
+            self._online_fill()
+            for w in (self.online_model, self.online_key):
+                w.blockSignals(False)
+        wants = self.engine.value() == "online"
+        if wants and not agree_to_upload(self.window(), c, service):
+            self.engine.blockSignals(True)
+            self.engine.set_value("local")
+            self.engine.blockSignals(False)
+            wants = False
+        c.online = service if wants else ""
+        self._online_emit()
+
+    def _online_emit(self):
+        c, service = self.cfg, self.online_service.currentData()
+        model = self.online_model.currentData() if not self.online_model.isEditable() else None
+        model = model or self.online_model.currentText().strip()
+        if model and model != online.SERVICES[service][2]:
+            c.online_models[service] = model
+        else:
+            c.online_models.pop(service, None)
+        self._online_refresh()
+        self.changed.emit()
+
+    def _online_refresh(self):
+        c, service = self.cfg, self.online_service.currentData()
+        on = bool(c.online)
+        self.online_box.setVisible(on)
+        self.local_note.setVisible(on)
+        name = online.name_of(service)
+        self.online_hint.setText(ONLINE_HINTS[service])
+        if on and not keys.get(service):
+            self.online_privacy.setText(tr("Paste your {name} API key above to transcribe online.").format(name=name))
+        else:
+            self.online_privacy.setText(tr("Recordings are uploaded to {name}. To keep one on this computer, "
+                                           "right-click it in the queue › Transcribe with › This computer.")
+                                        .format(name=name))
 
     # -- assistant --------------------------------------------------------------------- #
     def _ai_widgets(self):
@@ -941,7 +1095,8 @@ class SettingsPanel(QFrame):
 
     def set_locked(self, locked: bool):
         """While transcribing, everything except the look and feel is read-only."""
-        for w in (self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
+        for w in (self.engine, self.online_service, self.online_model, self.online_key,
+                  self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
                   self.vad, self.task, self.quality, self.formats, self.prompt, self.device,
                   self.preset, self.guard, self.speakers, self.speaker_count, self.denoise, self.special,
                   self.presets, self.preset_save, self.preset_delete,
@@ -957,4 +1112,6 @@ class SettingsPanel(QFrame):
             lang += tr(" → English")
         fmts = " + ".join(FORMAT_SHORT.get(f, f) for f in c.formats[:3]) + ("…" if len(c.formats) > 3 else "")
         quality = tr(core.PRESET_LABELS[c.preset]) if c.preset != "custom" else core.model_label(c.run_model)
+        if c.online:
+            quality = online.label(c.online)
         return f"{quality}   ·   {lang}   ·   {fmts}"

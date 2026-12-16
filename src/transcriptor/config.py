@@ -48,6 +48,9 @@ class AppConfig:
     skipped_version: str = ""         # "not this one" for an update notice
     speakers: bool = False            # label who speaks (models downloaded on first use)
     speaker_count: int = 0            # how many people speak; 0 = work it out
+    online: str = ""                  # "" = on this computer, else an online.SERVICES key
+    online_models: dict = field(default_factory=dict)     # online service -> model
+    online_agreed: list = field(default_factory=list)     # services the user agreed to upload to
     # output
     formats: list = field(default_factory=lambda: ["txt"])
     out_dir: str = ""
@@ -176,12 +179,24 @@ class AppConfig:
             self.highlight_unsure = True
         if not isinstance(self.auto_summary, bool):
             self.auto_summary = False
+        from .online import SERVICES as ONLINE
+        if self.online not in ONLINE:
+            self.online = ""
+        if not isinstance(self.online_models, dict):
+            self.online_models = {}
+        self.online_models = {k: v for k, v in self.online_models.items() if k in ONLINE and isinstance(v, str)}
+        if not isinstance(self.online_agreed, list):
+            self.online_agreed = []
+        self.online_agreed = [k for k in self.online_agreed if k in ONLINE]
+        if self.online and self.online not in self.online_agreed:      # never upload without the notice
+            self.online = ""
         if not isinstance(self.recent_out_dirs, list):
             self.recent_out_dirs = []
         self.recent_out_dirs = [p for p in self.recent_out_dirs if isinstance(p, str) and p][:RECENT_DIRS]
 
     PRESET_FIELDS = ("preset", "model", "quality", "language", "task", "prompt", "guard", "denoise", "special_model", "speakers",
-                     "speaker_count", "formats", "out_dir", "name_pattern", "vad", "auto_summary", "auto_translate")
+                     "speaker_count", "formats", "out_dir", "name_pattern", "vad", "auto_summary", "auto_translate",
+                     "online")
 
     def save_preset(self, name: str) -> None:
         """Remember the current transcription and output settings under *name*."""
@@ -240,5 +255,6 @@ class AppConfig:
             overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
             quality=self.quality, prompt=self.prompt, task=self.task, name_pattern=self.name_pattern,
             guard=self.guard, denoise=self.denoise, speakers=self.speaker_count if self.speakers else -1, keep_review=True,
+            online=self.online, online_model=self.online_models.get(self.online, ""),
             out_dir=Path(self.out_dir) if self.out_dir else None,
             models_dir=Path(self.models_dir) if self.models_dir else None)

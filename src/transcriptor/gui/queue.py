@@ -44,6 +44,7 @@ class Item:
     outputs: list = field(default_factory=list)   # transcript files written for this item
     custom_name: str = ""                 # the user's own name for the transcript ("" = the pattern)
     history_id: str = ""                  # its History entry once finished
+    engine: str = ""                      # "" = as in Settings, "local", or an online service key
 
     def reset(self):
         """Back to waiting. Saved progress (resume_at) is kept: Start continues from it."""
@@ -72,6 +73,7 @@ class QueueModel(QAbstractListModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.items: List[Item] = []
+        self.default_engine = ""            # the online service Settings chose ("" = this computer)
 
     # -- Qt model API ----------------------------------------------------- #
     def rowCount(self, parent=QModelIndex()):
@@ -293,13 +295,27 @@ class QueueDelegate(QStyledItemDelegate):
         f.setWeight(weight)
         return f
 
+    def _where(self, it: Item) -> str:
+        """Where a waiting file will be transcribed, when that isn't simply this computer."""
+        view = self.parent()
+        default = getattr(view.model(), "default_engine", "") if view is not None and view.model() else ""
+        engine = it.engine or default
+        if engine and engine != "local":
+            from .. import online
+            return tr(online.label(engine))
+        if it.engine == "local" and default:
+            return tr("On this computer")
+        return ""
+
     def _status_text(self, it: Item):
         t = theme.t
         if it.status == PENDING and it.resume_at:
             pct = f" ({it.resume_pct:.0f}%)" if it.resume_pct else ""
             return tr("Paused at {format_clock}{pct}  ·  will resume there").format(format_clock = core.format_clock(it.resume_at), pct = pct), t.warning
         if it.status == PENDING:
-            return (tr("Waiting  ·  saves as “{custom_name}”").format(custom_name = it.custom_name) if it.custom_name else tr("Waiting")), t.text3
+            text = (tr("Waiting  ·  saves as “{custom_name}”").format(custom_name = it.custom_name) if it.custom_name else tr("Waiting"))
+            where = self._where(it)
+            return (text + "  ·  " + where if where else text), t.text3
         if it.status == DONE:
             took = f"  ·  {core.format_duration(it.took)}" if it.took else ""
             saved = f"  ·  {Path(it.outputs[0]).name}" if it.outputs else ""

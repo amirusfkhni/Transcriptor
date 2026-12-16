@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-12-16
+
+### Added
+- **Transcribe online with your own account**: OpenAI (Whisper), Google Gemini or Groq, for a slow computer or when
+  you'd rather not download a model. Choose it in *Settings → Transcribe with*. It is off until you choose it, a
+  notice explains that the audio is uploaded before the first time, and keys stay in Windows Credential Manager.
+  OpenAI and Groq time every word, so clicking a word, subtitles and uncertain words work as usual; Gemini times
+  each line.
+- Right-click a file in the queue › **Transcribe with** to keep one recording on your computer, or send just one
+  online. Each waiting file says where it will be transcribed, and the button reads **Start online** when something
+  will be uploaded.
+- If the online service can't be used (no internet, a wrong key, no credit, a limit reached), the run stops with
+  everything so far kept, and **Finish on this computer** continues from exactly where it stopped.
+- Transcripts made online show *Online · OpenAI* (or Gemini, or Groq) in the Library.
+- Groq can also be used for the Assistant.
+- Command line: `--online openai|gemini|groq` and `--online-model`, with the key from `OPENAI_API_KEY`,
+  `GEMINI_API_KEY` or `GROQ_API_KEY`.
+
 ## [1.7.1] - 2026-12-08
 
 ### Fixed
@@ -280,6 +298,13 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.8.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.0
+[1.7.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.7.1
+[1.7.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.7.0
+[1.6.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.6.0
+[1.5.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.5.0
+[1.4.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.4.1
+[1.4.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.4.0
 [1.3.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.3.1
 [1.3.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.3.0
 [1.2.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.2.0
