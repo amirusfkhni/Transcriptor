@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.8.2] - 2026-12-17
 
 ### Fixed
 - **Google Gemini stopped working** with "doesn't offer that model to your account" for both models in Settings:
@@ -334,6 +334,7 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.8.2]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.2
 [1.8.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.1
 [1.8.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.0
 [1.7.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.7.1
