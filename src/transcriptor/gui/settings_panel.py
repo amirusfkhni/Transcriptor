@@ -43,7 +43,8 @@ ONLINE_HINTS = {
     "openai": tr("Whisper, on OpenAI's servers. Every word is timed, so everything works as usual. Paid per "
                  "minute of audio from your OpenAI API credit: a ChatGPT subscription doesn't include it."),
     "gemini": tr("Lines are timed, single words aren't, so subtitles are a little less precise. Keys from "
-                 "Google AI Studio include a free daily allowance."),
+                 "Google AI Studio include a free daily allowance. If Google retires the model you chose, a "
+                 "current one is used instead."),
     "groq": tr("Whisper large v3, very fast. Every word is timed. A free daily allowance, then a few cents "
                "an hour."),
 }
@@ -185,8 +186,15 @@ class SettingsPanel(QFrame):
         self.online_key.setPlaceholderText(tr("Paste your API key"))
         ob.addWidget(self.online_key)
         ob.addWidget(label(tr("Model"), "label"))
+        online_row = QHBoxLayout()
+        online_row.setSpacing(6)
         self.online_model = ComboBox()
-        ob.addWidget(self.online_model)
+        online_row.addWidget(self.online_model, 1)
+        self.online_find = IconButton(tr("Find models"), "restart", variant="ghost", color="text2", size=15,
+                                      tooltip=tr("Ask the service which models your key can use"))
+        self.online_find.clicked.connect(self._online_find_models)
+        online_row.addWidget(self.online_find)
+        ob.addLayout(online_row)
         self.online_hint = label("", "caption", wrap=True)
         ob.addWidget(self.online_hint)
         self.online_privacy = label("", "warn", wrap=True)
@@ -788,10 +796,10 @@ class SettingsPanel(QFrame):
         self.online_model.setEditable(editable)
         chosen = self.cfg.online_models.get(service, online.SERVICES[service][2])
         at = self.online_model.findData(chosen)
-        if at >= 0:
-            self.online_model.setCurrentIndex(at)
-        elif editable:
-            self.online_model.setEditText(chosen)
+        if at < 0:                                       # one found with "Find models", or typed in
+            self.online_model.addItem(chosen, chosen)
+            at = self.online_model.count() - 1
+        self.online_model.setCurrentIndex(at)
 
     def _online_changed(self, service_changed=False):
         c, service = self.cfg, self.online_service.currentData()
@@ -824,6 +832,52 @@ class SettingsPanel(QFrame):
             c.online_models.pop(service, None)
         self._online_refresh()
         self.changed.emit()
+
+    def _online_find_models(self):
+        """Fill the list with the models the service offers this key, best first."""
+        from .assistant_view import Job
+        service = self.online_service.currentData()
+        key = self.online_key.text().strip()
+        if not key:
+            self.online_hint.setText(tr("Paste your API key first."))
+            return
+        keys.put(service, key)
+
+        def work(_job):
+            try:
+                return online.Client(service, key).models()
+            except Exception as exc:
+                raise assistant.AssistantError(str(online._problem(service, exc))) from exc
+
+        def done(names):
+            self.online_find.setEnabled(True)
+            if not names:
+                self.online_hint.setText(tr("{name} didn't list any model for transcribing with this key.")
+                                         .format(name=online.name_of(service)))
+                return
+            current = self.online_model.currentData() or self.online_model.currentText().strip()
+            self.online_model.blockSignals(True)
+            known = dict(online.SERVICES[service][1])
+            self.online_model.clear()
+            for n in names:
+                self.online_model.addItem(tr(known[n]) if n in known else n, n)
+            at = self.online_model.findData(current)
+            self.online_model.setCurrentIndex(at if at >= 0 else 0)
+            self.online_model.blockSignals(False)
+            self._online_emit()
+            self.online_hint.setText(tr("{n} models found; the best one for transcribing is first.")
+                                     .format(n=len(names)))
+
+        def failed(message, _details):
+            self.online_find.setEnabled(True)
+            self.online_hint.setText(message)
+
+        self.online_find.setEnabled(False)
+        self.online_hint.setText(tr("Looking up models…"))
+        self._online_job = Job(work, self)
+        self._online_job.done.connect(done)
+        self._online_job.failed.connect(failed)
+        self._online_job.start()
 
     def _online_refresh(self):
         c, service = self.cfg, self.online_service.currentData()

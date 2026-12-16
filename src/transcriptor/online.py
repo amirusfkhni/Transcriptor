@@ -29,10 +29,24 @@ SERVICES = {
     "groq": ("Groq", [("whisper-large-v3-turbo", "Whisper large v3 turbo · fastest"),
                       ("whisper-large-v3", "Whisper large v3 · most accurate")],
              "whisper-large-v3-turbo", "https://api.groq.com/openai/v1"),
-    "gemini": ("Google Gemini", [("gemini-2.5-flash", "Gemini 2.5 Flash"),
-                                 ("gemini-2.5-pro", "Gemini 2.5 Pro · more accurate, slower")],
-               "gemini-2.5-flash", "https://generativelanguage.googleapis.com/v1beta"),
+    # Google retires Gemini models about a year after release (2.5 Flash and Pro on 1 Dec 2026), so
+    # the list leads with Google's own "latest" names, which always point to a current model, and the
+    # app finds a replacement itself if a chosen model is gone (see Client._replacement).
+    "gemini": ("Google Gemini", [("gemini-flash-latest", "Gemini Flash · always the latest"),
+                                 ("gemini-pro-latest", "Gemini Pro · always the latest; more accurate, slower"),
+                                 ("gemini-3.8-flash", "Gemini 3.8 Flash")],
+               "gemini-flash-latest", "https://generativelanguage.googleapis.com/v1beta"),
 }
+# Models the services have shut down: a choice saved for one of these goes back to the default.
+RETIRED = {
+    "gemini": {"gemini-1.5-flash", "gemini-1.5-pro", "gemini-1.5-flash-8b", "gemini-2.0-flash",
+               "gemini-2.0-flash-lite", "gemini-2.0-flash-001", "gemini-2.5-flash", "gemini-2.5-pro",
+               "gemini-2.5-flash-preview-05-20", "gemini-2.5-pro-preview-06-05"},
+    "groq": {"distil-whisper-large-v3-en"},
+}
+# Parts of model names that can't transcribe audio into text (speech output, images, embeddings...).
+_NOT_FOR_AUDIO = ("tts", "image", "embedding", "live", "native-audio", "robotics", "computer-use", "aqa",
+                  "veo", "imagen", "lyria", "gemma", "learnlm", "guard", "playai", "orpheus", "compound")
 WORD_TIMES = {"openai", "groq"}               # services that time every word
 PART_SECONDS = 600                            # ten minutes: about 10 MB as FLAC
 PROMPT_CHARS = 800                            # Whisper reads only the last ~224 tokens of a prompt
@@ -62,7 +76,7 @@ def model_id(service: str, model: str = "") -> str:
     name = (model or "").strip()
     if name.startswith("models/"):                 # how Gemini's own model list writes them
         name = name[len("models/"):]
-    if not name:
+    if not name or name.casefold() in RETIRED.get(service, ()):
         return SERVICES[service][2]
     wanted = name.casefold()
     for key, text in SERVICES[service][1]:
@@ -71,7 +85,7 @@ def model_id(service: str, model: str = "") -> str:
             return key
     if " " in name:
         name = re.sub(r"\s+", "-", name.split(" · ")[0].strip()).lower()
-    return name
+    return SERVICES[service][2] if name.casefold() in RETIRED.get(service, ()) else name
 
 
 def parse_key(model: str) -> tuple[str, str] | None:
@@ -279,32 +293,65 @@ def _problem(service: str, exc: Exception) -> OnlineError:
         except Exception:
             body = ""
         text = body.lower()
-        if exc.code in (401, 403) and "location" not in text:
-            return OnlineError(f"{name} didn't accept the API key. Check it in Settings › Transcription.", "key")
-        if exc.code == 402 or "insufficient_quota" in text or "billing" in text or "credit" in text:
+        detail = _detail(body)
+        said = f" {name} said: “{detail}”" if detail else ""
+        if "insufficient_quota" in text or exc.code == 402:
             return OnlineError(f"Your {name} account has no credit left. Add credit on {name}'s website, "
-                               "or transcribe on this computer.", "credit")
+                               "or transcribe on this computer." + said, "credit")
         if exc.code == 429:
-            return OnlineError(f"{name}'s limit for your account was reached. Try again later, "
-                               "or transcribe on this computer.", "limit")
-        if exc.code == 400 and ("location" in text or "region" in text or "country" in text):
-            return OnlineError(f"{name} isn't available in your country or region.", "other")
+            return OnlineError(f"{name}'s limit for your account was reached (on a free key, a limit per minute "
+                               "or per day). Try again later, or transcribe on this computer." + said, "limit")
+        if "location" in text and ("not supported" in text or "region" in text or "country" in text):
+            return OnlineError(f"{name} isn't available in your country or region." + said, "other")
+        if exc.code == 401 or (exc.code in (400, 403) and ("api key" in text or "api_key" in text)):
+            return OnlineError(f"{name} didn't accept the API key. Check it in Settings › Transcription." + said,
+                               "key")
+        if exc.code == 403:
+            return OnlineError(f"{name} refused the request: the key may not be allowed to use this service "
+                               "or model." + said, "key")
         if exc.code == 404:
-            return OnlineError(f"{name} doesn't offer that model to your account. Choose another in Settings › "
-                               "Transcription.", "other")
-        detail = ""
-        try:
-            doc = json.loads(body)
-            err = doc.get("error")
-            detail = (err.get("message") if isinstance(err, dict) else err) or ""
-        except (ValueError, AttributeError):
-            pass
-        return OnlineError(f"{name} reported a problem ({exc.code}){': ' + str(detail)[:200] if detail else ''}.",
+            return OnlineError(f"{name} doesn't offer the model you chose (it may have been retired). Press "
+                               "“Find models” in Settings › Transcription to see the ones your key can use."
+                               + said, "model")
+        if exc.code == 413:
+            return OnlineError(f"{name} found a part of the recording too large." + said, "other")
+        return OnlineError(f"{name} reported a problem ({exc.code})." + said,
                            "server" if exc.code >= 500 else "other")
     if isinstance(exc, (URLError, TimeoutError, ConnectionError, OSError)):
         return OnlineError(f"Couldn't reach {name}. Check your internet connection, "
                            "or transcribe on this computer.", "network")
     return OnlineError(f"{name}: {exc}", "other")
+
+
+def _detail(body: str) -> str:
+    """The service's own explanation, from an error answer: {"error": {"message": ...}}."""
+    try:
+        err = json.loads(body).get("error")
+    except (ValueError, AttributeError):
+        return ""
+    message = err.get("message") if isinstance(err, dict) else err
+    return " ".join(str(message or "").split())[:300]
+
+
+def _version(model: str) -> tuple:
+    found = re.search(r"(\d+(?:\.\d+)?)", model)
+    return (float(found.group(1)) if found else 0.0,)
+
+
+def pick_model(available: List[str], wanted: str = "") -> str | None:
+    """The best model in *available* for transcribing, of the same kind as *wanted* (Flash, Pro,
+    Lite): a stable release before a preview, then the newest."""
+    usable = [m for m in available if m.startswith("gemini-") and not any(x in m for x in _NOT_FOR_AUDIO)]
+    if not usable:
+        return None
+    kind = next((k for k in ("lite", "pro", "flash") if k in wanted), "flash")
+
+    def score(m):
+        same = kind in m and (kind == "lite" or "lite" not in m)
+        alias = m.endswith("-latest")
+        stable = not re.search(r"preview|exp", m)
+        return (same, alias, stable, _version(m), -len(m))
+    return max(usable, key=score)
 
 
 def _transient(err: OnlineError) -> bool:
@@ -331,6 +378,7 @@ class Client:
             raise OnlineError(f"Add your {name_of(service)} API key in Settings › Transcription.", "key")
         self.service, self.key = service, key
         self.model = model_id(service, model)
+        self.replaced = None                             # (retired model, the one used instead)
         self.base = (address or SERVICES[service][3]).rstrip("/")
 
     def _open(self, req, timeout: float = 600):
@@ -338,9 +386,55 @@ class Client:
         return urlopen(req, timeout=timeout, context=core._ssl_context())
 
     def transcribe(self, part: Request) -> tuple[List[SimpleNamespace], str | None]:
-        if self.service == "gemini":
+        if self.service != "gemini":
+            return self._whisper(part)
+        try:
             return self._gemini(part)
-        return self._whisper(part)
+        except Exception as exc:
+            from urllib.error import HTTPError
+            if not (isinstance(exc, HTTPError) and exc.code == 404) or self.replaced:
+                raise
+            better = self._replacement()
+            if not better:
+                raise
+            self.replaced = (self.model, better)      # the chosen model was retired: use a current one
+            self.model = better
+            return self._gemini(part)
+
+    def _replacement(self) -> str | None:
+        try:
+            available = self.models()
+        except Exception:
+            return None
+        better = pick_model(available, self.model)
+        return better if better and better != self.model else None
+
+    def models(self) -> List[str]:
+        """The models this key can use for transcribing, best first."""
+        from urllib.request import Request as HttpRequest
+        if self.service == "gemini":
+            names, token = [], ""
+            for _ in range(10):                          # pages of up to 1000
+                req = HttpRequest(f"{self.base}/models?pageSize=1000" + (f"&pageToken={token}" if token else ""),
+                                  headers={"x-goog-api-key": self.key, **core._USER_AGENT})
+                with self._open(req, timeout=20) as r:
+                    doc = json.loads(r.read().decode("utf-8"))
+                for m in doc.get("models") or []:
+                    if "generateContent" in (m.get("supportedGenerationMethods") or []):
+                        names.append(str(m.get("name", "")).removeprefix("models/"))
+                token = doc.get("nextPageToken") or ""
+                if not token:
+                    break
+            usable = [n for n in names if n.startswith("gemini-") and not any(x in n for x in _NOT_FOR_AUDIO)]
+            best = pick_model(usable)
+            return sorted(usable, key=lambda m: (m != best, not m.endswith("-latest"),
+                                                 "preview" in m or "exp" in m, [-x for x in _version(m)], m))
+        req = HttpRequest(self.base + "/models", headers={"Authorization": f"Bearer {self.key}",
+                                                          **core._USER_AGENT})
+        with self._open(req, timeout=20) as r:
+            doc = json.loads(r.read().decode("utf-8"))
+        ids = [str(m.get("id", "")) for m in doc.get("data") or []]
+        return sorted(i for i in ids if "whisper" in i)
 
     # -- OpenAI and Groq: the Whisper API --
     def _whisper(self, part: Request):
@@ -387,7 +481,7 @@ class Client:
         body = {"contents": [{"parts": [
                     {"inline_data": {"mime_type": "audio/flac", "data": base64.b64encode(part.data).decode()}},
                     {"text": ask}]}],
-                "generationConfig": {"temperature": 0, "responseMimeType": "application/json",
+                "generationConfig": {"responseMimeType": "application/json",   # Gemini 3 wants its own temperature
                                      "responseSchema": schema, "maxOutputTokens": 32768}}
         from urllib.parse import quote
         req = HttpRequest(f"{self.base}/models/{quote(self.model, safe='-._~')}:generateContent", method="POST",
@@ -467,7 +561,11 @@ class OnlineEngine:
         """One part, tried again after a short wait if the connection or the service hiccups."""
         for wait in (*RETRIES, None):
             try:
-                return self.client.transcribe(part)
+                result = self.client.transcribe(part)
+                if getattr(self.client, "replaced", None) and self.model != self.client.model:
+                    self.model = self.client.model      # a retired model was replaced: say which is used
+                    self.device = f"online/{self.service}/{self.model}"
+                return result
             except Exception as exc:
                 err = _problem(self.service, exc)
                 if wait is None or not _transient(err):
