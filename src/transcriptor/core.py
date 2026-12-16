@@ -1003,17 +1003,25 @@ class DownloadCancelled(StopTranscription):
 
 def app_data_dir() -> Path:
     """Large per-user data (models). $TRANSCRIPTOR_DATA_DIR, a portable 'data' folder next to
-    the .exe, %LOCALAPPDATA%\\Transcriptor, or ~/.local/share/transcriptor."""
+    the .exe, %LOCALAPPDATA%\\Transcriptor, ~/Library/Application Support/Transcriptor on a Mac,
+    or ~/.local/share/transcriptor."""
     override = os.environ.get("TRANSCRIPTOR_DATA_DIR")
     if override:
         return Path(override)
     portable = portable_dir()
     if portable:
         return portable
+    if sys.platform == "darwin":
+        return mac_support_dir()
     local = os.environ.get("LOCALAPPDATA")
     if local:
         return Path(local) / "Transcriptor"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "transcriptor"
+
+
+def mac_support_dir() -> Path:
+    """Where a Mac app keeps its settings and downloads: ~/Library/Application Support/Transcriptor."""
+    return Path.home() / "Library" / "Application Support" / "Transcriptor"
 
 
 def portable_dir() -> Path | None:

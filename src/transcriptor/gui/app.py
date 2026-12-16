@@ -61,6 +61,43 @@ def create_app(argv=None):
     return app
 
 
+def file_opener(app):
+    """Listen for the files macOS asks the app to open (see FileOpener below)."""
+    from PySide6.QtCore import QEvent, QObject
+
+    class FileOpener(QObject):
+        """macOS hands the app the files to open as events, not on the command line: "Open With",
+        a double-click on a recording, or files dropped on the Dock icon. Until the window exists
+        they are kept for it; after that each one is added to the queue."""
+
+        def __init__(self, app):
+            super().__init__(app)
+            self.window = None
+            self._waiting = []
+            app.installEventFilter(self)
+
+        def take(self) -> list:
+            out, self._waiting = self._waiting, []
+            return out
+
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Type.FileOpen:
+                path = Path(event.file()) if event.file() else None
+                if path and path.exists():
+                    found = core.find_media_in([path])
+                    if self.window is None:
+                        self._waiting += found
+                    elif found:
+                        self.window.add_paths(found)
+                        self.window.showNormal()
+                        self.window.raise_()
+                        self.window.activateWindow()
+                return True
+            return super().eventFilter(obj, event)
+
+    return FileOpener(app)
+
+
 def install_crash_handler():
     """Log unexpected errors to the settings folder and tell the user."""
     from PySide6.QtWidgets import QApplication, QMessageBox
@@ -266,10 +303,11 @@ def main(argv=None) -> int:
     if "--version" in argv:
         print(f"{APP_NAME} {__version__}")
         return 0
-    if "--self-test" in argv:
-        return self_test(argv)
-    if "--smoke-test" in argv:
-        return smoke_test()
+    if "--self-test" in argv or "--smoke-test" in argv:
+        # Checks run by CI: if one hangs (say, on a dialog nobody can click), print where every
+        # thread is stuck and exit, rather than hold the build machine until it gives up.
+        faulthandler.dump_traceback_later(1200 if "--self-test" in argv else 240, exit=True)
+        return self_test(argv) if "--self-test" in argv else smoke_test()
 
     from PySide6.QtGui import QFont
 
@@ -283,11 +321,14 @@ def main(argv=None) -> int:
     app = create_app(argv)
     install_crash_handler()
     theme.start(app, cfg.theme, cfg.accent)
-    app.setFont(QFont(theme.font_family, 10))
+    app.setFont(QFont(theme.font_family, 13 if sys.platform == "darwin" else 10))   # a Mac point is smaller
 
     # "Open with Transcriptor", a drag onto the .exe or the "Send to" menu
     files = core.find_media_in(a for a in argv[1:] if not a.startswith("--") and Path(a).exists())
+    opener = file_opener(app)                         # the Mac way: files dropped on the Dock icon, Open With
+    files = list(files) + opener.take()
     window = MainWindow(cfg, files)
+    opener.window = window
     window.show()
     if cfg.is_new:
         from PySide6.QtCore import QTimer

@@ -1,8 +1,11 @@
 name: CI
 
 # Every push and pull request: lint, test, build the Windows app and check that the built
-# .exe really transcribes. Publishing a release (the installer and the portable zip on the
-# Releases page) happens either when a tag like v1.1.0 is pushed, or from GitHub with
+# .exe really transcribes. The Mac apps (Apple Silicon and Intel) are built, tested and
+# self-tested the same way for pull requests, pushes to main and releases; not for every push
+# to another branch, because Mac runners cost ten times the minutes of Linux ones in a private
+# repository. Publishing a release (the installer, the portable zip and the Mac disk images on
+# the Releases page) happens either when a tag like v1.1.0 is pushed, or from GitHub with
 # Actions -> CI -> Run workflow on main, ticking "Publish a release": the version comes from
 # src/transcriptor/__init__.py and the tag is created for you.
 on:
@@ -43,6 +46,7 @@ jobs:
           name: llama-wheel
           path: wheels/*.whl
           if-no-files-found: error
+          retention-days: 1          # only passed on to the next jobs
 
   test:
     needs: llama
@@ -145,6 +149,7 @@ jobs:
             dist/SHA256SUMS.txt
             dist/self-test.txt
           if-no-files-found: error
+          retention-days: 7
       - name: Collect logs if something failed
         if: failure()
         shell: pwsh
@@ -158,12 +163,88 @@ jobs:
           name: failure-logs
           path: failure-logs
           if-no-files-found: ignore
+          retention-days: 7
+
+  macos:
+    # The Mac app, built natively for each kind of Mac. Signed and notarized only when the
+    # repository has the signing secrets (see docs/development.md); otherwise signed ad hoc.
+    if: >-
+      github.event_name != 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    name: macos (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75                  # a hung app fails fast instead of holding a Mac runner for hours
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: apple-silicon
+          - runner: macos-15-intel
+            arch: intel
+    env:
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/cache@v4
+        with:
+          path: wheels
+          key: llama-cpp-python-0.3.38-macos-${{ matrix.arch }}-v1
+      - name: Import the signing certificate
+        if: env.MACOS_CERTIFICATE != ''
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          identity=$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application: [^"]*"' | head -n 1 | tr -d '"')
+          if [ -z "$identity" ]; then echo "No Developer ID Application certificate in MACOS_CERTIFICATE"; exit 1; fi
+          echo "TRANSCRIPTOR_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+      - name: Test, build, smoke-test and self-test
+        run: scripts/build-macos.sh --self-test
+      - name: Upload the build
+        uses: actions/upload-artifact@v5
+        with:
+          name: Transcriptor-macos-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/self-test.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Collect logs if something failed
+        if: failure()
+        run: |
+          mkdir -p failure-logs
+          cp ~/Library/Application\ Support/Transcriptor/*.log dist/self-test.txt build/transcriptor/warn-transcriptor.txt failure-logs/ 2>/dev/null || true
+          ls -la ~/Library/Application\ Support/Transcriptor 2>/dev/null || true
+          tail -n 80 ~/Library/Application\ Support/Transcriptor/*.log 2>/dev/null || true
+      - name: Upload logs if something failed
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: failure-logs-macos-${{ matrix.arch }}
+          path: failure-logs
+          if-no-files-found: ignore
+          retention-days: 7
 
   release:
     if: >-
       startsWith(github.ref, 'refs/tags/v') ||
       (github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main')
-    needs: build
+    needs: [build, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -173,7 +254,19 @@ jobs:
         with:
           name: Transcriptor-windows
           path: dist
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: Transcriptor-macos-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums for every download
+        run: |
+          cd dist
+          sha256sum *.exe *.zip *.dmg > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Release notes from the changelog
+        env:
+          MAC_SIGNED: ${{ secrets.APPLE_APP_PASSWORD != '' && '1' || '' }}
         run: |
           python3 - <<'EOF'
           import re, os
@@ -186,10 +279,21 @@ jobs:
           m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.S | re.M)
           notes = m.group(1).strip() if m else "See CHANGELOG.md."
           notes += ("\n\n### Download\n"
+                    "**Windows 10 and 11**\n"
                     f"- **Transcriptor-{version}-setup.exe**: the installer (recommended).\n"
                     f"- **Transcriptor-{version}-portable.zip**: no installation, unzip and run `Transcriptor.exe`.\n\n"
+                    "**macOS 14 Sonoma or later**\n"
+                    f"- **Transcriptor-{version}-mac-apple-silicon.dmg**: Macs with an M1 chip or newer.\n"
+                    f"- **Transcriptor-{version}-mac-intel.dmg**: Macs with an Intel processor.\n\n"
+                    "Open the disk image and drag Transcriptor into Applications. Not sure which Mac you have? "
+                    "Apple menu > About This Mac: it says *Chip* (Apple Silicon) or *Processor* (Intel).\n\n"
                     "Windows may show a SmartScreen warning because the app is not code-signed yet: "
-                    "click *More info*, then *Run anyway*. Checksums are in `SHA256SUMS.txt`.")
+                    "click *More info*, then *Run anyway*.")
+          if not os.environ.get("MAC_SIGNED"):
+              notes += (" On a Mac, the first time you open it, macOS says it can't check the app for "
+                        "malicious software: click *Done*, then open *System Settings > Privacy & Security*, "
+                        "scroll down and click *Open Anyway*.")
+          notes += " Checksums are in `SHA256SUMS.txt`."
           open("notes.md", "w", encoding="utf-8").write(notes)
           EOF
       - uses: softprops/action-gh-release@v2
@@ -201,4 +305,5 @@ jobs:
           files: |
             dist/*.exe
             dist/*.zip
+            dist/*.dmg
             dist/SHA256SUMS.txt

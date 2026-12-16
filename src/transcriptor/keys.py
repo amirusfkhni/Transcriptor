@@ -1,5 +1,5 @@
-"""API keys for the user's AI accounts, kept in Windows Credential Manager (or the system's
-keychain elsewhere), never in the settings file."""
+"""API keys for the user's AI accounts, kept in Windows Credential Manager, the Mac's keychain
+(or the system's keychain elsewhere), never in the settings file."""
 
 from . import APP_NAME
 
@@ -15,6 +15,9 @@ def _keyring():
         if isinstance(keyring.get_keyring(), fail.Keyring) and sys.platform == "win32":
             from keyring.backends.Windows import WinVaultKeyring  # in case entry points weren't found
             keyring.set_keyring(WinVaultKeyring())
+        elif isinstance(keyring.get_keyring(), fail.Keyring) and sys.platform == "darwin":
+            from keyring.backends.macOS import Keyring as MacKeyring
+            keyring.set_keyring(MacKeyring())
         if isinstance(keyring.get_keyring(), fail.Keyring):
             return None
         return keyring
