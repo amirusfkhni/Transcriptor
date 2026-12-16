@@ -156,22 +156,22 @@ def test_gemini_request_sends_audio_and_asks_for_timed_lines(monkeypatch):
     segs, lang = client.transcribe(online.Request(b"FLAC", 2.0, None, "", "transcribe"))
     req = sent[0]
     body = json.loads(req.data)
-    assert req.full_url.endswith("/models/gemini-2.5-flash:generateContent")
+    assert req.full_url.endswith("/models/gemini-flash-latest:generateContent")
     assert req.get_header("X-goog-api-key") == "AIza-test"
     assert body["contents"][0]["parts"][0]["inline_data"]["mime_type"] == "audio/flac"
     assert body["generationConfig"]["responseMimeType"] == "application/json"
     assert lang == "fr" and segs[0].text.strip() == "Bonjour."
 
 
-@pytest.mark.parametrize("saved", ["Gemini 2.5 Flash", "gemini 2.5 flash", "models/gemini-2.5-flash",
-                                   "  gemini-2.5-flash ", ""])
+@pytest.mark.parametrize("saved", ["Gemini 3.8 Flash", "gemini 3.8 flash", "models/gemini-3.8-flash",
+                                   "  gemini-3.8-flash "])
 def test_gemini_is_asked_for_the_model_by_its_id_not_its_shown_name(monkeypatch, saved):
     """The reported bug: the name shown in the list ("Gemini 2.5 Flash") was saved and put in the
     address, which can't hold spaces, so every Gemini transcription failed before it was sent."""
     client = online.Client("gemini", "AIza-test", saved)
     sent = capture(monkeypatch, client, {"candidates": [{"content": {"parts": [{"text": '{"segments": []}'}]}}]})
     client.transcribe(online.Request(b"FLAC", 2.0, None, "", "transcribe"))
-    assert sent[0].full_url.endswith("/v1beta/models/gemini-2.5-flash:generateContent")
+    assert sent[0].full_url.endswith("/v1beta/models/gemini-3.8-flash:generateContent")
 
 
 def test_every_service_maps_its_shown_names_to_ids():
@@ -182,15 +182,89 @@ def test_every_service_maps_its_shown_names_to_ids():
             assert online.model_id(service, text.split(" · ")[0]) == model
             assert online.model_id(service, model) == model
             assert online.engine_key(service, text) == f"online:{service}/{model}"
-    assert online.model_id("gemini", "Gemini 3 Pro Preview") == "gemini-3-pro-preview"   # typed in
-    assert online.model_id("gemini", "gemini-2.0-flash-lite") == "gemini-2.0-flash-lite"
+    assert online.model_id("gemini", "Gemini 4 Pro Preview") == "gemini-4-pro-preview"   # typed in
+    assert online.model_id("gemini", "gemini-3.8-flash-lite") == "gemini-3.8-flash-lite"
 
 
 def test_a_shown_name_saved_by_an_earlier_version_is_repaired(tmp_path):
     from transcriptor.config import AppConfig
-    cfg = AppConfig(online_models={"gemini": "Gemini 2.5 Pro · more accurate, slower"})
+    cfg = AppConfig(online_models={"gemini": "Gemini 3.8 Flash", "groq": "whisper-large-v3"})
     cfg._validate()
-    assert cfg.online_models["gemini"] == "gemini-2.5-pro"
+    assert cfg.online_models == {"gemini": "gemini-3.8-flash", "groq": "whisper-large-v3"}
+    for retired in ("gemini-2.5-flash", "Gemini 2.5 Flash", "Gemini 2.5 Pro · more accurate, slower"):
+        assert online.model_id("gemini", retired) == "gemini-flash-latest"   # shut down by Google
+
+
+GEMINI_MODELS = {"models": [
+    {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]},
+    {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.9-flash-preview", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.8-flash-tts", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.8-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-3.6-pro", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemma-3-27b-it", "supportedGenerationMethods": ["generateContent"]},
+    {"name": "models/gemini-embedding-001", "supportedGenerationMethods": ["embedContent"]}]}
+
+
+def test_the_models_a_gemini_key_can_use_are_listed_best_first(monkeypatch):
+    client = online.Client("gemini", "AIza-test")
+    sent = capture(monkeypatch, client, GEMINI_MODELS)
+    names = client.models()
+    assert names[0] == "gemini-3.8-flash"
+    assert set(names) == {"gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.9-flash-preview",
+                          "gemini-3.8-flash-lite", "gemini-3.6-pro"}            # no speech output, Gemma, embeddings
+    assert sent[0].get_header("X-goog-api-key") == "AIza-test" and "pageSize=1000" in sent[0].full_url
+
+
+def test_a_retired_gemini_model_is_replaced_by_a_current_one(monkeypatch):
+    """The reported problem: Google shut down Gemini 2.5 on 1 December 2026, so every request for
+    it failed with 404 "doesn't offer that model", whichever model was picked in Settings."""
+    from urllib.error import HTTPError
+    client = online.Client("gemini", "AIza-test", "gemini-3.1-flash")       # gone, and not in RETIRED
+    sent = []
+    answer = {"candidates": [{"content": {"parts": [{"text": '{"segments": [{"start": 0, "end": 1, "text": "Hi."}]}'}]}}]}
+
+    def fake_open(req, timeout=600):
+        sent.append(req.full_url)
+        if "/models?" in req.full_url:
+            return Response(json.dumps(GEMINI_MODELS).encode())
+        if "gemini-3.1-flash:" in req.full_url:
+            raise HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(
+                b'{"error": {"code": 404, "message": "models/gemini-3.1-flash is not found for API version v1beta"}}'))
+        return Response(json.dumps(answer).encode())
+    monkeypatch.setattr(client, "_open", fake_open)
+    segs, _ = client.transcribe(online.Request(b"FLAC", 2.0, None, "", "transcribe"))
+    assert segs[0].text.strip() == "Hi." and client.model == "gemini-3.8-flash"
+    assert client.replaced == ("gemini-3.1-flash", "gemini-3.8-flash")
+    assert sent[-1].endswith("/models/gemini-3.8-flash:generateContent")
+
+
+def test_pick_model_keeps_the_kind_that_was_chosen():
+    names = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.6-pro", "gemini-3.9-pro-preview"]
+    assert online.pick_model(names, "gemini-2.5-pro") == "gemini-3.6-pro"          # stable before preview
+    assert online.pick_model(names, "gemini-2.0-flash-lite") == "gemini-3.8-flash-lite"
+    assert online.pick_model(names + ["gemini-flash-latest"], "gemini-2.5-flash") == "gemini-flash-latest"
+    assert online.pick_model(["gemma-3", "gemini-3.8-flash-tts"]) is None
+
+
+@pytest.mark.parametrize("code, body, kind, words", [
+    (429, '{"error": {"message": "Quota exceeded. Check your plan and billing details.", '
+          '"status": "RESOURCE_EXHAUSTED"}}', "limit", "limit"),
+    (429, '{"error": {"code": "insufficient_quota", "message": "You exceeded your current quota"}}', "credit",
+     "no credit"),
+    (400, '{"error": {"message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}',
+     "key", "API key"),
+    (400, '{"error": {"message": "User location is not supported for the API use.", '
+          '"status": "FAILED_PRECONDITION"}}', "other", "country"),
+    (403, '{"error": {"message": "Generative Language API has not been used in project 1 before or it is '
+          'disabled.", "status": "PERMISSION_DENIED"}}', "key", "refused"),
+    (404, '{"error": {"message": "models/x is not found"}}', "model", "Find models"),
+])
+def test_gemini_errors_say_what_happened_and_quote_google(code, body, kind, words):
+    from urllib.error import HTTPError
+    err = online._problem("gemini", HTTPError("u", code, "x", {}, io.BytesIO(body.encode())))
+    assert err.kind == kind and words in str(err)
+    assert json.loads(body)["error"]["message"][:30] in str(err)       # Google's own words are shown
 
 
 def test_a_missing_key_is_explained():

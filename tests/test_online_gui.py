@@ -122,13 +122,33 @@ def test_language_without_a_confidence_is_shown_plainly(window):
 
 
 def test_choosing_gemini_in_the_list_saves_the_models_id(window, agree):
-    """The editable Gemini list shows "Gemini 2.5 Flash"; the id is what must be saved."""
+    """The editable Gemini list shows names like "Gemini 3.8 Flash"; the id is what must be saved."""
     choose_online(window, "gemini")
     combo = window.settings_panel.online_model
-    combo.setCurrentIndex(combo.findData("gemini-2.5-pro"))
-    assert window.cfg.online_models["gemini"] == "gemini-2.5-pro"
-    assert window.cfg.to_core().online_model == "gemini-2.5-pro"
-    combo.setEditText("Gemini 2.5 Flash")                    # the default, written out
-    assert "gemini" not in window.cfg.online_models
-    combo.setEditText("gemini-3-flash-preview")              # a newer model, typed in
-    assert window.cfg.online_models["gemini"] == "gemini-3-flash-preview"
+    combo.setCurrentIndex(combo.findData("gemini-pro-latest"))
+    assert window.cfg.online_models["gemini"] == "gemini-pro-latest"
+    assert window.cfg.to_core().online_model == "gemini-pro-latest"
+    combo.setEditText("Gemini 3.8 Flash")
+    assert window.cfg.online_models["gemini"] == "gemini-3.8-flash"
+    combo.setEditText("gemini-4-flash-preview")              # a newer model, typed in
+    assert window.cfg.online_models["gemini"] == "gemini-4-flash-preview"
+
+
+def test_find_models_fills_the_list_with_what_the_key_can_use(window, agree, monkeypatch, qapp):
+    import time
+
+    from transcriptor import online
+    choose_online(window, "gemini")
+    panel = window.settings_panel
+    panel.online_key.setText("AIza-test")
+    monkeypatch.setattr(online.Client, "models", lambda self: ["gemini-3.8-flash", "gemini-3.6-pro"])
+    panel._online_find_models()
+    for _ in range(100):
+        qapp.processEvents()
+        if panel.online_find.isEnabled():
+            break
+        time.sleep(0.02)
+    combo = panel.online_model
+    assert [combo.itemData(i) for i in range(combo.count())] == ["gemini-3.8-flash", "gemini-3.6-pro"]
+    assert window.cfg.online_models["gemini"] == "gemini-3.8-flash"
+    assert "2 models found" in panel.online_hint.text()
