@@ -156,7 +156,7 @@ def test_gemini_request_sends_audio_and_asks_for_timed_lines(monkeypatch):
     segs, lang = client.transcribe(online.Request(b"FLAC", 2.0, None, "", "transcribe"))
     req = sent[0]
     body = json.loads(req.data)
-    assert req.full_url.endswith("/models/gemini-flash-latest:generateContent")
+    assert req.full_url.endswith("/models/gemini-flash-latest:streamGenerateContent?alt=sse")
     assert req.get_header("X-goog-api-key") == "AIza-test"
     assert body["contents"][0]["parts"][0]["inline_data"]["mime_type"] == "audio/flac"
     assert body["generationConfig"]["responseMimeType"] == "application/json"
@@ -171,7 +171,7 @@ def test_gemini_is_asked_for_the_model_by_its_id_not_its_shown_name(monkeypatch,
     client = online.Client("gemini", "AIza-test", saved)
     sent = capture(monkeypatch, client, {"candidates": [{"content": {"parts": [{"text": '{"segments": []}'}]}}]})
     client.transcribe(online.Request(b"FLAC", 2.0, None, "", "transcribe"))
-    assert sent[0].full_url.endswith("/v1beta/models/gemini-3.8-flash:generateContent")
+    assert sent[0].full_url.endswith("/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse")
 
 
 def test_every_service_maps_its_shown_names_to_ids():
@@ -236,7 +236,7 @@ def test_a_retired_gemini_model_is_replaced_by_a_current_one(monkeypatch):
     segs, _ = client.transcribe(online.Request(b"FLAC", 2.0, None, "", "transcribe"))
     assert segs[0].text.strip() == "Hi." and client.model == "gemini-3.8-flash"
     assert client.replaced == ("gemini-3.1-flash", "gemini-3.8-flash")
-    assert sent[-1].endswith("/models/gemini-3.8-flash:generateContent")
+    assert sent[-1].endswith("/models/gemini-3.8-flash:streamGenerateContent?alt=sse")
 
 
 def test_pick_model_keeps_the_kind_that_was_chosen():

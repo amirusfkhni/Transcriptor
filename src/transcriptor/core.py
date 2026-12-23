@@ -1871,6 +1871,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     file_skipped(media,reason,total) · file_cancelled(media,count,path)
     file_partial(media,count,path,resume_at) · file_error(media,name,message,details)
     file_resume(media,at,count,tail) · file_note(text[,media]) · device(device,note)
+    online_progress(media,service,stage,pct,...): see online.OnlineEngine.on_progress
     online_failed(media,service,message,reason) · done(succeeded,total,elapsed,stopped)
 
     Each file is transcribed on this computer or with the online service settings.engine_for()
@@ -1955,6 +1956,9 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             emit('device', device=engine.device, note=engine.gpu_note)
 
         emit('file_start', media=media, name=media.name, index=seen - 1, total=total)
+        if service:
+            engine.on_progress = lambda stage, media=media, service=service, **d: emit(
+                'online_progress', media=media, service=service, stage=stage, **d)
         started += 1
         writer = None
         state = resume_path(media, settings.out_dir)

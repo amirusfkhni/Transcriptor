@@ -35,6 +35,7 @@ from .export_dialog import ExportDialog, Source
 from .history_panel import HistoryPanel
 from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
+from .online_panel import OnlinePanel
 from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel, QueueView
 from .report_dialog import ProblemPopup, ReportDialog
 from .review import ReviewView
@@ -378,6 +379,10 @@ class MainWindow(QMainWindow):
         self.body.addWidget(self.transcript)
         self.body.addWidget(self.review)
         col.addWidget(self.body, 1)
+        self.online_panel = OnlinePanel()
+        self.online_panel.advanced.connect(self._on_online_advanced)
+        self.online_panel.hide()
+        col.addWidget(self.online_panel)
         col.addWidget(self._build_find_bar())
         return card
 
@@ -860,6 +865,7 @@ class MainWindow(QMainWindow):
         self.review.set_view(self.cfg.font_size, self.cfg.show_times)
         self.review.set_rate(self.cfg.playback_rate)
         self.body.setCurrentWidget(self.review)
+        self.online_panel.hide()
         self.view_title.setText(Path(media).stem)          # shortened to fit; the full path is in the tooltip
         self.view_title.setToolTip(str(media))
         self.file_label.setText("")
@@ -876,6 +882,7 @@ class MainWindow(QMainWindow):
         self.shown = None
         self.review.close()
         self.body.setCurrentWidget(self.transcript)
+        self.online_panel.setVisible(self.online_panel.active)
         self.transcript.show_live()
         self.view_title.setText(tr("Live transcript"))
         self.view_title.setToolTip("")
@@ -1536,6 +1543,24 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, lambda: self._offer_this_computer(failed))
 
     # ============================================================ run events == #
+    def _on_online_progress(self, d: dict):
+        """A step of an online service: shown in the panel under the live transcript."""
+        self.online_panel.update_stage(d)
+        self.online_panel.setVisible(not self.reviewing)
+        if d.get("duration") and self.running and not self.running.duration:
+            self.running.duration = d["duration"]
+        if d["stage"] == "writing":
+            for start, text in d["lines"]:
+                self.transcript.add_draft(start, text)
+        elif d["stage"] != "received":                  # sent again (the real lines clear them otherwise)
+            self.transcript.clear_drafts()
+
+    def _on_online_advanced(self, pct: float):
+        if self.running and pct > self.running.pct:
+            self.running.pct = pct
+            self.model.touch(self.running)
+            self._update_overall()
+
     def _fraction(self) -> float:
         total, _, finished = self.model.counts()
         if not total:
@@ -1586,6 +1611,10 @@ class MainWindow(QMainWindow):
 
     def on_event(self, kind: str, d: dict):
         m = self.model
+        if kind in ("file_start", "file_done", "file_error", "file_cancelled", "file_partial", "online_failed",
+                    "diarizing", "speaker_download", "fatal", "done"):
+            self.online_panel.finish()
+            self.transcript.clear_drafts()
         if kind == "loading":
             self.loading = True
             self.downloading = False
@@ -1640,10 +1669,13 @@ class MainWindow(QMainWindow):
             lang = LANGUAGE_BY_CODE.get(d["language"], d["language"]) or tr("Language not reported")
             sure = f" ({d['probability']:.0%})" if d.get("probability") is not None else ""
             self.transcript.add_meta(f"{lang}{sure}  ·  {core.format_duration(d['duration'])}")
+        elif kind == "online_progress":
+            self._on_online_progress(d)
         elif kind == "segment":
-            if self.running:
-                self.running.pct = d["pct"]
+            if self.running:                           # an online file's bar may already be further on
+                self.running.pct = max(self.running.pct, d["pct"])
                 m.touch(self.running)
+            self.transcript.clear_drafts()
             if d["text"]:
                 self.transcript.add_segment(d["start"], d["text"])
             self._update_overall()

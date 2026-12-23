@@ -130,7 +130,12 @@ speaker labels are still worked out on your computer.
 Transcriptor stops, keeps everything transcribed so far, and offers to **Finish on this computer**, continuing from
 exactly where the service stopped.
 
-Long recordings are sent in parts of about ten minutes, compressed without losing quality, so even a two-hour lecture
+While a service works, a panel under the live transcript shows each step: reading the recording, how much has been
+uploaded, and the service transcribing, with the part it is on and the time spent. Gemini's text appears in grey as it
+is written and turns black once its part is complete; OpenAI and Groq send their text a part at a time. **Stop** takes
+effect at once.
+
+Long recordings are sent in parts of three to ten minutes, compressed without losing quality, so even a two-hour lecture
 stays well under every service's size limit. Transcripts made online show *Online · OpenAI* (or Gemini, or Groq) in
 the Library.
 

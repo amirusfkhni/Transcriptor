@@ -3,6 +3,18 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.8.3] - 2026-12-23
+
+### Added
+- **See what an online service is doing.** A panel under the live transcript shows every step while OpenAI, Gemini
+  or Groq works: reading the recording, how much has been uploaded, and the service transcribing, with a progress
+  bar, the part it is on and the time spent. If the connection drops, it says so and counts down to the next try.
+- **Gemini's text appears as it is written**, in grey, and turns black once its part is complete.
+
+### Changed
+- OpenAI and Groq get shorter parts (three and five minutes instead of ten), so the first text arrives sooner.
+- **Stop** takes effect at once instead of waiting for the online service to answer.
+
 ## [1.8.2] - 2026-12-17
 
 ### Fixed
@@ -334,6 +346,7 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.8.3]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.3
 [1.8.2]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.2
 [1.8.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.1
 [1.8.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.0

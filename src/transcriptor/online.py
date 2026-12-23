@@ -2,8 +2,9 @@
 
 OnlineEngine has the same interface as core.Engine, so the batch runner, Stop and Resume, the
 Guard, speaker labels and every output format work the same whichever engine wrote the text.
-The recording is decoded here, cut into parts of about ten minutes at quiet moments, and each
-part is sent as a small FLAC file: under every service's size limit, and quick to upload.
+The recording is decoded here, cut into parts at quiet moments, and each part is sent as a small
+FLAC file: under every service's size limit, and quick to upload. Every step is reported as it
+happens (see OnlineEngine.on_progress), so the app never waits in silence.
 
 OpenAI (whisper-1) and Groq (Whisper large v3) return the time of every word. Gemini returns
 lines with their times, so its transcripts can be played line by line but not word by word.
@@ -14,6 +15,7 @@ import base64
 import io
 import json
 import re
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -49,6 +51,11 @@ _NOT_FOR_AUDIO = ("tts", "image", "embedding", "live", "native-audio", "robotics
                   "veo", "imagen", "lyria", "gemma", "learnlm", "guard", "playai", "orpheus", "compound")
 WORD_TIMES = {"openai", "groq"}               # services that time every word
 PART_SECONDS = 600                            # ten minutes: about 10 MB as FLAC
+# How much is sent at a time. OpenAI and Groq only answer once a part is finished, so shorter parts
+# bring the first text sooner; Groq is fast and its free keys allow few requests a minute. Gemini
+# writes its answer as it goes, and its free keys allow few requests a day, so its parts stay long.
+PART_LENGTH = {"openai": 180, "groq": 300, "gemini": 600}
+UPLOAD_SHARE = 0.15                           # of a part's progress; the rest is the transcribing
 PROMPT_CHARS = 800                            # Whisper reads only the last ~224 tokens of a prompt
 RETRIES = (2, 6, 15)                          # seconds to wait before trying a part again
 
@@ -266,9 +273,54 @@ def gemini_segments(doc: dict, offset: float, length: float) -> List[SimpleNames
     return out
 
 
+class LineReader:
+    """Picks the finished lines out of Gemini's JSON answer while it is still being written."""
+
+    def __init__(self):
+        self.text, self.at = "", -1
+
+    def feed(self, piece: str) -> List[dict]:
+        self.text += piece
+        if self.at < 0:
+            found = re.search(r'"segments"\s*:\s*\[', self.text)
+            if not found:
+                return []
+            self.at = found.end()
+        out, decoder = [], json.JSONDecoder()
+        while True:
+            while self.at < len(self.text) and self.text[self.at] in " \r\n\t,":
+                self.at += 1
+            if self.at >= len(self.text) or self.text[self.at] != "{":
+                return out
+            try:
+                item, self.at = decoder.raw_decode(self.text, self.at)
+            except ValueError:                       # the line isn't complete yet
+                return out
+            if isinstance(item, dict):
+                out.append(item)
+
+
 # --------------------------------------------------------------------------- #
 # Talking to the services
 # --------------------------------------------------------------------------- #
+class Upload(io.BytesIO):
+    """A request body that reports how much of it has been sent, about once per percent."""
+
+    def __init__(self, data: bytes, report):
+        super().__init__(data)
+        self.total, self.report, self.said = len(data), report, 0
+
+    def read(self, size=-1):
+        block = super().read(size)
+        sent = self.tell()
+        if not block:
+            self.report("working")
+        elif sent == self.total or sent - self.said >= self.total / 100:
+            self.said = sent
+            self.report("uploading", sent=sent, size=self.total)
+        return block
+
+
 def _multipart(fields: list, file_name: str, data: bytes, mime: str) -> tuple[bytes, str]:
     boundary = "----transcriptor" + uuid.uuid4().hex
     out = io.BytesIO()
@@ -380,9 +432,13 @@ class Client:
         self.model = model_id(service, model)
         self.replaced = None                             # (retired model, the one used instead)
         self.base = (address or SERVICES[service][3]).rstrip("/")
+        self.progress = None                             # progress(stage, **data) while a part is sent
 
     def _open(self, req, timeout: float = 600):
         from urllib.request import urlopen
+        if isinstance(req.data, bytes) and self.progress:
+            size, req.data = len(req.data), Upload(req.data, self.progress)
+            req.add_unredirected_header("Content-length", str(size))
         return urlopen(req, timeout=timeout, context=core._ssl_context())
 
     def transcribe(self, part: Request) -> tuple[List[SimpleNamespace], str | None]:
@@ -484,26 +540,59 @@ class Client:
                 "generationConfig": {"responseMimeType": "application/json",   # Gemini 3 wants its own temperature
                                      "responseSchema": schema, "maxOutputTokens": 32768}}
         from urllib.parse import quote
-        req = HttpRequest(f"{self.base}/models/{quote(self.model, safe='-._~')}:generateContent", method="POST",
-                          data=json.dumps(body).encode("utf-8"),
+        req = HttpRequest(f"{self.base}/models/{quote(self.model, safe='-._~')}:streamGenerateContent?alt=sse",
+                          method="POST", data=json.dumps(body).encode("utf-8"),
                           headers={"x-goog-api-key": self.key, "Content-Type": "application/json",
                                    **core._USER_AGENT})
+        text, finish, blocked, answered = "", None, None, False
+        lines, length = LineReader(), max(part.length, 0.001)
         with self._open(req) as r:
-            doc = json.loads(r.read().decode("utf-8"))
-        candidates = doc.get("candidates") or []
-        if not candidates:
-            why = (doc.get("promptFeedback") or {}).get("blockReason")
-            raise OnlineError(f"Gemini didn't transcribe this part{f' ({why})' if why else ''}.", "other")
-        text = "".join(p.get("text", "") for p in (candidates[0].get("content") or {}).get("parts") or [])
+            for doc in self._events(r):
+                if doc.get("error"):                     # a failure after the answer had begun
+                    err = doc["error"]
+                    code = err.get("code") if isinstance(err, dict) else None
+                    from urllib.error import HTTPError
+                    raise HTTPError(req.full_url, int(code or 500), "", {},
+                                    io.BytesIO(json.dumps(doc).encode("utf-8")))
+                blocked = (doc.get("promptFeedback") or {}).get("blockReason") or blocked
+                for candidate in (doc.get("candidates") or [])[:1]:
+                    answered = True
+                    finish = candidate.get("finishReason") or finish
+                    piece = "".join(p.get("text", "") for p in (candidate.get("content") or {}).get("parts") or []
+                                    if not p.get("thought"))
+                    text += piece
+                    fresh = lines.feed(piece)
+                    if fresh and self.progress:
+                        shown = gemini_segments({"segments": fresh}, 0.0, length)
+                        if shown:
+                            self.progress("writing", at=shown[-1].end,
+                                          lines=[(seg.start, seg.text.strip()) for seg in shown])
+        if not answered:
+            raise OnlineError(f"Gemini didn't transcribe this part{f' ({blocked})' if blocked else ''}.", "other")
         try:
             answer = json.loads(text)
         except ValueError as exc:
-            if candidates[0].get("finishReason") == "MAX_TOKENS":
+            if finish == "MAX_TOKENS":
                 raise OnlineError("Gemini's answer was cut off. Try a shorter recording, or another model.",
                                   "other") from exc
             raise OnlineError("Gemini's answer couldn't be read. Try again, or transcribe on this computer.",
                               "other") from exc
         return gemini_segments(answer, 0.0, part.length), _language_code(answer.get("language"))
+
+    @staticmethod
+    def _events(response):
+        """The JSON documents of a streamed answer ("data: {...}" lines), or of a plain one."""
+        plain = []
+        for raw in response:
+            line = raw.decode("utf-8", "replace").strip()
+            if line.startswith("data:"):
+                if line[5:].strip() not in ("", "[DONE]"):
+                    yield json.loads(line[5:])
+            elif line and not line.startswith((":", "event:", "id:", "retry:")):
+                plain.append(line)
+        if plain:
+            doc = json.loads("\n".join(plain))
+            yield from doc if isinstance(doc, list) else [doc]
 
     def check(self) -> None:
         """A quick request that only checks the key works (no audio is sent)."""
@@ -538,7 +627,14 @@ class OnlineEngine:
         self.device = f"online/{service}/{self.model}"
         self.last_audio = None
         self._sleep = sleep
-        self.cancel = None                          # a threading.Event: stop waiting between retries
+        self.cancel = None                          # a threading.Event: stop at once, even mid-request
+        # on_progress(stage, **data) while a file is transcribed. Stages, in order:
+        #   reading: the recording is being opened       preparing: a part is being made ready
+        #   uploading(sent,size)                         working: the service is listening to the part
+        #   writing(at,lines): text as it is written     waiting(seconds,reason): before trying again
+        #   received: the part is done
+        # All but reading also carry part, parts, start, length (seconds) and pct of the whole file.
+        self.on_progress = None
 
     @property
     def loaded_model(self) -> str:
@@ -557,21 +653,68 @@ class OnlineEngine:
     def use_cpu(self) -> None:
         return None
 
-    def _send(self, part: Request):
+    def _report(self, where: dict, stage: str, **data):
+        if not self.on_progress:
+            return
+        start, length = where.get("start", 0.0), where.get("length", 0.0)
+        done = {"uploading": UPLOAD_SHARE * data.get("sent", 0) / max(data.get("size", 1), 1),
+                "working": UPLOAD_SHARE, "received": 1.0,
+                "writing": UPLOAD_SHARE + (0.95 - UPLOAD_SHARE) * min(data.get("at", 0) / max(length, 0.001), 1),
+                }.get(stage, 0.0)
+        if stage == "writing":                       # times in the recording, not in the part
+            data["at"] += start
+            data["lines"] = [(t + start, text) for t, text in data["lines"]]
+        pct = min((start + length * done) / max(where.get("duration", 0), 0.001), 1.0) * 100 if where else 0.0
+        self.on_progress(stage, pct=pct, **where, **data)
+
+    def _stopped(self) -> bool:
+        return self.cancel is not None and self.cancel.is_set()
+
+    def _attempt(self, part: Request, where: dict):
+        """One request, on a thread of its own so that Stop doesn't have to wait for the answer."""
+        box, live = {}, [True]
+
+        def report(stage, **data):
+            if live[0]:
+                self._report(where, stage, **data)
+
+        def work():
+            try:
+                box["result"] = self.client.transcribe(part)
+            except BaseException as exc:
+                box["error"] = exc
+        self.client.progress = report
+        thread = threading.Thread(target=work, daemon=True)
+        thread.start()
+        while thread.is_alive():
+            thread.join(0.1)
+            if self._stopped():
+                live[0] = False
+                raise core.StopTranscription
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
+    def _send(self, part: Request, where: dict | None = None):
         """One part, tried again after a short wait if the connection or the service hiccups."""
+        where = where or {}
         for wait in (*RETRIES, None):
             try:
-                result = self.client.transcribe(part)
+                result = self._attempt(part, where)
                 if getattr(self.client, "replaced", None) and self.model != self.client.model:
                     self.model = self.client.model      # a retired model was replaced: say which is used
                     self.device = f"online/{self.service}/{self.model}"
+                self._report(where, "received")
                 return result
+            except core.StopTranscription:
+                raise
             except Exception as exc:
                 err = _problem(self.service, exc)
                 if wait is None or not _transient(err):
                     raise err from exc
+                self._report(where, "waiting", seconds=wait, reason=err.kind)
                 for _ in range(int(wait * 10)):
-                    if self.cancel is not None and self.cancel.is_set():
+                    if self._stopped():
                         raise core.StopTranscription from exc
                     self._sleep(0.1)
         raise OnlineError("unreachable")            # pragma: no cover
@@ -580,7 +723,8 @@ class OnlineEngine:
                    prompt: str = "", task: str = "transcribe", words: bool = False, guard: bool = False,
                    denoise: bool = False):
         """Returns (lazy segment iterator, info), like core.Engine.transcribe. Parts are sent one at a
-        time as the segments are read, so Stop works between parts and progress shows as it goes."""
+        time as the segments are read, and on_progress hears about every step."""
+        self._report({}, "reading")
         audio = core.decode_audio(media)
         self.last_audio = audio                     # for telling speakers apart afterwards
         if denoise:
@@ -588,13 +732,19 @@ class OnlineEngine:
             audio = reduce_noise(audio)
         rate = core.SAMPLE_RATE
         duration = len(audio) / rate
-        parts = plan_parts(audio, start)
+        parts = plan_parts(audio, start, PART_LENGTH.get(self.service, PART_SECONDS))
         info = SimpleNamespace(language=language, language_probability=None, duration=duration)
         if not parts:
             return iter(()), info
+
+        def send(n, language):
+            a, b = parts[n]
+            where = dict(part=n + 1, parts=len(parts), start=a / rate, length=(b - a) / rate, duration=duration)
+            self._report(where, "preparing")
+            return self._send(Request(flac_bytes(audio[a:b]), (b - a) / rate, language, prompt, task), where)
+
         # The first part is sent now, so the language is known before the first line is shown.
-        a, b = parts[0]
-        first, found = self._send(Request(flac_bytes(audio[a:b]), (b - a) / rate, language, prompt, task))
+        first, found = send(0, language)
         info.language = language or found
         lang = info.language
 
@@ -608,10 +758,10 @@ class OnlineEngine:
                 yield s
 
         def all_parts():
-            yield from shifted(first, a / rate)
-            for pa, pb in parts[1:]:
-                segs, _ = self._send(Request(flac_bytes(audio[pa:pb]), (pb - pa) / rate, lang, prompt, task))
-                yield from shifted(segs, pa / rate)
+            yield from shifted(first, parts[0][0] / rate)
+            for n in range(1, len(parts)):
+                segs, _ = send(n, lang)
+                yield from shifted(segs, parts[n][0] / rate)
         return all_parts(), info
 
 

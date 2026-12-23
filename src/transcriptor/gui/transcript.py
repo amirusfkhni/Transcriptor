@@ -110,6 +110,15 @@ class TranscriptView(QTextEdit):
     def add_segment(self, start: float, text: str):
         self._add(("seg", start, text.strip()))
 
+    def add_draft(self, start: float, text: str):
+        """A line still being written by an online service: shown greyed until the real one replaces it."""
+        self._add(("draft", start, text.strip()))
+
+    def clear_drafts(self):
+        if any(e[0] == "draft" for e in self._live):
+            self._live[:] = [e for e in self._live if e[0] != "draft"]
+            self.rerender()
+
     def add_meta(self, text: str):
         self._add(("meta", text))
 
@@ -190,10 +199,10 @@ class TranscriptView(QTextEdit):
     def _render(self, entry, first: bool):
         t = theme.t
         kind = entry[0]
-        rtl = kind == "seg" and bool(_RTL.search(entry[2]))
+        rtl = kind in ("seg", "draft") and bool(_RTL.search(entry[2]))
         block = QTextBlockFormat()
         block.setLineHeight(150, QTextBlockFormat.ProportionalHeight.value)
-        block.setBottomMargin(10 if kind in ("seg", "ok", "err") else 2)
+        block.setBottomMargin(10 if kind in ("seg", "draft", "ok", "err") else 2)
         block.setTopMargin(14 if kind == "file" and not first else 10 if kind == "meta" and not first else 0)
         block.setAlignment(Qt.AlignLeading)
         block.setLayoutDirection(Qt.RightToLeft if rtl else Qt.LeftToRight)
@@ -216,11 +225,11 @@ class TranscriptView(QTextEdit):
 
         px = self.font_px
         small = max(11, px - 2)
-        if kind == "seg":
+        if kind in ("seg", "draft"):
             if self.show_times and entry[1] >= 0:
                 put(core.format_clock(entry[1]), t.text3, small)
                 put("   ", t.text3, small)
-            put(entry[2], t.text, px)
+            put(entry[2], t.text if kind == "seg" else t.text3, px)
         elif kind == "file":
             put(entry[1], t.text2, small, QFont.DemiBold)
         elif kind == "meta":

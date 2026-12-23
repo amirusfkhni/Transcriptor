@@ -110,6 +110,14 @@ class Console:
         elif kind == "device" and d["device"].startswith("online/"):
             _, service, model = d["device"].split("/", 2)
             self._say(f"Transcribing online with {online.name_of(service)} ({model}); the audio is uploaded.")
+        elif kind == "online_progress":
+            stage, part = d["stage"], f" part {d['part']} of {d['parts']}" if d.get("parts", 0) > 1 else ""
+            text = {"reading": "reading the recording", "uploading": f"uploading{part}",
+                    "working": f"{online.name_of(d['service'])} is transcribing{part}",
+                    "writing": f"{online.name_of(d['service'])} is transcribing{part}",
+                    "waiting": f"trying again in {d.get('seconds', 0)} s"}.get(stage)
+            if text and sys.stdout.isatty():
+                print(f"\r  {d['pct']:3.0f}%  {text}\033[K", end="", flush=True)
         elif kind == "online_failed":
             self._say(f"! {d['message']}\n  Progress is kept: run again without --online to finish on this computer.")
         elif kind == "device":
