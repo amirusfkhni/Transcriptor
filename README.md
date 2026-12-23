@@ -4,107 +4,184 @@
 
 # Transcriptor
 
-**Turn recordings into text, on your own computer.**
-Interviews, lectures, meetings, podcasts, videos: drop them in and get accurate transcripts and subtitles.
-Nothing is uploaded, unless you choose to use your own online account.
+**Turn recordings into text you can trust, on your own computer.**<br>
+For lectures, interviews and meetings, in about 100 languages. Free, open source and private.
 
 [![Download](https://img.shields.io/github/v/release/amirusfkhni/Transcriptor?label=download&color=0067C0)](https://github.com/amirusfkhni/Transcriptor/releases/latest)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4.svg)](#download)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-<img src="docs/screenshot-review.png" width="860" alt="Checking an interview by ear in Transcriptor: the Library on the left, the transcript with speakers and the player on the right">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.webp">
+  <img src="docs/images/review-light.webp" width="100%" alt="An interview open in Transcriptor: the Library on the left, the transcript with each speaker in their own colour on the right, and the word being played highlighted">
+</picture>
 
 </div>
 
-## What it does
+<!-- film -->
 
-- **Accurate transcripts in about 100 languages**, using OpenAI's Whisper speech models. It detects the language by
-  itself, or translates any language into English.
-- **Private.** Everything runs on your computer. It goes online only to download
-  models (once), to check for a new version (you can turn that off), and for links, reports and online accounts you
-  choose to use.
-- **Or online, with your own account.** On a slow computer, let OpenAI, Google Gemini or Groq transcribe instead,
-  with your own API key. It's off until you choose it, asks before the first upload, and you can keep any recording
-  on your computer. If the service stops working mid-file, it finishes on your computer from where it stopped.
-- **Record lectures, meetings and calls.** Press **Record** and watch the text appear as people speak. In an online
-  call it records your microphone and the computer's sound, and tells *You* from *Others*. Everything stays on your
-  computer, and a recording survives even if the app or the computer crashes.
-- **Ask your whole Library.** One question to all your recordings, answered with links that play the exact moment. It
-  searches by meaning, even across languages, and folders keep each course or project together.
-- **Text, Word, PDF and subtitles.** Readable paragraphs, a Word or PDF document, SRT or WebVTT subtitles that are
-  easy to read, timestamps or JSON. Pick as many as you like.
-- **Who said what.** Optional speaker labels mark each person as Speaker 1, Speaker 2…
-- **Check and correct by ear.** Click any word of a finished transcript to hear the recording from that moment,
-  follow the highlighted words as it plays, fix what you hear, and save the correction into every file at once.
-  Words the model wasn't sure of are underlined, so you know where to listen.
-- **Editing tools.** Name the speakers, find and replace, remove filler words such as "um" and "uh", split and
-  join lines or adjust their times, mark moments with a note, save any line as an audio clip, and check that the
-  subtitles are easy to read. Everything can be undone.
-- **Summaries, answers and translations.** A summary of any recording with its key points, decisions, action items
-  and clickable chapters; ask questions about it ("what was decided about the budget?"); or translate the
-  transcript into another language a whole sentence at a time, so it reads naturally, ready to save as subtitles.
-  All of it runs on your computer, or, if you prefer, with your own Claude, ChatGPT, Gemini or Ollama account.
-- **Every format, and a video with subtitles.** Export to Word, PDF, Markdown, subtitles (SRT, WebVTT, ASS, LRC),
-  a spreadsheet, a web page that plays the recording, or a copy of a video with the subtitles burned in. Convert
-  subtitle files made elsewhere, too.
-- **A Library that remembers what was said.** Search every transcript for a word, and tag them to find them later.
-- **Video links.** Paste a YouTube link (or one from most other video sites) and only the audio is fetched, or use
-  the video's own subtitles when it has them.
-- **Set it and forget it.** Queue as many files as you like, reorder them while it works, stop and resume where you
-  left off, or let it watch a folder and transcribe new recordings as they arrive.
-- **Clean results.** Lines Whisper sometimes makes up over silence ("Thanks for watching") are left out, and
-  background noise can be turned down first.
+Drop in a recording, or make one, and get back a transcript with the times and the speakers, where a click on any word
+plays it again. No account, no subscription, no minutes to count.
 
-<div align="center">
-<img src="docs/screenshot-summary.png" width="425" alt="A summary with key points, decisions and clickable chapters"> <img src="docs/screenshot-translation.png" width="425" alt="A Spanish interview translated into English, side by side">
-<img src="docs/screenshot-start.png" width="425" alt="The start page: drop files, record, paste a link or open a recent transcript"> <img src="docs/screenshot-settings.png" width="425" alt="Settings in sections, with a search box, in the dark theme">
-<img src="docs/screenshot-export.png" width="280" alt="The Export window with every format"> <img src="docs/screenshot-dark.png" width="425" alt="The queue while transcribing, in the dark theme">
-</div>
+**[Download](#download)** · **[Getting started](#getting-started)** · **[User guide](docs/guide.md)** · **[What's new](CHANGELOG.md)**
+
+## Why people use it
+
+- **It stays with you.** Transcripts, summaries, answers and translations are all made on your computer, so you can use
+  it for interviews and meetings that shouldn't leave the room.
+- **It's accurate.** It runs OpenAI's Whisper speech models, recognises the language by itself, and learns the names and
+  terms you correct.
+- **It does the whole job.** From the recording to a Word document, subtitles, a summary or a quote with its exact time.
+
+## Check it by ear
+
+Click a word and the recording plays from there, with each word highlighted as it is said. Words the app wasn't sure of are
+underlined, so you know where to listen. Name the speakers, fix what you hear, and your corrections go into every
+saved file at once. You can also find and replace, take out the *ums*, mark a good quote, save a line as an audio clip, and
+undo anything.
+
+## Record, and read along
+
+Record a lecture, a conversation in the room or an online call, and the text appears while people speak. In a call,
+the transcript tells *You* from *Others*. Mark the moments that matter as they happen. The sound is written to disk as it
+is recorded, so a crash doesn't cost you the lecture.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/record-dark.webp">
+  <img src="docs/images/record-light.webp" width="100%" alt="Recording a seminar: the text appears line by line, with the time, the microphone level, and buttons to mark, pause and stop">
+</picture>
+
+## Ask all your recordings at once
+
+"What did the nurses say about their rota?" Ask your whole Library, or one folder of it, and get an answer with links
+that play the exact moment it was said. It searches by meaning, so the words don't have to match. Not even the language does.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/ask-dark.webp">
+  <img src="docs/images/ask-light.webp" width="100%" alt="A question to the whole Library, answered with numbered links to four moments in three recordings">
+</picture>
+
+## Get the point of a long meeting
+
+One click gives you a summary, the key points, decisions, who does what, and chapters that jump to the right minute. Then
+ask about anything it left out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/summary-dark.webp">
+  <img src="docs/images/summary-light.webp" width="100%" alt="The summary of a project meeting, with key points, decisions, action items and chapters">
+</picture>
+
+## Understand it in another language
+
+Translate a transcript a whole sentence at a time, side by side with the original, and save it as a document or as subtitles.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/translation-dark.webp">
+  <img src="docs/images/translation-light.webp" width="100%" alt="An Italian biology lecture with its English translation beside it, line by line">
+</picture>
+
+## Take it wherever you need it
+
+<table>
+<tr>
+<td width="42%" valign="top">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/export-dark.webp">
+  <img src="docs/images/export-light.webp" width="100%" alt="The Export window: text, Word, PDF, Markdown, web page, subtitles and more">
+</picture>
+</td>
+<td valign="middle">
+
+**To read and share:** Word, PDF, plain text, Markdown, or a web page that plays the recording.
+
+**For video:** SRT, WebVTT and ASS subtitles that are easy to read, or a copy of the video with the subtitles drawn on it.
+
+**For research:** a spreadsheet, JSON, or a transcript ready to code in MAXQDA, ATLAS.ti and f4.
+
+</td>
+</tr>
+</table>
+
+## Leave it running
+
+Queue a whole folder, put the files in the order you like, and stop and resume whenever you want: it carries on from
+the same second. It can also fetch the sound of a video from its link,
+or watch a folder and transcribe new recordings as they arrive.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/queue-dark.webp">
+  <img src="docs/images/queue-light.webp" width="100%" alt="Six recordings in the queue, one being transcribed from French, with its text appearing on the right">
+</picture>
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/start-dark.webp">
+  <img src="docs/images/start-light.webp" width="49%" alt="The start page: drop files, record, paste a video link or open a recent transcript">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.webp">
+  <img src="docs/images/settings-light.webp" width="49%" alt="Settings in clear sections, with a search box">
+</picture>
+</p>
+
+## What goes online, and what doesn't
+
+Your recordings and transcripts stay on your computer. The app goes online to download its models (once each), to
+look for a new version (you can turn that off), and when you paste a video link or send a problem report.
+
+If your computer is slow, you can choose to use your own account instead: OpenAI, Google Gemini or Groq to transcribe,
+and Claude, ChatGPT, Gemini or Ollama to summarise and answer. That is off until you turn it on, and the app tells you what is
+sent and to whom.
 
 ## Download
 
 ### **[⬇ Download Transcriptor for Windows](https://github.com/amirusfkhni/Transcriptor/releases/latest)**
 
-Under *Assets* on that page, pick one:
+On that page, under *Assets*, pick one:
 
-- **`Transcriptor-…-setup.exe`** (recommended): installs in seconds, no administrator rights needed.
-- **`Transcriptor-…-portable.zip`**: no installation. Unzip anywhere and run `Transcriptor.exe`.
+| File | |
+| --- | --- |
+| **`Transcriptor-…-setup.exe`** | **Recommended.** Installs in seconds, without administrator rights. |
+| **`Transcriptor-…-portable.zip`** | Nothing to install: unzip it anywhere and run `Transcriptor.exe`. |
 
-You need 64-bit Windows 10 or 11 and about 3 GB of free space (the app is 400 MB, the recommended model 1.6 GB). The
-assistant on your computer also needs a processor from about 2013 or later.
+You need 64-bit Windows 10 or 11 and about 3 GB of free space (400 MB for the app, 1.6 GB for the recommended model).
+Summaries and answers on your computer need 2.4 GB more, about 4 GB of free memory and a processor from about 2013 or
+later. An NVIDIA graphics card makes it faster, but you don't need one.
 
-To update, run the new installer: your settings, Library and downloaded models are kept.
+> [!NOTE]
+> **Windows may warn you**, because the app isn't code-signed yet. If you see "Windows protected your PC", click
+> **More info → Run anyway**. All the code is here, and every release is built in the open by GitHub Actions.
 
-> **Windows may warn you** because the app isn't code-signed yet. If you see "Windows protected your PC", click
-> **More info → Run anyway**. The full source is here and every release is built in the open by GitHub Actions.
+To update, run the new installer. Your settings, Library and models stay.
+
+<!-- mac -->
 
 ## Getting started
 
-1. **Add recordings:** click **Choose files**, drag files or folders onto the window, or paste a video link with `Ctrl+L`.
-2. **Press Start.** The first time, the speech model is downloaded (1.6 GB for the recommended *Balanced* quality).
-3. **Read along** as the text appears. Finished transcripts are saved next to each recording, or in the folder you
-   choose beside Start.
-4. **Open a transcript from the Library** to check it: click any word to hear it, and double-click a line to correct it.
+1. **Add a recording.** Drop it on the window, click **Choose files**, or press **Record**.
+2. **Press Start.** The first time, it downloads the speech model (1.6 GB).
+3. **Open the transcript** from the Library, listen, and correct what you like.
+4. **Export it**, or open **Summary** and **Translation** above the text.
 
-Quality, language and formats are right beside Start. Everything else is in **Settings** (at the bottom left), with a
-search box to find any setting: file names, speaker labels, a watched folder, the look of the app.
+The transcript is also saved next to your recording, in the formats you choose beside **Start**.
 
 ## Help
 
-- **[User guide](docs/guide.md)**: every setting explained, plus keyboard shortcuts, models, graphics cards,
-  where files are kept and troubleshooting.
-- **[Command line](docs/command-line.md)**: transcribe from scripts and batch jobs.
-- **[Run from source and build](docs/development.md)**: for developers.
-- Something not working? When an error appears, press **Report this problem**: the error is already filled in.
-  You can also use *Settings → Report a problem* at any time.
+- **[User guide](docs/guide.md)**: everything the app can do, shortcuts, models and troubleshooting.
+- **[Command line](docs/command-line.md)**: transcribe from scripts and in batches.
+- **[Run from source and build](docs/development.md)**: for developers. [Contributions](CONTRIBUTING.md) are welcome.
+- **Something not working?** Press **Report this problem** when an error appears, or use *Settings → Report a problem*.
+  You see exactly what is sent before it goes.
 
 ## Thanks
 
 Built on [OpenAI Whisper](https://github.com/openai/whisper), [faster-whisper](https://github.com/SYSTRAN/faster-whisper),
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [llama.cpp](https://github.com/ggml-org/llama.cpp) with
 [Qwen3](https://huggingface.co/Qwen), Meta's [NLLB-200](https://ai.meta.com/research/no-language-left-behind/)
-translation model (CC BY-NC 4.0, downloaded only if you translate), [yt-dlp](https://github.com/yt-dlp/yt-dlp),
-[Qt for Python](https://doc.qt.io/qtforpython-6/), [PyAV](https://github.com/PyAV-Org/PyAV) and [FFmpeg](https://ffmpeg.org). Transcriptor is an independent project, not affiliated with OpenAI.
+translation model (CC BY-NC 4.0, for non-commercial use, downloaded only if you translate),
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), [Qt for Python](https://doc.qt.io/qtforpython-6/),
+[PyAV](https://github.com/PyAV-Org/PyAV) and [FFmpeg](https://ffmpeg.org). Transcriptor is an independent project, not
+affiliated with OpenAI.
 
-[MIT License](LICENSE) © 2026 amirusfkhni. The Windows downloads include GPL-licensed video encoders and are shared under
-the GPL v3; see [the licences of everything inside](licenses/THIRD-PARTY-NOTICES.md).
+[MIT License](LICENSE) © 2026 amirusfkhni. The downloads include GPL-licensed video encoders and are shared under the
+GPL v3; see [the licences of everything inside](licenses/THIRD-PARTY-NOTICES.md). The people and recordings in the pictures are made up.
