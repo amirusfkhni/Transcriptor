@@ -240,7 +240,16 @@ def self_test(argv) -> int:
         except Exception as exc:
             filmed = False
             lines.append(f"video and exports: FAILED {exc!r}")
-        ok = ("file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
+        try:                                             # no sound devices in CI: only that it loads and answers
+            from .. import recording
+            recording._on_thread(recording._soundcard)
+            mics = recording.microphones()
+            records = True
+            lines.append(f"recording: ok ({len(mics)} microphones)")
+        except Exception as exc:                         # Linux without a sound server can't load it: not a fault
+            records = sys.platform not in ("win32", "darwin")
+            lines.append(f"recording: {'not available' if records else 'FAILED'} {exc!r}")
+        ok = (records and "file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
               and helped and filmed)
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:

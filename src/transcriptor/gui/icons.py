@@ -15,6 +15,7 @@ _FILL = 'fill="{c}" stroke="none"'
 
 # name -> (style, svg shapes)
 _ICONS = {
+    "mic":         (_STROKE, '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>'),
     "plus":        (_STROKE, '<path d="M12 5v14M5 12h14"/>'),
     "close":       (_STROKE, '<path d="M6 6l12 12M18 6L6 18"/>'),
     "check":       (_STROKE, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'),

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-12-23
+
+### Added
+- **Record lectures, meetings and calls.** *Record* at the top records the microphone, the computer's sound (Zoom,
+  Teams, a webinar), or both at once. When you stop, the recording is transcribed with your chosen quality and lands
+  in the Library like any other file.
+- **Text while people speak**: grey while a sentence is going on, black once it is settled. Made on your computer.
+- **You and Others**: in an online call, the transcript says who spoke, from where the sound came.
+- **Mark** a moment while recording and find it flagged in the transcript; **Pause** leaves a gap out.
+- Recordings are written to disk as they are made: one cut off by a crash is recovered the next time the app opens.
+
 ## [1.8.3] - 2026-12-23
 
 ### Added
@@ -346,6 +357,7 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.9.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.9.0
 [1.8.3]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.3
 [1.8.2]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.2
 [1.8.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.1

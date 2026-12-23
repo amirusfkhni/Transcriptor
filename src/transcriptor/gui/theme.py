@@ -242,7 +242,7 @@ QListWidget#ExportList::item:disabled {{ color: {t.text_disabled}; }}
 #LineEditor {{ background: {t.surface}; border: 1px solid {t.accent}; border-radius: 6px; padding: 2px 4px; }}
 #PlayerBar {{ background: transparent; border-top: 1px solid {t.border}; }}
 #ReviewBanner {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 8px; }}
-#OnlinePanel {{ background: transparent; border: 0; border-top: 1px solid {t.divider}; }}
+#OnlinePanel, #RecordPanel {{ background: transparent; border: 0; border-top: 1px solid {t.divider}; }}
 #SaveBar {{ background: {css(t.accent_soft)}; border-radius: 8px; }}
 QSlider::groove:horizontal {{ height: 4px; background: {t.control_border}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {t.accent}; border-radius: 2px; }}

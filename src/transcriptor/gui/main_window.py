@@ -6,7 +6,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, core, exports, history, links, online, video
+from .. import APP_NAME, core, exports, history, links, live, online, recording, video
 from ..config import AppConfig
 from ..i18n import tr
 from . import icons, winfx
@@ -37,6 +37,7 @@ from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
 from .online_panel import OnlinePanel
 from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel, QueueView
+from .record import WHAT, RecordDialog, RecordPanel, RecordSession
 from .report_dialog import ProblemPopup, ReportDialog
 from .review import ReviewView
 from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, agree_to_upload, human_mb
@@ -153,6 +154,8 @@ class MainWindow(QMainWindow):
         self.settings_panel.load(cfg)
         self.model.default_engine = cfg.online
         QTimer.singleShot(5000, self, self.check_for_update)
+        self._recovered.connect(self._on_recovered)
+        QTimer.singleShot(1500, self, self._recover_recordings)
         self.transcript.set_view(cfg.font_size, cfg.show_times)
         self.times_btn.setChecked(cfg.show_times)
         self._update_summary()
@@ -187,6 +190,10 @@ class MainWindow(QMainWindow):
         head.addWidget(logo)
         head.addWidget(label(APP_NAME, "title"))
         head.addStretch()
+        self.record_btn = IconButton(tr("Record"), "mic", variant="pill", color="danger", size=18,
+                                     tooltip=tr("Record a lecture, a meeting or a call  (Ctrl+Shift+R)"))
+        self.record_btn.clicked.connect(self.record)
+        head.addWidget(self.record_btn)
         self.settings_btn = IconButton("", "sliders", variant="pill", tooltip=tr("Settings  (Ctrl+,)"),
                                        color="text2", size=18)
         self.settings_btn.clicked.connect(self.toggle_settings)
@@ -383,6 +390,15 @@ class MainWindow(QMainWindow):
         self.online_panel.advanced.connect(self._on_online_advanced)
         self.online_panel.hide()
         col.addWidget(self.online_panel)
+        self.recording = RecordSession(self)
+        self.recording.started.connect(self._on_record_started)
+        self.recording.failed.connect(self._on_record_failed)
+        self.recording.text_event.connect(self._on_live_text)
+        self.recording.saved.connect(self._on_record_saved)
+        self.record_panel = RecordPanel(self.recording)
+        self.record_panel.stop_clicked.connect(self.stop_recording)
+        self.record_panel.hide()
+        col.addWidget(self.record_panel)
         col.addWidget(self._build_find_bar())
         return card
 
@@ -471,6 +487,7 @@ class MainWindow(QMainWindow):
         self.add_menu.add(tr("Folder…"), self.add_folder, "folder", tr("Ctrl+Shift+O"))
         self.add_menu.add(tr("Folder with subfolders…"), self.add_folder_recursive, "folder-tree", tr("Ctrl+Shift+S"))
         self.add_menu.addSeparator()
+        self.add_menu.add(tr("Record…"), self.record, "mic", tr("Ctrl+Shift+R"))
         self.add_menu.add(tr("Video link…"), self.add_link, "link", tr("Ctrl+L"))
         self.add_menu.addSeparator()
         self.add_menu.add(tr("Convert a transcript or subtitle file…"), self.convert_file, "restart")
@@ -511,6 +528,8 @@ class MainWindow(QMainWindow):
         sc("Ctrl+Shift+O", self.add_folder)
         sc("Ctrl+Shift+S", self.add_folder_recursive)
         sc("Ctrl+L", self.add_link)
+        sc("Ctrl+Shift+R", self.record)
+        sc("Ctrl+M", self.record_panel.mark)
         sc("Ctrl+,", self.toggle_settings)
         sc("Ctrl+Return", self.on_run_clicked)
         sc("Ctrl+Enter", self.on_run_clicked)
@@ -865,7 +884,7 @@ class MainWindow(QMainWindow):
         self.review.set_view(self.cfg.font_size, self.cfg.show_times)
         self.review.set_rate(self.cfg.playback_rate)
         self.body.setCurrentWidget(self.review)
-        self.online_panel.hide()
+        self.online_panel.hide()                       # the recording's panel stays: Stop must be in reach
         self.view_title.setText(Path(media).stem)          # shortened to fit; the full path is in the tooltip
         self.view_title.setToolTip(str(media))
         self.file_label.setText("")
@@ -931,6 +950,112 @@ class MainWindow(QMainWindow):
             self.problem(error, tr("Link: {url}").format(url=url))
         if not self.runner.is_running():
             self._idle_status()
+
+    # -- recording ---------------------------------------------------------------- #
+    def record(self):
+        """Ask what to record, then begin. While recording, the button brings the panel back."""
+        if self.recording.active or self.recording.saving:
+            self.show_live()
+            return
+        idle = not self.runner.is_running()
+        dlg = RecordDialog(self.cfg, self, live_ok=idle)
+        ok = dlg.exec() == QDialog.Accepted
+        title, folder = dlg.name.text(), dlg.folder
+        dlg.deleteLater()
+        if ok:
+            self.begin_recording(recording.new_path(folder, title), idle and self.cfg.record_live)
+
+    def begin_recording(self, path: Path, live_text: bool = True):
+        c = self.cfg
+        mic, system = WHAT[c.record_what]
+        text = None
+        if live_text:
+            from ..core import gpu_available
+            model = live.pick_model(c.models_path, c.device != "cpu" and gpu_available(), c.run_model)
+            text = live.LiveText(lambda kind, **d: self.recording.text_event.emit(kind, d), model, c.language, c.task,
+                                 c.prompt, c.models_path, c.device)
+        if not self.show_live():
+            return
+        self._record_title = path.stem
+        self.record_btn.setEnabled(False)
+        self.recording.start(path, c.record_mic if mic else None, system, text)
+
+    def _on_record_started(self):
+        self.record_btn.setEnabled(True)
+        self.record_btn.setText(tr("Recording…"))
+        winfx.keep_awake(True)
+        if not self.runner.is_running():
+            self.transcript.clear_all()
+            self.file_label.setText(self._record_title)
+            self.transcript.add_file(self._record_title)
+        self.record_panel.begin()
+
+    def _on_record_failed(self, reason: str):
+        self.record_btn.setEnabled(True)
+        QMessageBox.warning(self, tr("Couldn't start recording"),
+                            tr("Check that a microphone is connected, and that Windows lets apps use it: Settings › "
+                               "Privacy & security › Microphone.") + f"\n\n({reason})")
+
+    def _on_live_text(self, kind: str, d: dict):
+        if not self.recording.active or self.runner.is_running():
+            return
+        panel = self.record_panel
+        if kind == "loading":
+            panel.live_note = tr("Getting the live text ready…")
+        elif kind == "download" and d["total"]:
+            panel.live_note = tr("Recording. Live text starts once its model is downloaded: {pct:.0f}%  (only once)"
+                                 ).format(pct=d["done"] * 100 / d["total"])
+        elif kind == "ready":
+            panel.live_note = ""
+        elif kind == "behind":
+            panel.live_note = tr("The live text is falling behind. The recording is complete, and so will be the "
+                                 "transcript.")
+        elif kind == "failed":
+            panel.live_note = tr("Live text isn't available ({reason}). The recording goes on.").format(
+                reason=d["message"].splitlines()[0][:120])
+        elif kind == "line":
+            self.transcript.clear_drafts()
+            self.transcript.add_segment(d["start"], d["text"])
+        elif kind == "draft":
+            self.transcript.set_drafts(d["lines"])
+
+    def stop_recording(self):
+        if self.recording.recorder is None:
+            return
+        error = self.recording.recorder.error
+        self.recording.stop()
+        self.record_panel.finish()
+        self.transcript.clear_drafts()
+        self.record_btn.setText(tr("Saving…"))
+        if not self.runner.is_running():
+            winfx.keep_awake(False)
+        if error:
+            self.problem(tr("Recording stopped because of a problem. Everything up to then is kept."), error)
+
+    def _on_record_saved(self, path):
+        self.record_btn.setText(tr("Record"))
+        others = any(it.status == PENDING for it in self.model.items)
+        self.add_paths([path])
+        if self.runner.is_running() or others or self.cfg.online:      # never uploads by itself
+            self.toast.show_message(tr("Recording saved. Press Start to transcribe it."), "ok")
+        else:
+            self.start()
+
+    _recovered = Signal(list)
+
+    def _recover_recordings(self):
+        folders = {recording.default_folder(), Path(self.cfg.record_dir or recording.default_folder())}
+
+        def work():
+            found = [p for folder in folders for p in recording.recover(folder)]
+            if found:
+                self._recovered.emit(found)
+        import threading
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_recovered(self, paths: list):
+        self.add_paths(paths)
+        self.toast.show_message(tr("Recovered a recording that was cut off: {name}").format(name=paths[0].name), "ok")
 
     # -- watched folder ----------------------------------------------------------- #
     def _refresh_watch(self):
@@ -1470,6 +1595,9 @@ class MainWindow(QMainWindow):
             self.start()
 
     def start(self):
+        if self.recording.active:
+            self.toast.show_message(tr("Stop the recording first"), "info")
+            return
         if not self.model.items:
             self.toast.show_message(tr("Add at least one audio or video file first"), "info")
             return
@@ -1522,7 +1650,7 @@ class MainWindow(QMainWindow):
         if self.completed and any(it.status == PENDING for it in self.model.items):
             self._launch()                        # a file arrived in the last instant
             return
-        winfx.keep_awake(False)
+        winfx.keep_awake(self.recording.active)
         self.settings_panel.set_locked(False)
         self.run_btn.setProperty("variant", "primary")
         self.run_btn.setEnabled(True)
@@ -1690,6 +1818,7 @@ class MainWindow(QMainWindow):
                 m.touch(it)
             self.redo.discard(d["media"])
             if it:
+                recording.enrich(it.path, it.outputs, tr("You"), tr("Others"))
                 self.helper.after_transcribing(it.path, it.outputs)
                 picture = self._make_video.pop(it.path, None)
                 found = core.load_review(it.path, it.outputs) if picture else None
@@ -1870,6 +1999,14 @@ class MainWindow(QMainWindow):
         if self.reviewing and not self.review.confirm_leave():
             e.ignore()
             return
+        if self.recording.active:
+            ok = QMessageBox.question(
+                self, tr("Quit Transcriptor"),
+                tr("Stop recording and quit?\nWhat was recorded is kept, and is added to the queue the next time you "
+                   "open Transcriptor.")) == QMessageBox.Yes
+            if not ok:
+                e.ignore()
+                return
         if self.runner.is_running():
             ok = QMessageBox.question(
                 self, tr("Quit Transcriptor"),
@@ -1878,6 +2015,7 @@ class MainWindow(QMainWindow):
                 e.ignore()
                 return
             self.runner.stop()
+        self.recording.abandon()
         self.links.cancel_all()
         self.helper.stop()
         for worker in self._burning:

@@ -34,6 +34,7 @@ dependencies = [
     "llama-cpp-python>=0.3.16",       # the assistant on this computer (CPU wheels: see CONTRIBUTING.md)
     "anthropic>=0.75",                # the assistant with a Claude account
     "keyring>=24",                    # API keys in Windows Credential Manager
+    "soundcard>=0.4.5",               # recording the microphone and the computer's sound
 ]
 
 [project.optional-dependencies]

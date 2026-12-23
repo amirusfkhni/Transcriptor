@@ -48,6 +48,10 @@ class AppConfig:
     skipped_version: str = ""         # "not this one" for an update notice
     speakers: bool = False            # label who speaks (models downloaded on first use)
     speaker_count: int = 0            # how many people speak; 0 = work it out
+    record_what: str = "room"         # room (microphone) / call (microphone + computer) / computer
+    record_mic: str = ""              # the microphone's id ("" = the default one)
+    record_live: bool = True          # show text while recording
+    record_dir: str = ""              # where recordings are kept ("" = Documents)
     online: str = ""                  # "" = on this computer, else an online.SERVICES key
     online_models: dict = field(default_factory=dict)     # online service -> model
     online_agreed: list = field(default_factory=list)     # services the user agreed to upload to
@@ -145,11 +149,15 @@ class AppConfig:
             self.font_size = d.font_size
         if not isinstance(self.speakers, bool):
             self.speakers = False
+        if self.record_what not in ("room", "call", "computer"):
+            self.record_what = "room"
+        if not isinstance(self.record_live, bool):
+            self.record_live = True
         if self.speaker_count not in (0, 2, 3, 4, 5, 6):
             self.speaker_count = 0
         if not isinstance(self.watch, bool):
             self.watch = False
-        for name in ("prompt", "out_dir", "models_dir", "name_pattern", "watch_dir"):
+        for name in ("prompt", "out_dir", "models_dir", "name_pattern", "watch_dir", "record_mic", "record_dir"):
             if not isinstance(getattr(self, name), str):
                 setattr(self, name, "")
         if not self.name_pattern.strip():

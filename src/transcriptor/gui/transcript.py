@@ -114,6 +114,12 @@ class TranscriptView(QTextEdit):
         """A line still being written by an online service: shown greyed until the real one replaces it."""
         self._add(("draft", start, text.strip()))
 
+    def set_drafts(self, lines):
+        """Replace the draft with *lines*: [(start, text)]."""
+        self.clear_drafts()
+        for start, text in lines:
+            self.add_draft(start, text)
+
     def clear_drafts(self):
         if any(e[0] == "draft" for e in self._live):
             self._live[:] = [e for e in self._live if e[0] != "draft"]

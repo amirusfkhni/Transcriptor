@@ -3,6 +3,7 @@
 [← Back to the README](../README.md)
 
 - [Adding recordings](#adding-recordings)
+- [Recording](#recording)
 - [Settings](#settings)
 - [Quality and models](#quality-and-models)
 - [Transcribing online](#transcribing-online)
@@ -37,6 +38,30 @@ more). No extra software is needed.
 The queue is live: add, remove and drag files into a new order while it works. The next file is always taken from
 the list as it is at that moment. Right-click a file for more: run it next or last, rename its transcript, restart it
 from the beginning, show it in File Explorer.
+
+## Recording
+
+Press **Record** at the top (`Ctrl+Shift+R`) and choose what you are recording:
+
+| Choice | What it records |
+| --- | --- |
+| **Lecture or interview** | The microphone: people in the same room |
+| **Online call** | Your microphone and what comes out of the computer (Zoom, Teams, Meet). The transcript tells *You* from *Others*; headphones give the best result |
+| **Computer sound** | Only what the computer plays: a webinar, a video, a call you just listen to |
+
+Tell everyone they are being recorded: in many places the law requires it.
+
+While it records, the text appears as people speak: grey while a sentence is still going on, black once it is
+settled. This is a quick preview made on your computer with a small model (145 MB, downloaded once). **Mark**
+(`Ctrl+M`) flags a moment to come back to, and **Pause** leaves a gap out.
+
+Press **Stop** and the recording is saved as an `.m4a` file (about 45 MB an hour, in *Documents › Transcriptor
+recordings* unless you choose another folder), then transcribed again with the quality you chose in Settings. From
+there it is like any other file: summary, corrections, exports, Library. If Settings is on an online service, the
+recording waits in the queue until you press **Start online**: nothing is uploaded by itself.
+
+The sound is written to disk as it is recorded. If the app or the computer crashes, the recording is found and added
+to the queue the next time you open Transcriptor.
 
 ## Settings
 
@@ -361,6 +386,8 @@ remove or clear them, or when the app closes. Removing them from the Library nev
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+O` / `Ctrl+Shift+O` / `Ctrl+Shift+S` | Add files / a folder / a folder with subfolders |
+| `Ctrl+Shift+R` | Record |
+| `Ctrl+M` | While recording: mark this moment |
 | `Ctrl+L` | Add a video link |
 | `Ctrl+Enter` | Start / Stop |
 | `Ctrl+↑` / `Ctrl+↓` | Move the selected files up / down |
