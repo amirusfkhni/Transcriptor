@@ -306,6 +306,9 @@ standard voice tags, and JSON stores the speaker of every line.
 Two small models (35 MB together) are downloaded the first time. It works best with clear recordings where people
 take turns. If labelling fails for any reason, the transcript is still saved, just without labels.
 
+When two people talk within one line, the line is split where the voice changes. If you know how many people speak,
+choose the number: left to work it out, the app is often one off, mostly when someone says only a few words.
+
 ## Video links
 
 Press `Ctrl+L` (or *Add files → Video link…*), paste a link to a video on YouTube or most other video sites, and press

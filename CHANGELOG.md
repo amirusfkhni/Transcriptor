@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Improved
+- **Speaker labels**: when two people talk within one line, the line is split where the voice changes, so each keeps
+  their own words.
+
 ## [1.10.0] - 2026-12-23
 
 ### Added
