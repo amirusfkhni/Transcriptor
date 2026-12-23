@@ -20,9 +20,14 @@ For lectures, interviews and meetings, in about 100 languages. Free, open source
 
 <div align="center">
 
-[<img src="docs/film/poster.webp" width="100%" alt="Watch the film about Transcriptor">](docs/film/transcriptor.mp4)
+<a href="https://cdn.jsdelivr.net/gh/amirusfkhni/Transcriptor@v1.13.0/docs/film/transcriptor.mp4">
+<picture>
+  <source type="image/avif" srcset="docs/film/transcriptor.avif">
+  <img src="docs/film/poster.webp" width="100%" alt="A film about Transcriptor: recordings become text, a word is corrected by ear, a summary and an answer appear">
+</picture>
+</a>
 
-**[Watch the film](docs/film/transcriptor.mp4)** (1½ minutes, with sound)
+**[▶ Watch it with sound](https://cdn.jsdelivr.net/gh/amirusfkhni/Transcriptor@v1.13.0/docs/film/transcriptor.mp4)** (1½ minutes)
 
 </div>
 
