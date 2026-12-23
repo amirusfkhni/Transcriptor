@@ -35,14 +35,14 @@ class RecordingError(RuntimeError):
 # Sound devices
 # --------------------------------------------------------------------------- #
 def _soundcard():
-    """The sound library. Never call this on the interface's thread: on Windows it sets up COM for
-    the thread that imports it, in a way the interface's thread can't have."""
-    if sys.platform == "win32":
-        import ctypes
-        ctypes.windll.ole32.CoInitializeEx(None, 0)       # every thread that touches sound needs it
+    """The sound library, ready for this thread. Never call this on the interface's thread: on
+    Windows it sets up COM for the thread, in a way the interface's thread can't have."""
     import warnings
 
-    import soundcard
+    import soundcard  # first: it sets COM up itself, and fails if that's done
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.ole32.CoInitializeEx(None, 0)       # for every later thread; harmless on the first
     warnings.filterwarnings("ignore", module="soundcard")
     return soundcard
 
