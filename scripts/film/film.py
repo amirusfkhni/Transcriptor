@@ -89,6 +89,7 @@ def camera(t):
 
 # -- what the window shows ------------------------------------------------------------------------ #
 HEARD = None
+SCROLL = (53.3, 2.6)                             # the summary glides up
 
 
 def plates():
@@ -102,8 +103,7 @@ def plates():
     p += [(44.4, "play-end", .15), (45.05, "edit-sel", .1)]
     p += [(45.62 + k * .125, f"edit{k + 1}", .05) for k in range(5)]
     p += [(46.95, "edited", .22), (48.17, "saved", .3), (50.15, "summary", .45)]
-    p += [(53.4 + 2.5 * inverse(k / 24), f"summary{k:02d}", .035) for k in range(1, 25)]
-    p += [(57.5, "ask", .45)]
+    p += [(SCROLL[0] + SCROLL[1], "summary-end", 0), (57.5, "ask", .45)]
     p += [(59.95 + k * .048 + .012 * math.sin(k * 5.1), f"ask-t{k:02d}", .03) for k in range(1, 44)]
     p += [(62.55, "ask-search", .12), (63.2, "ask-found", .25)]
     p += [(64.0 + k * .078, f"ask-a{k:02d}", .08) for k in range(1, 29)]
@@ -111,14 +111,6 @@ def plates():
     p += [(VOICES["board"] + w[1], f"moment{k:02d}", .09) for k, w in enumerate(HEARD["board"]) if k]
     p += [(72.45, "translation", .45), (79.95, "final-light", .4)]
     return p
-
-
-def inverse(y):                                  # when smooth() reaches y
-    a, b = 0.0, 1.0
-    for _ in range(30):
-        m = (a + b) / 2
-        a, b = (m, b) if smooth(m) < y else (a, m)
-    return a
 
 
 # -- words ------------------------------------------------------------------------------------------ #
@@ -330,6 +322,24 @@ class Film:
             start, name, fade = self.plates[n]
             a = 1.0 if n == first or not fade else smooth(part(t, start, fade))
             self.draw_image(c, name, r, a)
+        if SCROLL[0] < t < sum(SCROLL):
+            self.glide(c, smooth(part(t, *SCROLL)))
+
+    def glide(self, c, k):
+        """The summary between its two ends, joined into one page, so that it moves by less than a pixel."""
+        travel, x, y, w, h = self.pts["summary"]["summary_scroll"][0], *self.pts["summary"]["summary_view_r"]
+        view, up = skia.Rect.MakeXYWH(x, y + BARH, w, h), travel * k
+        bar = 12                                                         # the scroll bar has its own way down
+        c.drawRect(skia.Rect.MakeXYWH(x + w - bar, y + BARH, bar, h), skia.Paint(Color=skia.ColorWHITE))
+        for name, left, wide, top, tall, dy in (
+                ("summary", x, w - bar, y, h, -up), ("summary-end", x, w - bar, y + h - travel, travel, travel - up),
+                ("summary", x + w - bar, bar, y, h, up * h / (h + travel))):
+            c.save()
+            c.clipRect(view, True)
+            c.translate(0, dy)
+            c.clipRect(skia.Rect.MakeXYWH(left, top + BARH, wide, tall), True)
+            self.draw_image(c, name, skia.Rect.MakeXYWH(0, BARH, WIN_W, WIN_H), 1)
+            c.restore()
 
     def window(self, c, t):
         rise = out(part(t, 9.45, 1.25))

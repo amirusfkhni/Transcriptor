@@ -411,10 +411,8 @@ class Shoot:
         view = self.w.review.summary.view
         bar = view.verticalScrollBar()
         self.pts["summary_scroll"] = [bar.maximum(), view.width()]
-        for k in range(1, 25):                              # a scroll, picture by picture
-            x = k / 24
-            bar.setValue(round(bar.maximum() * x))
-            self.take(f"summary{k:02d}", ms=30)
+        bar.setValue(bar.maximum())
+        self.take("summary-end")
         self.mark("summary_view", view)
 
     def ask(self):

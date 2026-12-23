@@ -18,7 +18,13 @@ For lectures, interviews and meetings, in about 100 languages. Free, open source
 
 </div>
 
-<!-- film -->
+<div align="center">
+
+[<img src="docs/film/poster.webp" width="100%" alt="Watch the film about Transcriptor">](docs/film/transcriptor.mp4)
+
+**[Watch the film](docs/film/transcriptor.mp4)** (1½ minutes, with sound)
+
+</div>
 
 Drop in a recording, or make one, and get back a transcript with the times and the speakers, where a click on any word
 plays it again. No account, no subscription, no minutes to count.
@@ -163,6 +169,7 @@ Under *Assets* on that page, pick the one for your Mac (Apple menu → *About Th
 
 Open it and drag Transcriptor onto *Applications*. You need macOS 14 Sonoma or later.
 
+> [!NOTE]
 > **The first time, macOS stops it** because the app isn't signed by Apple yet. Click **Done**, open **System Settings →
 > Privacy & Security**, scroll down and click **Open Anyway**. You do this once per version.
 
@@ -194,4 +201,8 @@ translation model (CC BY-NC 4.0, for non-commercial use, downloaded only if you 
 affiliated with OpenAI.
 
 [MIT License](LICENSE) © 2026 amirusfkhni. The downloads include GPL-licensed video encoders and are shared under the
-GPL v3; see [the licences of everything inside](licenses/THIRD-PARTY-NOTICES.md). The people and recordings in the pictures are made up.
+GPL v3; see [the licences of everything inside](licenses/THIRD-PARTY-NOTICES.md).
+
+The people and recordings in the pictures and the film are made up, and the film's voices are synthetic ([Kokoro](https://huggingface.co/hexgrad/Kokoro-82M)). The film's music is played with the
+[Salamander Grand Piano](https://sfzinstruments.github.io/pianos/salamander/) by Alexander Holm
+([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) and [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE).
