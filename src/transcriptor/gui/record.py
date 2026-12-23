@@ -98,9 +98,10 @@ class RecordSession(QObject):
 class RecordDialog(QDialog):
     _found = Signal(list)
 
-    def __init__(self, cfg, parent=None, live_ok: bool = True):
+    def __init__(self, cfg, parent=None, live_ok: bool = True, opener=None):
         super().__init__(parent)
-        self.cfg, self.no_mic = cfg, False
+        self.cfg, self.no_mic, self.opener = cfg, False, opener
+        self.listener: recording.Listener | None = None
         self.folder = Path(cfg.record_dir) if cfg.record_dir else recording.default_folder()
         self.setWindowTitle(tr("Record"))
         self.setMinimumWidth(620)
@@ -122,6 +123,13 @@ class RecordDialog(QDialog):
         self.mic = ComboBox()
         self.mic.addItem(tr("The computer's default microphone"), "")
         box.addWidget(self.mic)
+        hearing = QHBoxLayout()
+        hearing.setSpacing(10)
+        self.meter = Meter()
+        self.heard = label(tr("Say something: the bar moves when you are heard."), "caption")
+        hearing.addWidget(self.meter)
+        hearing.addWidget(self.heard, 1)
+        box.addLayout(hearing)
         root.addWidget(self.mic_box)
         root.addSpacing(4)
         root.addWidget(label(tr("Name (optional)"), "label"))
@@ -157,11 +165,38 @@ class RecordDialog(QDialog):
         row.addWidget(cancel)
         row.addWidget(self.go)
         root.addLayout(row)
-        self.what.changed.connect(lambda *_: self._refresh())
+        self.what.changed.connect(lambda *_: (self._refresh(), self._listen()))
         self.what.set_value(cfg.record_what if recording.can_record_system() else "room")
         self._found.connect(self._fill)
+        self.mic.currentIndexChanged.connect(lambda *_: self._listen())
+        self._timer = QTimer(self, interval=80)
+        self._timer.timeout.connect(self._show_level)
         self._refresh()
         threading.Thread(target=self._look, daemon=True).start()
+
+    def _listen(self):
+        """Hears the chosen microphone while this window is open, to show that it works."""
+        if self.listener:
+            self.listener.stop()
+        self.listener = None
+        if self.isVisible() and not self.no_mic and WHAT[self.what.value() or "room"][0]:
+            self.listener = recording.Listener(self.mic.currentData() or "", self.opener)
+
+    def _show_level(self):
+        level = self.listener.level if self.listener else 0.0
+        self.meter.level = level if level > self.meter.level else self.meter.level * 0.8
+        self.meter.update()
+        if self.listener and self.listener.problem:
+            self.heard.setText(tr("This microphone doesn't answer. Try another one."))
+        elif level > 0.15:
+            self.heard.setText(tr("You are heard."))
+
+    def done(self, result):
+        self._timer.stop()
+        if self.listener:
+            self.listener.stop(wait=1.0)                     # let go of it before the recording opens it
+            self.listener = None
+        super().done(result)
 
     def _look(self):
         try:
@@ -176,7 +211,9 @@ class RecordDialog(QDialog):
             self.mic.addItem(name, ident)
         at = self.mic.findData(self.cfg.record_mic)
         if at > 0:
-            self.mic.setCurrentIndex(at)
+            self.mic.setCurrentIndex(at)                     # listens to it
+        else:
+            self._listen()
 
     def _refresh(self):
         what = self.what.value() or "room"
@@ -206,6 +243,7 @@ class RecordDialog(QDialog):
     def showEvent(self, e):
         super().showEvent(e)
         self._fit()
+        self._timer.start()
 
     def _change_folder(self):
         folder = QFileDialog.getExistingDirectory(self, tr("Where to keep recordings"), str(self.folder))

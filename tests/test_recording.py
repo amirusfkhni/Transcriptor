@@ -335,6 +335,28 @@ def test_the_dialog_remembers_the_choice(window, tmp_path, monkeypatch):
     dlg.deleteLater()
 
 
+def test_the_dialog_shows_that_you_are_heard(window, monkeypatch):
+    from transcriptor.gui.record import RecordDialog
+    monkeypatch.setattr(recording, "microphones", lambda: [("m1", "Desk mic"), ("m2", "Broken")])
+
+    def opener(kind, device=""):
+        if device == "m2":
+            raise OSError("no such device")
+        return Source([0.3])
+    dlg = RecordDialog(window.cfg, window, opener=opener)
+    dlg.show()
+    spin(lambda: dlg.meter.level > 0.5)
+    assert dlg.meter.level > 0.5 and "heard" in dlg.heard.text()
+    dlg.mic.setCurrentIndex(2)
+    spin(lambda: "Try another" in dlg.heard.text())
+    assert "Try another" in dlg.heard.text()
+    dlg.mic.setCurrentIndex(1)
+    thread = dlg.listener._thread
+    dlg.reject()
+    assert not thread.is_alive()                 # it lets go of the microphone
+    dlg.deleteLater()
+
+
 class Hangs(Source):
     """A sound device that stops answering, without an error."""
     def __init__(self, after=3):

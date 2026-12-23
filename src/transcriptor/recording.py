@@ -117,6 +117,35 @@ def open_source(kind: str, device: str = ""):
 # --------------------------------------------------------------------------- #
 # Recording
 # --------------------------------------------------------------------------- #
+def _level(rms: float) -> float:
+    """Loudness as a meter shows it, 0..1."""
+    return float(min(max((20 * np.log10(max(rms, 1e-6)) + 60) / 50, 0.0), 1.0))
+
+
+class Listener:
+    """How loud a microphone is, before anything is recorded. Nothing it hears is kept."""
+
+    def __init__(self, device: str = "", opener=None):
+        self.level, self.problem = 0.0, ""
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._listen, args=(device, opener or open_source), daemon=True)
+        self._thread.start()
+
+    def _listen(self, device, opener):
+        try:
+            with opener(MIC, device) as source:
+                while not self._stop.is_set():
+                    data = np.asarray(source.record(BLOCK), dtype=np.float32)
+                    self.level = _level(float(np.sqrt(np.mean(data ** 2))) if data.size else 0.0)
+        except Exception as exc:
+            self.level, self.problem = 0.0, str(exc) or type(exc).__name__
+
+    def stop(self, wait: float = 0.0) -> None:
+        self._stop.set()
+        if wait:
+            self._thread.join(wait)
+
+
 class Recorder:
     """Records until stop(). *on_audio* gets each mixed block (float32 mono at RATE) as it is written."""
 
@@ -304,7 +333,7 @@ class Recorder:
                         mixed[:n] += data[:n]
                         rms = float(np.sqrt(np.mean(data[:n] ** 2)))
                     self.loudness[k].append(rms)
-                    level = min(max((20 * np.log10(max(rms, 1e-6)) + 60) / 50, 0.0), 1.0)
+                    level = _level(rms)
                     self.levels[k] = max(level, self.levels[k] * 0.75)
                 peak = float(np.abs(mixed).max())
                 if peak > 0.98:                               # both at once can be too loud: no clipping
