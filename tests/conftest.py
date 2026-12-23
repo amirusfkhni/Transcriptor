@@ -59,6 +59,13 @@ def no_real_reports(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_update_checks(monkeypatch):
+    """Tests never ask GitHub for the latest version (a test that wants it turns it back on)."""
+    from transcriptor import updates
+    monkeypatch.setattr(updates, "ENABLED", False)
+
+
+@pytest.fixture(autouse=True)
 def quick_retries(monkeypatch):
     """Network retries pause for seconds in the app; not in tests."""
     from transcriptor import core

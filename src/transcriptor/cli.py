@@ -16,7 +16,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import __version__, core
+from . import __version__, core, online
 
 
 def _ask(prompt, default=""):
@@ -86,7 +86,8 @@ class Console:
             self._say(f"[{d['index'] + 1}/{d['total']}] {d['name']}")
             self._last_pct = -1
         elif kind == "info":
-            self._say(f"  language {d['language']} ({d['probability']:.0%}), "
+            sure = f" ({d['probability']:.0%})" if d.get("probability") is not None else ""
+            self._say(f"  language {d['language'] or 'not reported'}{sure}, "
                       f"length {core.format_duration(d['duration'])}")
         elif kind == "segment":
             if d["text"] and not self.quiet:
@@ -106,6 +107,19 @@ class Console:
                       f"({d['count']} segments already saved)")
         elif kind == "file_note":
             self._say(f"  {d['text']}")
+        elif kind == "device" and d["device"].startswith("online/"):
+            _, service, model = d["device"].split("/", 2)
+            self._say(f"Transcribing online with {online.name_of(service)} ({model}); the audio is uploaded.")
+        elif kind == "online_progress":
+            stage, part = d["stage"], f" part {d['part']} of {d['parts']}" if d.get("parts", 0) > 1 else ""
+            text = {"reading": "reading the recording", "uploading": f"uploading{part}",
+                    "working": f"{online.name_of(d['service'])} is transcribing{part}",
+                    "writing": f"{online.name_of(d['service'])} is transcribing{part}",
+                    "waiting": f"trying again in {d.get('seconds', 0)} s"}.get(stage)
+            if text and sys.stdout.isatty():
+                print(f"\r  {d['pct']:3.0f}%  {text}\033[K", end="", flush=True)
+        elif kind == "online_failed":
+            self._say(f"! {d['message']}\n  Progress is kept: run again without --online to finish on this computer.")
         elif kind == "device":
             where = "the graphics card" if d["device"].startswith("cuda") else "the processor"
             why = f" (GPU not usable: {d['note']})" if d["note"] else ""
@@ -144,6 +158,12 @@ def build_parser():
                    help='Transcript file name: {name}, {date}, {time} and {model} are filled in, '
                         'e.g. "{date} {name}" (default: the recording\'s name).')
     p.add_argument("--translate", action="store_true", help="Translate the speech into English.")
+    p.add_argument("--online", choices=list(online.SERVICES), metavar="SERVICE",
+                   help="Transcribe with your own online account instead of on this computer: openai, gemini "
+                        "or groq. The audio is uploaded to that service. The key is read from OPENAI_API_KEY, "
+                        "GEMINI_API_KEY or GROQ_API_KEY, or the one saved in the app.")
+    p.add_argument("--online-model", default="", metavar="MODEL",
+                   help="The online service's model (default: whisper-1, gemini-flash-latest, whisper-large-v3-turbo).")
     p.add_argument("--prompt", default="", help="Names or terms that help recognition.")
     p.add_argument("--quality", choices=list(core.QUALITY), default="balanced",
                    help="Search width: fast, balanced (default) or accurate.")
@@ -230,7 +250,8 @@ def main(argv=None):
                              task="translate" if args.translate else "transcribe", prompt=args.prompt,
                              quality=args.quality, device=args.device, threads=max(args.threads, 0),
                              models_dir=args.models_dir, name_pattern=args.name, guard=not args.keep_all, denoise=args.denoise,
-                             speakers=max(args.people, 0) if args.speakers else -1)
+                             speakers=max(args.people, 0) if args.speakers else -1,
+                             online=args.online or "", online_model=args.online_model)
     if args.translate_to and args.translate_to not in core.LANGUAGE_NAMES:
         print(f"! Unknown language code {args.translate_to!r}", file=sys.stderr)
         return 2

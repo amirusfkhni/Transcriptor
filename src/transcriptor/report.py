@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import sys
+import time
 from pathlib import Path
 
 from . import __version__
@@ -138,14 +139,47 @@ def send(report: dict, url: str | None = None, timeout: float = 30) -> None:
             "message": as_text(report)}
     if report.get("reply to"):
         body["email"] = report["reply to"]
-    req = Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
-                  headers={"Content-Type": "application/json", "Accept": "application/json",
-                           **_USER_AGENT})                   # the default "Python-urllib" is refused
-    try:
-        with urlopen(req, timeout=timeout, context=_ssl_context()) as r:
-            r.read()
-    except HTTPError as exc:
-        raise OSError(f"The report service refused it ({exc.code}). Copy the report or save it instead.") from exc
-    except (URLError, OSError) as exc:
-        raise OSError("Couldn't reach the report service. Check your internet connection, or copy the "
-                      "report or save it instead.") from exc
+    data = json.dumps(body).encode("utf-8")
+    for attempt in (1, 2):                           # once more after a dropped connection
+        req = Request(url, data=data, method="POST",
+                      headers={"Content-Type": "application/json", "Accept": "application/json",
+                               **_USER_AGENT})               # the default "Python-urllib" is refused
+        try:
+            with urlopen(req, timeout=timeout, context=_ssl_context()) as r:
+                r.read()
+            return
+        except HTTPError as exc:
+            raise OSError(f"The report service refused it ({exc.code}). Copy the report or save it "
+                          "instead.") from exc
+        except (URLError, OSError) as exc:
+            if attempt == 1 and not _is_certificate_problem(exc):
+                time.sleep(1.5)
+                continue
+            raise OSError(f"Couldn't reach the report service ({_reason(exc)}). Check your internet "
+                          "connection, or copy the report or save it instead.") from exc
+
+
+def _is_certificate_problem(exc: BaseException) -> bool:
+    import ssl
+    return isinstance(getattr(exc, "reason", exc), ssl.SSLCertVerificationError)
+
+
+def _reason(exc: BaseException) -> str:
+    """A few words on why a connection failed, so a report about reports can be acted on."""
+    import socket
+    import ssl
+    why = getattr(exc, "reason", exc)                # URLError wraps the real problem
+    if isinstance(why, ssl.SSLCertVerificationError):
+        return "its security certificate couldn't be checked: a VPN, proxy or antivirus may be in the way"
+    if isinstance(why, ssl.SSLError):
+        return "the secure connection was interrupted"
+    if isinstance(why, (TimeoutError, socket.timeout)):
+        return "no answer in time"
+    if isinstance(why, socket.gaierror):
+        return "its address couldn't be looked up"
+    if isinstance(why, ConnectionRefusedError):
+        return "the connection was refused"
+    if isinstance(why, (ConnectionResetError, ConnectionAbortedError)):
+        return "the connection was cut off"
+    text = str(why).strip() or type(why).__name__
+    return text[:120]

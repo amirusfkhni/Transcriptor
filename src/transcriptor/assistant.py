@@ -36,6 +36,7 @@ SERVICES = {
     "claude": ("Claude (Anthropic)", "anthropic", "", True),
     "openai": ("ChatGPT (OpenAI)", "openai", "https://api.openai.com/v1", True),
     "gemini": ("Google Gemini", "openai", "https://generativelanguage.googleapis.com/v1beta/openai", True),
+    "groq": ("Groq", "openai", "https://api.groq.com/openai/v1", True),
     "ollama": ("Ollama (on this computer)", "openai", "http://localhost:11434/v1", False),
     "lmstudio": ("LM Studio (on this computer)", "openai", "http://localhost:1234/v1", False),
     "custom": ("Other (OpenAI-compatible)", "openai", "", False),
@@ -43,7 +44,7 @@ SERVICES = {
 CLAUDE_MODELS = [("claude-opus-5-5", "Claude Opus 5.5 · best"),
                  ("claude-sonnet-5-5", "Claude Sonnet 5.5 · faster, costs less"),
                  ("claude-haiku-5-5", "Claude Haiku 5.5 · fastest, costs least")]
-PRIVACY = {"claude": "Anthropic", "openai": "OpenAI", "gemini": "Google"}
+PRIVACY = {"claude": "Anthropic", "openai": "OpenAI", "gemini": "Google", "groq": "Groq"}
 
 
 class AssistantError(RuntimeError):
@@ -338,8 +339,12 @@ def writer_for(cfg, progress: Progress | None = None, cancel=None) -> Writer:
     service = cfg.service
     if SERVICES[service][1] == "anthropic":
         return ClaudeWriter(keys.get(service), cfg.service_models.get(service, CLAUDE_MODELS[0][0]))
-    return OpenAIWriter(service, keys.get(service), cfg.service_models.get(service, ""),
-                        cfg.service_urls.get(service, ""))
+    model = cfg.service_models.get(service, "")
+    if service == "gemini":
+        from .online import RETIRED
+        if not model or model.removeprefix("models/") in RETIRED["gemini"]:
+            model = "gemini-flash-latest"          # Google's name for its current Flash model
+    return OpenAIWriter(service, keys.get(service), model, cfg.service_urls.get(service, ""))
 
 
 # --------------------------------------------------------------------------- #

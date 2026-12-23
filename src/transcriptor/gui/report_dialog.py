@@ -3,7 +3,7 @@
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QPlainTextEdit,
+    QSizePolicy,
     QVBoxLayout,
 )
 
@@ -72,11 +73,17 @@ class ReportDialog(QDialog):
         root.addWidget(label(tr("What will be sent"), "label"))
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
-        self.preview.setMinimumHeight(180)
+        self.preview.setMinimumHeight(140)
         self.preview.setLineWrapMode(QPlainTextEdit.WidgetWidth)
         root.addWidget(self.preview, 1)
         self.status = label("" if self.can_send else
                             tr("Sending isn't set up in this copy yet: copy the report or save it, then send it to the developer."), "caption", wrap=True)
+        # Room for two lines is kept, so a longer message never runs over the box above it
+        # (a wrapped label is otherwise given the height of one line when the dialog is laid out).
+        self.status.setMinimumHeight(2 * self.status.fontMetrics().lineSpacing() + 4)
+        self.status.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.status.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        root.addSpacing(2)
         root.addWidget(self.status)
 
         foot = QHBoxLayout()
@@ -114,7 +121,7 @@ class ReportDialog(QDialog):
 
     def _copy(self):
         QGuiApplication.clipboard().setText(report.as_text(self.data()))
-        self.status.setText(tr("Copied. Paste it into an email to the developer."))
+        self._say(tr("Copied. Paste it into an email to the developer."))
 
     def _save(self):
         path, _ = QFileDialog.getSaveFileName(self, tr("Save the report"), str(Path.home() / tr("Transcriptor report.txt")),
@@ -122,23 +129,32 @@ class ReportDialog(QDialog):
         if path:
             try:
                 Path(path).write_text(report.as_text(self.data()), encoding="utf-8")
-                self.status.setText(tr("Saved as {name}.").format(name=Path(path).name))
+                self._say(tr("Saved as {name}.").format(name=Path(path).name))
             except OSError as exc:
-                self.status.setText(tr("Couldn't save it: {value}").format(value=exc.strerror or exc))
+                self._say(tr("Couldn't save it: {value}").format(value=exc.strerror or exc))
 
     def _send(self):
         self.send_btn.setEnabled(False)
-        self.status.setText(tr("Sending…"))
+        self._say(tr("Sending…"))
         self.sender_.send(self.data())
 
     def _sent(self, problem: str):
         self.send_btn.setEnabled(True)
         if problem:
-            self.status.setText(problem)
+            self._say(problem)
             return
-        self.status.setText(tr("Sent. Thank you!"))
+        self._say(tr("Sent. Thank you!"))
         self.send_btn.setEnabled(False)
         self.send_btn.setText(tr("Sent"))
+
+    def _say(self, text: str):
+        """Show *text* under the report, making the window taller if it needs more lines."""
+        self.status.setText(text)
+        self.layout().activate()
+        need = self.layout().totalHeightForWidth(self.width()) if self.layout().hasHeightForWidth() \
+            else self.layout().totalMinimumSize().height()
+        if need > self.height():
+            self.resize(self.width(), need)
 
     def _style_titlebar(self):
         winfx.style_titlebar(self, theme.dark, theme.t.window, theme.t.text)

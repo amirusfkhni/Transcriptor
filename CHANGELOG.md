@@ -14,6 +14,83 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
   assistant runs on the Apple Silicon GPU through Metal. The app isn't signed by Apple yet: the first time, allow it
   in *System Settings → Privacy & Security*.
 
+## [1.9.0] - 2026-12-23
+
+### Added
+- **Record lectures, meetings and calls.** *Record* at the top records the microphone, the computer's sound (Zoom,
+  Teams, a webinar), or both at once. When you stop, the recording is transcribed with your chosen quality and lands
+  in the Library like any other file.
+- **Text while people speak**: grey while a sentence is going on, black once it is settled. Made on your computer.
+- **You and Others**: in an online call, the transcript says who spoke, from where the sound came.
+- **Mark** a moment while recording and find it flagged in the transcript; **Pause** leaves a gap out.
+- Recordings are written to disk as they are made: one cut off by a crash is recovered the next time the app opens.
+
+## [1.8.3] - 2026-12-23
+
+### Added
+- **See what an online service is doing.** A panel under the live transcript shows every step while OpenAI, Gemini
+  or Groq works: reading the recording, how much has been uploaded, and the service transcribing, with a progress
+  bar, the part it is on and the time spent. If the connection drops, it says so and counts down to the next try.
+- **Gemini's text appears as it is written**, in grey, and turns black once its part is complete.
+
+### Changed
+- OpenAI and Groq get shorter parts (three and five minutes instead of ten), so the first text arrives sooner.
+- **Stop** takes effect at once instead of waiting for the online service to answer.
+
+## [1.8.2] - 2026-12-17
+
+### Fixed
+- **Google Gemini stopped working** with "doesn't offer that model to your account" for both models in Settings:
+  Google shut down Gemini 2.5 Flash and Pro on 1 December 2026. The list now offers *Gemini Flash* and *Gemini Pro*
+  using Google's own "latest" names, which always point to a current model, plus Gemini 3.8 Flash. A choice saved
+  for a retired model moves to the current default by itself, and if Google retires a model later, the app asks
+  Google which models the key can use and carries on with the closest current one.
+- Gemini 3 models are no longer forced to temperature 0, which Google advises against.
+- The Assistant with Gemini uses the current Flash model when its saved model was retired.
+
+### Added
+- **Find models** next to the online model list: asks the service which models your key can use and lists them,
+  best for transcribing first.
+
+### Changed
+- Online error messages now quote the service's own explanation and tell more cases apart: a free key's limit per
+  minute or per day (no longer mistaken for "no credit"), a key that isn't valid, a key not allowed to use the
+  service, a region where it isn't offered, and a model that was retired.
+
+## [1.8.1] - 2026-12-16
+
+### Fixed
+- **Transcribing online with Google Gemini** failed at once with "URL can't contain control characters": the model's
+  shown name ("Gemini 2.5 Flash") was saved instead of its id (gemini-2.5-flash). The id is now saved, and a name
+  saved by 1.8.0 is repaired when the settings load.
+- When an online service couldn't be used, the run stopped with "TypeError: BatchRunner._emit() got multiple values
+  for argument 'kind'" instead of the service's own message and the offer to **Finish on this computer**.
+- **Report a problem**: sending tries again once after a dropped connection, and a failure now says why (cut off,
+  no answer in time, a certificate problem). The message under the report no longer runs over the report box.
+
+## [1.8.0] - 2026-12-16
+
+### Added
+- **Transcribe online with your own account**: OpenAI (Whisper), Google Gemini or Groq, for a slow computer or when
+  you'd rather not download a model. Choose it in *Settings → Transcribe with*. It is off until you choose it, a
+  notice explains that the audio is uploaded before the first time, and keys stay in Windows Credential Manager.
+  OpenAI and Groq time every word, so clicking a word, subtitles and uncertain words work as usual; Gemini times
+  each line.
+- Right-click a file in the queue › **Transcribe with** to keep one recording on your computer, or send just one
+  online. Each waiting file says where it will be transcribed, and the button reads **Start online** when something
+  will be uploaded.
+- If the online service can't be used (no internet, a wrong key, no credit, a limit reached), the run stops with
+  everything so far kept, and **Finish on this computer** continues from exactly where it stopped.
+- Transcripts made online show *Online · OpenAI* (or Gemini, or Groq) in the Library.
+- Groq can also be used for the Assistant.
+- Command line: `--online openai|gemini|groq` and `--online-model`, with the key from `OPENAI_API_KEY`,
+  `GEMINI_API_KEY` or `GROQ_API_KEY`.
+
+### Changed
+- Transcriptor is now open source on GitHub, so the notice about new versions is switched on: once a day it checks
+  whether a newer version is out, and offers *Download*, *Not now* or *Skip this version* (*Settings → Tell me when a
+  new version is out* turns it off).
+
 ## [1.7.1] - 2026-12-08
 
 ### Fixed
@@ -291,6 +368,17 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.9.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.9.0
+[1.8.3]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.3
+[1.8.2]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.2
+[1.8.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.1
+[1.8.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.0
+[1.7.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.7.1
+[1.7.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.7.0
+[1.6.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.6.0
+[1.5.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.5.0
+[1.4.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.4.1
+[1.4.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.4.0
 [1.3.1]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.3.1
 [1.3.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.3.0
 [1.2.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.2.0

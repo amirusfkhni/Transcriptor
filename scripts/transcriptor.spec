@@ -23,7 +23,7 @@ VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "src/transcriptor/__init
 
 datas, binaries, hiddenimports = [], [], []
 # Packages with native libraries or data files that PyInstaller can't discover by itself.
-for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av", "sherpa_onnx", "llama_cpp"):
+for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av", "sherpa_onnx", "llama_cpp", "soundcard"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b
@@ -128,6 +128,8 @@ if MAC:
             "NSHighResolutionCapable": True,
             "NSRequiresAquaSystemAppearance": False,      # follows Light and Dark mode
             "NSHumanReadableCopyright": "MIT License",
+            "NSMicrophoneUsageDescription": "Transcriptor uses the microphone when you press Record. "
+                                            "Recordings stay on this Mac.",
             "CFBundleDocumentTypes": [{
                 "CFBundleTypeName": "Audio and video",
                 "CFBundleTypeRole": "Viewer",

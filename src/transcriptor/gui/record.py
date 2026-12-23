@@ -1,0 +1,342 @@
+"""Recording from inside the app: what to record, the panel while it runs, and the threads behind it."""
+
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QLineEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import core, live, recording
+from ..i18n import tr
+from .theme import theme
+from .widgets import ComboBox, IconButton, Segmented, label
+
+WHAT = {  # choice -> (microphone, computer's sound)
+    "room": (True, False), "call": (True, True), "computer": (False, True)}
+
+
+class RecordSession(QObject):
+    """One recording at a time. Everything slow happens off the interface's thread."""
+    started = Signal()
+    failed = Signal(str)                     # it never began
+    text_event = Signal(str, dict)           # live.LiveText's events
+    saved = Signal(object)                   # the finished recording's path
+
+    def __init__(self, parent=None, opener=None):
+        super().__init__(parent)
+        self.opener = opener or recording.open_source
+        self.recorder: recording.Recorder | None = None
+        self.text: live.LiveText | None = None
+        self.starting = self.saving = False
+
+    @property
+    def active(self) -> bool:
+        return self.recorder is not None or self.starting
+
+    def start(self, path: Path, mic: str | None, system: bool, live_text: live.LiveText | None = None) -> None:
+        self.starting, self.text = True, live_text
+
+        def work():
+            try:
+                rec = recording.Recorder(path, mic, system, live_text.add if live_text else None, self.opener)
+                rec.start()
+            except Exception as exc:
+                self.starting, self.text = False, None
+                self.failed.emit(str(exc) or type(exc).__name__)
+                return
+            self.recorder, self.starting = rec, False
+            if live_text:
+                live_text.start()
+            self.started.emit()
+        threading.Thread(target=work, name="record", daemon=True).start()
+
+    def stop(self) -> None:
+        """Ends the recording; saved() follows with the file."""
+        rec, self.recorder = self.recorder, None
+        if rec is None:
+            return
+        self.saving = True
+        if self.text:
+            self.text.stop()
+
+        def work():
+            path = recording.finish(rec.stop())
+            recording.save_notes(path, rec.marks, recording.activity(rec.loudness))
+            self.saving = False
+            self.saved.emit(path)
+        threading.Thread(target=work, name="record-save", daemon=True).start()
+
+    def abandon(self) -> None:
+        """The app is closing: end the file where it is. The next start finds it (recording.recover)."""
+        if self.text:
+            self.text.stop()
+        if self.recorder:
+            self.recorder.stop()
+            self.recorder = None
+
+
+class RecordDialog(QDialog):
+    _found = Signal(list)
+
+    def __init__(self, cfg, parent=None, live_ok: bool = True):
+        super().__init__(parent)
+        self.cfg = cfg
+        self.folder = Path(cfg.record_dir) if cfg.record_dir else recording.default_folder()
+        self.setWindowTitle(tr("Record"))
+        self.setMinimumWidth(560)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(24, 20, 24, 18)
+        root.setSpacing(8)
+        root.addWidget(label(tr("Record"), "title"))
+        root.addWidget(label(tr("What are you recording?"), "label"))
+        self.what = Segmented([("room", tr("Lecture or interview"), "mic"), ("call", tr("Online call"), "monitor"),
+                               ("computer", tr("Computer sound"), "file-audio")])
+        root.addWidget(self.what)
+        self.hint = label("", "caption", wrap=True)
+        root.addWidget(self.hint)
+        self.mic_box = QWidget()
+        box = QVBoxLayout(self.mic_box)
+        box.setContentsMargins(0, 4, 0, 0)
+        box.setSpacing(6)
+        box.addWidget(label(tr("Microphone"), "label"))
+        self.mic = ComboBox()
+        self.mic.addItem(tr("The computer's default microphone"), "")
+        box.addWidget(self.mic)
+        root.addWidget(self.mic_box)
+        root.addSpacing(4)
+        root.addWidget(label(tr("Name (optional)"), "label"))
+        self.name = QLineEdit()
+        self.name.setPlaceholderText(tr("e.g. Cell biology, lecture 4"))
+        root.addWidget(self.name)
+        root.addSpacing(4)
+        self.live = QCheckBox(tr("Show the text while recording"))
+        self.live.setChecked(cfg.record_live and live_ok)
+        self.live.setEnabled(live_ok)
+        root.addWidget(self.live)
+        root.addWidget(label(tr("A quick preview, made on this computer. When you stop, the recording is transcribed "
+                                "again with your chosen quality.") if live_ok else
+                             tr("Not while other files are being transcribed. The recording is transcribed when you "
+                                "stop."), "caption", wrap=True))
+        where = QHBoxLayout()
+        self.where = label("", "caption", wrap=True)
+        change = IconButton(tr("Change"), variant="link")
+        change.clicked.connect(self._change_folder)
+        where.addWidget(self.where, 1)
+        where.addWidget(change)
+        root.addLayout(where)
+        root.addWidget(label(tr("Tell everyone they are being recorded. In many places the law requires it."),
+                             "warn", wrap=True))
+        root.addSpacing(6)
+        row = QHBoxLayout()
+        row.addStretch()
+        cancel = IconButton(tr("Cancel"))
+        cancel.clicked.connect(self.reject)
+        self.go = IconButton(tr("Start recording"), "mic", variant="danger", color="#FFFFFF", size=16)
+        self.go.clicked.connect(self.accept)
+        self.go.setDefault(True)
+        row.addWidget(cancel)
+        row.addWidget(self.go)
+        root.addLayout(row)
+        self.what.changed.connect(lambda *_: self._refresh())
+        self.what.set_value(cfg.record_what if recording.can_record_system() else "room")
+        self._found.connect(self._fill)
+        self._refresh()
+        threading.Thread(target=self._look, daemon=True).start()
+
+    def _look(self):
+        try:
+            self._found.emit(recording.microphones())
+        except RuntimeError:                                 # the window was closed meanwhile
+            pass
+
+    def _fill(self, mics: list):
+        self.no_mic = not mics
+        for ident, name in mics:
+            self.mic.addItem(name, ident)
+        at = self.mic.findData(self.cfg.record_mic)
+        if at > 0:
+            self.mic.setCurrentIndex(at)
+
+    def _refresh(self):
+        what = self.what.value() or "room"
+        text = {"room": tr("Records the microphone: people in the same room."),
+                "call": tr("Records your microphone and what comes out of the computer (Zoom, Teams, Meet), and tells "
+                           "You from Others. Headphones give the best result."),
+                "computer": tr("Records only what the computer plays: a webinar, a video, a call you just listen "
+                               "to.")}[what]
+        if not recording.can_record_system() and what != "room":
+            text = tr("macOS doesn't let apps record the computer's own sound.")
+        self.go.setEnabled(what == "room" or recording.can_record_system())
+        self.hint.setText(text)
+        self.mic_box.setVisible(WHAT[what][0])
+        self.where.setText(tr("Kept in {folder}").format(folder=self.folder))
+        self._fit()
+
+    def _fit(self):
+        """Tall enough for everything: the wrapped texts make the layout guess too short."""
+        self.layout().activate()
+        need = self.layout().totalHeightForWidth(max(self.width(), self.minimumWidth()))
+        self.setMinimumHeight(need)
+        self.resize(max(self.width(), self.minimumWidth()), need)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit()
+
+    def _change_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, tr("Where to keep recordings"), str(self.folder))
+        if folder:
+            self.folder = Path(folder)
+            self._refresh()
+
+    def accept(self):
+        c = self.cfg
+        c.record_what, c.record_mic = self.what.value() or "room", self.mic.currentData() or ""
+        if self.live.isEnabled():
+            c.record_live = self.live.isChecked()
+        c.record_dir = "" if self.folder == recording.default_folder() else str(self.folder)
+        c.save()
+        super().accept()
+
+
+class Meter(QWidget):
+    """How loud a source is right now."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.level = 0.0
+
+    def sizeHint(self):
+        return QSize(90, 8)
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        r = QRectF(0, self.height() / 2 - 3, self.width(), 6)
+        p.setBrush(QColor(theme.t.track))
+        p.drawRoundedRect(r, 3, 3)
+        if self.level > 0.02:
+            p.setBrush(QColor(theme.t.success))
+            p.drawRoundedRect(QRectF(r.left(), r.top(), max(r.width() * self.level, 6), 6), 3, 3)
+
+
+class RecordPanel(QFrame):
+    """Under the live transcript while recording: time, levels, and Pause, Mark and Stop."""
+    stop_clicked = Signal()
+
+    def __init__(self, session: RecordSession, parent=None):
+        super().__init__(parent)
+        self.session = session
+        self.setObjectName("RecordPanel")
+        col = QVBoxLayout(self)
+        col.setContentsMargins(18, 10, 14, 12)
+        col.setSpacing(6)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.dot = label("●", "")
+        self.title = label(tr("Recording"), "heading")
+        self.time = label("0:00", "heading")
+        row.addWidget(self.dot)
+        row.addWidget(self.title)
+        row.addWidget(self.time)
+        row.addStretch()
+        self.mark_btn = IconButton(tr("Mark"), "flag", variant="ghost", color="text2", size=16,
+                                   tooltip=tr("Remember this moment: it is flagged in the transcript  (Ctrl+M)"))
+        self.mark_btn.clicked.connect(self.mark)
+        self.pause_btn = IconButton(tr("Pause"), "pause", variant="ghost", color="text2", size=16)
+        self.pause_btn.clicked.connect(self.toggle_pause)
+        self.stop_btn = IconButton(tr("Stop"), "stop", variant="danger", color="#FFFFFF", size=16)
+        self.stop_btn.clicked.connect(self.stop_clicked)
+        for b in (self.mark_btn, self.pause_btn, self.stop_btn):
+            row.addWidget(b)
+        col.addLayout(row)
+        meters = QHBoxLayout()
+        meters.setSpacing(8)
+        self.meters = {}
+        for kind, name in ((recording.MIC, tr("Microphone")), (recording.SYSTEM, tr("Computer"))):
+            text, meter = label(name, "caption"), Meter()
+            meters.addWidget(text)
+            meters.addWidget(meter)
+            meters.addSpacing(8)
+            self.meters[kind] = (text, meter)
+        meters.addStretch()
+        col.addLayout(meters)
+        self.note = label("", "caption", wrap=True)
+        col.addWidget(self.note)
+        self._timer = QTimer(self, interval=100)
+        self._timer.timeout.connect(self._tick)
+        self._blink = 0
+        self._quiet_since = 0.0
+        self.live_note = ""
+
+    def begin(self):
+        rec = self.session.recorder
+        for kind, widgets in self.meters.items():
+            for w in widgets:
+                w.setVisible(kind in rec.kinds)
+        self.pause_btn.setText(tr("Pause"))
+        self.pause_btn.set_icon_name("pause", "text2")
+        self.title.setText(tr("Recording"))
+        self._quiet_since, self.live_note = 0.0, ""
+        self._timer.start()
+        self._tick()
+        self.show()
+
+    def finish(self):
+        self._timer.stop()
+        self.hide()
+
+    def mark(self):
+        rec = self.session.recorder
+        if rec:
+            at = rec.mark()
+            self.live_note = tr("Marked {time}").format(time=core.format_clock(at))
+
+    def toggle_pause(self):
+        rec = self.session.recorder
+        if rec:
+            rec.pause(not rec.paused)
+            self.pause_btn.setText(tr("Continue") if rec.paused else tr("Pause"))
+            self.pause_btn.set_icon_name("play" if rec.paused else "pause", "text2")
+            self.title.setText(tr("Paused") if rec.paused else tr("Recording"))
+
+    def _tick(self):
+        rec = self.session.recorder
+        if rec is None:
+            return
+        self._blink = (self._blink + 1) % 16
+        on = not rec.paused and self._blink < 10
+        self.dot.setStyleSheet(f"color: {theme.t.danger if on else theme.t.track};")
+        self.time.setText(core.format_clock(rec.seconds))
+        for kind, (_text, meter) in self.meters.items():
+            level = rec.levels.get(kind, 0.0)
+            if level != meter.level:
+                meter.level = level
+                meter.update()
+        if rec.error:                                        # it stopped by itself: keep what there is
+            self.stop_clicked.emit()
+            return
+        loud = max(rec.levels.values(), default=0) > 0.05
+        self._quiet_since = rec.seconds if loud or rec.paused else self._quiet_since
+        missing = [name.text() for kind, (name, _m) in self.meters.items() if kind in rec.problems]
+        if missing:
+            note = tr("{source} isn't being recorded. Trying again…").format(source=" + ".join(missing))
+        elif rec.seconds - self._quiet_since > 10:
+            note = tr("Nothing is being heard. Check the microphone, or the call's sound.")
+        else:
+            note = self.live_note
+        self.note.setText(note)
+        self.note.setVisible(bool(note))
