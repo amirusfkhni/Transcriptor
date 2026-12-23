@@ -6,6 +6,7 @@ in an MP4 that plays everywhere.
 """
 
 import bisect
+import sys
 import threading
 from fractions import Fraction
 from pathlib import Path
@@ -46,7 +47,7 @@ def _caption(text: str, width: int, height: int, size_pct: float):
     from PySide6.QtCore import QRect, Qt
     from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
 
-    font = QFont("Segoe UI")
+    font = QFont("Helvetica Neue" if sys.platform == "darwin" else "Segoe UI")
     font.setPixelSize(max(14, int(height * size_pct)))
     font.setWeight(QFont.DemiBold)
     fm = QFontMetrics(font)

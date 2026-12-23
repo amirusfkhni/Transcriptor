@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -15,7 +16,8 @@ def config_dir() -> Path:
     """Where settings live.
 
     $TRANSCRIPTOR_CONFIG_DIR if set (handy for tests), the portable 'data' folder next to the
-    .exe, otherwise %APPDATA%\\Transcriptor on Windows and ~/.config/transcriptor elsewhere.
+    .exe, otherwise %APPDATA%\\Transcriptor on Windows, ~/Library/Application Support/Transcriptor
+    on a Mac and ~/.config/transcriptor elsewhere.
     """
     override = os.environ.get("TRANSCRIPTOR_CONFIG_DIR")
     base = os.environ.get("APPDATA")
@@ -23,6 +25,8 @@ def config_dir() -> Path:
         folder = Path(override)
     elif core.portable_dir():
         folder = core.portable_dir()
+    elif sys.platform == "darwin":
+        folder = core.mac_support_dir()
     else:
         folder = Path(base) / APP_NAME if base else Path.home() / ".config" / APP_NAME.lower()
     folder.mkdir(parents=True, exist_ok=True)
@@ -43,7 +47,7 @@ class AppConfig:
     denoise: bool = False             # turn down steady background noise before transcribing
     special_model: bool = True        # use a model made for the spoken language, when there is one
     check_updates: bool = True        # once a day, ask GitHub whether a newer version is out
-    ui_language: str = ""             # the app's own language ("" = the same as Windows)
+    ui_language: str = ""             # the app's own language ("" = the same as the system)
     last_update_check: float = 0.0
     skipped_version: str = ""         # "not this one" for an update notice
     speakers: bool = False            # label who speaks (models downloaded on first use)
@@ -68,7 +72,7 @@ class AppConfig:
     vad: bool = False
     models_dir: str = ""              # "" = default location
     # behaviour
-    keep_awake: bool = True           # stop Windows from sleeping mid-batch
+    keep_awake: bool = True           # stop the computer from sleeping mid-batch
     notify: bool = True               # desktop notification when a batch finishes
     watch: bool = False               # transcribe new recordings saved to watch_dir (while open)
     watch_dir: str = ""

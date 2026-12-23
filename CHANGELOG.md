@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Transcriptor for Mac.** A native app for macOS 14 Sonoma or later, as a disk image for Apple Silicon and one for
+  Intel Macs, built and self-tested by CI next to the Windows app and published with every release. It keeps its
+  settings and models in `~/Library/Application Support/Transcriptor` and API keys in the keychain, opens recordings
+  dropped on its Dock icon or chosen with *Open With*, shows files in the Finder, keeps the Mac awake during a batch,
+  follows the system font and accent colour, and writes shortcuts the Mac way (⌘, ⇧, ⌥). The on-this-computer
+  assistant runs on the Apple Silicon GPU through Metal. The app isn't signed by Apple yet: the first time, allow it
+  in *System Settings → Privacy & Security*.
+
 ## [1.9.0] - 2026-12-23
 
 ### Added

@@ -1,6 +1,7 @@
 """The slide-in Settings flyout."""
 
 import os
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl, Signal
@@ -439,7 +440,8 @@ class SettingsPanel(QFrame):
         self.device = ComboBox()
         self.device.addItem(tr("Automatic"), "auto")
         self.device.addItem(tr("Processor (CPU)"), "cpu")
-        self.device.addItem(tr("Graphics card (NVIDIA)"), "cuda")
+        if sys.platform != "darwin":                  # Macs have no NVIDIA cards (nor CUDA)
+            self.device.addItem(tr("Graphics card (NVIDIA)"), "cuda")
         self._field(tr("Run on"), self.device)
         self.device_hint = label("", "caption", wrap=True)
         col.addWidget(self.device_hint)
@@ -462,7 +464,7 @@ class SettingsPanel(QFrame):
         col.addWidget(self._section(tr("General")))
         self.keep_awake = ToggleSwitch()
         col.addLayout(self._switch_row(tr("Keep the computer awake"),
-                                       tr("Don't let Windows sleep while files are being transcribed."),
+                                       tr("Don't let the computer sleep while files are being transcribed."),
                                        self.keep_awake))
         col.addSpacing(8)
         self.notify = ToggleSwitch()
@@ -511,7 +513,7 @@ class SettingsPanel(QFrame):
         self.ui_language_label = label(tr("Language of the app"), "label")
         col.addWidget(self.ui_language_label)
         self.ui_language = ComboBox()
-        self.ui_language.addItem(tr("Same as Windows"), "")
+        self.ui_language.addItem(tr("Same as macOS") if sys.platform == "darwin" else tr("Same as Windows"), "")
         for code, (_english, own) in i18n.LANGUAGES.items():
             self.ui_language.addItem(own, code)
         self.ui_language.currentIndexChanged.connect(self._on_ui_language)
@@ -994,7 +996,8 @@ class SettingsPanel(QFrame):
         if needs_key and not keys.stored_safely():
             hint += tr(" The key is kept only until Transcriptor closes.")
         elif needs_key:
-            hint += tr(" The key is kept safely in Windows Credential Manager.")
+            hint += (tr(" The key is kept safely in your Mac's keychain.") if sys.platform == "darwin"
+                     else tr(" The key is kept safely in Windows Credential Manager."))
         self.ai_account_hint.setText(hint)
 
     def _open_key_page(self):
@@ -1072,7 +1075,9 @@ class SettingsPanel(QFrame):
             return
         if self._gpu is None:
             self._gpu = core.gpu_available()
-        if c.device == "cpu":
+        if sys.platform == "darwin":
+            text = tr("Transcribes on the Mac's own processor.")
+        elif c.device == "cpu":
             text = tr("Works on every computer.")
         elif self._gpu:
             text = tr("An NVIDIA graphics card was found; it is used if its CUDA libraries are installed.")

@@ -172,7 +172,7 @@ _PAGE = """<!doctype html>
 @media (prefers-color-scheme: dark) {{ :root {{ --bg:#1c1c1c; --card:#262626; --text:#f2f2f2; --muted:#a0a0a0;
   --accent:#60aef0; --soft:#24384c; }} }}
 * {{ box-sizing:border-box; }}
-body {{ margin:0; background:var(--bg); color:var(--text); font:17px/1.6 "Segoe UI",system-ui,sans-serif; }}
+body {{ margin:0; background:var(--bg); color:var(--text); font:17px/1.6 "Segoe UI",-apple-system,system-ui,sans-serif; }}
 main {{ max-width:780px; margin:0 auto; padding:28px 16px 120px; }}
 h1 {{ font-size:1.5em; margin:0 0 2px; }} .sub {{ color:var(--muted); margin-bottom:24px; }}
 p {{ margin:0; padding:8px 12px; border-radius:8px; display:flex; gap:14px; }}
