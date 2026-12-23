@@ -337,14 +337,17 @@ class MainWindow(QMainWindow):
             self.stage.setCurrentWidget(page)
             if page is not self.split:
                 page.setFocus()                         # not whatever field happens to come first
-        if self.queue_card.isHidden() != asking:
-            self.queue_card.setVisible(not asking)      # asking takes the whole width
         library = self.pages.currentIndex() == 1
+        running = self.runner.is_running()
+        # a recording with nothing queued: the text being said is all there is to see
+        only_text = (not asking and not library and not self.model.items and not running
+                     and (self.recording.active or not self.record_panel.isHidden()))
+        if self.queue_card.isHidden() != (asking or only_text):
+            self.queue_card.setVisible(not (asking or only_text))      # asking takes the whole width
         self.settings_btn.setChecked(self.in_settings)
         self.ask_tab.setChecked(asking and not self.in_settings)
         self.history_tab.setChecked(library and not asking and not self.in_settings)
         self.queue_tab.setChecked(not library and not asking and not self.in_settings)
-        running = self.runner.is_running()
         self.queue_tab.set_dot(running)
         text = self.reviewing or any(e[0] == "seg" for e in self.transcript._entries)
         for w in self._head_tools:
@@ -364,7 +367,7 @@ class MainWindow(QMainWindow):
             w.setVisible(not running)
         self.run_btn.setEnabled(running and self.run_btn.text() != tr("Stopping…") or
                                 not running and bool(self.model.items))
-        self.foot.setVisible(running or links_busy or not (self.in_settings or asking or library))
+        self.foot.setVisible(running or links_busy or not (self.in_settings or asking or library or only_text))
 
     def _build_queue_card(self):
         card = self._card()
@@ -463,6 +466,9 @@ class MainWindow(QMainWindow):
         head.addWidget(self.view_title)
         self.file_label = ElidedLabel("", "muted")
         self.file_label.setMinimumWidth(10)
+        keep = self.file_label.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)               # the title stays beside the arrow, the tools at the right
+        self.file_label.setSizePolicy(keep)
         self.file_label.setContentsMargins(6, 0, 0, 0)
         head.addWidget(self.file_label, 1)
         self.find_btn = IconButton("", "search", variant="ghost", tooltip=tr("Find in the transcript  (Ctrl+F)"),
@@ -1273,6 +1279,7 @@ class MainWindow(QMainWindow):
         self.recording.stop()
         self.record_panel.finish()
         self.transcript.clear_drafts()
+        self._arrange()
         self.record_btn.setText(tr("Saving…"))
         winfx.keep_awake(self.runner.is_running() and self.cfg.keep_awake)
         if error:

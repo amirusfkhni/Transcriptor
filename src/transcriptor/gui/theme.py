@@ -311,7 +311,7 @@ QListWidget#ExportList::item:disabled {{ color: {t.text_disabled}; }}
 #OnlinePanel, #RecordPanel {{ background: transparent; border: 0; border-top: 1px solid {t.divider}; }}
 #SaveBar {{ background: {css(t.accent_soft)}; border-radius: 8px; }}
 QSlider::groove:horizontal {{ height: 4px; background: {t.control_border}; border-radius: 2px; }}
-QSlider::sub-page:horizontal {{ background: {t.accent}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {t.accent}; border-radius: 2px; margin-left: 2px; }}
 QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px;
     background: {t.accent}; border: 2px solid {t.surface}; }}
 QSlider::handle:horizontal:hover {{ background: {t.accent_hover}; }}

@@ -451,3 +451,16 @@ def test_emptying_a_line_deletes_it(window, finished):
     assert view.model.rowCount() == count - 1 and view.model.rows[0]["text"] == second
     view.undo()
     assert view.model.rowCount() == count and not view.dirty
+
+
+def test_a_new_theme_keeps_the_text_size(window, finished):
+    from transcriptor.gui.theme import theme
+    media, outs = finished
+    review = open_review(window, media, outs)
+    review.set_view(22, True)
+    mode = theme.mode
+    try:
+        theme.set_mode("light" if theme.dark else "dark")
+        pump(lambda: review.table.font().pixelSize() == 22)
+    finally:
+        theme.set_mode(mode)

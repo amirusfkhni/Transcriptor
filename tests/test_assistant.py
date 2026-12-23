@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
 import pytest
+from PySide6.QtCore import Qt
 
 from test_review import finished, open_review, pump  # noqa: F401  (fixtures)
 from transcriptor import assistant as A
@@ -451,3 +452,5 @@ def test_the_translation_tab_shows_sentences(window, finished, scripted):  # noq
     assert page.lines == ["ES Hello there, my friend.", "ES This is a tset."]
     assert page.table.rowCount() == 2 and page.translated_segments()[0][:2] == (0.0, 2.0)
     assert A.load_results(media)["translations"]["es"]["groups"] == [[0, 1], [2, 2]]
+    page.set_playhead(3.0)
+    assert [page.table.item(r, 2).data(Qt.BackgroundRole) is not None for r in (0, 1)] == [False, True]

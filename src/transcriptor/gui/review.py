@@ -933,6 +933,9 @@ class ReviewView(QWidget):
         self._loop_row = -1
         self._matches, self._match = [], -1
         self.player = AudioPlayer(self)
+        self._view = None
+        self._new_theme = QTimer(self, singleShot=True, interval=0, timeout=lambda: self.set_view(*self._view))
+        theme.changed.connect(self._on_theme)
         self.player.ready.connect(self._on_ready)
         self.player.position.connect(self._on_position)
         self.player.playing_changed.connect(self._on_playing)
@@ -1188,6 +1191,8 @@ class ReviewView(QWidget):
         for b in (self.undo_btn, self.redo_btn, self.tools_btn):
             b.setVisible(name == "transcript")
         self._refresh_back_button()
+        if name == "translation":
+            self.translation.set_playhead(self.playhead)
         self.tab_changed.emit(name)
 
     def resizeEvent(self, e):
@@ -1389,7 +1394,13 @@ class ReviewView(QWidget):
         return f"{core.format_clock(seconds)} / {core.format_clock(self.player.duration)}"
 
     # -- view ------------------------------------------------------------------ #
+    def _on_theme(self):
+        """A new style sheet resets the table's font: put the chosen text size back."""
+        if self._view:
+            self._new_theme.start()
+
     def set_view(self, font_px: int, show_times: bool):
+        self._view = (font_px, show_times)
         f = QFont(self.font())
         f.setPixelSize(font_px)
         self.table.setFont(f)

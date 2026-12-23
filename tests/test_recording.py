@@ -275,6 +275,10 @@ def test_recording_from_the_window(window, tmp_path, monkeypatch):
     spin(lambda: window.record_panel._timer.isActive())
     rec = window.recording.recorder
     assert rec.kinds == [MIC, SYSTEM] and window.record_panel.isVisibleTo(window)
+    assert window.queue_card.isHidden() and window.foot.isHidden()      # only the text being said
+    window.show_page(1)
+    assert not window.queue_card.isHidden()                             # the Library stays within reach
+    window.show_page(0)
     spin(lambda: rec.frames > 10 * BLOCK)
     window.record_panel.mark()
     window._on_live_text("draft", {"lines": [(0.0, "Good mor")]})

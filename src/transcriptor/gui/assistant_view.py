@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QStackedWidget,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -581,6 +582,16 @@ class SummaryPage(_Page):
             self._render()
 
 
+class _Row(QStyledItemDelegate):
+    """Tints the line being played: the style sheet would paint over an item's own background."""
+
+    def paint(self, painter, option, index):
+        tint = index.data(Qt.BackgroundRole)
+        if tint is not None:
+            painter.fillRect(option.rect, tint)
+        super().paint(painter, option, index)
+
+
 class TranslationPage(_Page):
     """The transcript in another language, line by line, with the original beside it."""
 
@@ -658,6 +669,9 @@ class TranslationPage(_Page):
         hh.setSectionResizeMode(2, QHeaderView.Stretch)
         self.table.setColumnWidth(0, 64)
         self.table.cellClicked.connect(self._on_click)
+        self.table.setItemDelegate(_Row(self.table))
+        self._fit_soon = QTimer(self, singleShot=True, interval=60, timeout=self._fit_rows)
+        hh.sectionResized.connect(lambda *_: self._fit_soon.start())      # the texts wrap differently now
         self.stack.addWidget(self.table)
         self.col.addWidget(self.stack, 1)
 
@@ -752,7 +766,7 @@ class TranslationPage(_Page):
         """Tall enough for every wrapped line, plus the padding around the text."""
         for row in (range(self.table.rowCount()) if rows is None else rows):
             self.table.resizeRowToContents(row)
-            self.table.setRowHeight(row, self.table.rowHeight(row) + 16)
+            self.table.setRowHeight(row, self.table.rowHeight(row) + 8)
 
     def _busy_changed(self, busy):
         self.target.setEnabled(not busy)
