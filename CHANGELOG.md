@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Learns the names you correct.** Fix a name, an acronym or a technical term in a transcript, save, and it joins
+  *Names and terms*, so the next recording gets it right. Turn it off with *Learn from my corrections* in Settings.
+
 ## [1.9.0] - 2026-12-23
 
 ### Added

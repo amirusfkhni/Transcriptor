@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, core, exports, history, links, live, online, recording, video
+from .. import APP_NAME, core, exports, history, links, live, online, recording, terms, video
 from ..config import AppConfig
 from ..i18n import tr
 from . import icons, winfx
@@ -1104,7 +1104,16 @@ class MainWindow(QMainWindow):
     # -- correcting a transcript ------------------------------------------------ #
     def _on_edits_saved(self, written):
         n = len(written)
-        self.toast.show_message(tr("Saved your corrections to {n} file{value}").format(n=n, value='s' if n != 1 else ''), "ok")
+        text = tr("Saved your corrections to {n} file{value}").format(n=n, value='s' if n != 1 else '')
+        added = []
+        if self.cfg.learn_terms and self.review.taught:
+            self.cfg.prompt, added = terms.add(self.cfg.prompt, self.review.taught)
+        if added:
+            self.cfg.save()
+            self.settings_panel.prompt.setText(self.cfg.prompt)
+            names = ", ".join(added[:3]) + ("…" if len(added) > 3 else "")
+            text += "  ·  " + tr("Next time I'll know {names}").format(names=names)
+        self.toast.show_message(text, "ok", 4500 if added else 2600)
 
     def _on_outputs_renamed(self, media, outputs):
         """A transcript's files were renamed: the open review saves under the new names."""

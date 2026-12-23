@@ -76,7 +76,7 @@ Pick it from the list next time; the bin deletes it.
 | **Quality** | *Fast*, *Balanced* (recommended) or *Best*. See [quality and models](#quality-and-models). *Custom* lets you pick the model and the speed yourself. |
 | **Spoken language** | *Auto-detect*, or the language of your recordings for slightly better results on short or noisy clips. |
 | **Result** | *Same language*, or speech in any language written in *English*. |
-| **Names and terms** | Words Whisper may not know, such as people, places and jargon, so they come out spelled right. |
+| **Names and terms** | Words Whisper may not know, such as people, places and jargon, so they come out spelled right. When you correct a name in a transcript and save, it joins this list by itself (turn off **Learn from my corrections** to stop that). |
 | **Remove made-up text** | Leaves out lines Whisper invents over silence or music, like "Thanks for watching", and stops it repeating itself. On by default. |
 | **Reduce background noise** | Turns down a steady hum, fan, hiss or room noise before transcribing. Leave it off for clear recordings: Whisper copes with some noise by itself. |
 | **Label speakers** | Marks who is talking. See [speaker labels](#speaker-labels). Off by default. |

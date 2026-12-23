@@ -55,7 +55,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core, editing
+from .. import core, editing, terms
 from ..i18n import tr
 from . import icons
 from .assistant_view import SummaryPage, TranslationPage
@@ -1018,6 +1018,7 @@ class ReviewView(QWidget):
         self.media, self.playing_from = media, media
         self.outputs = [Path(p) for p in outputs if Path(p).exists()]
         self.language = found.meta.get("language") or None
+        self._as_saved = [t for _, _, t in found.segments]      # what a save teaches is measured from here
         self.model = ReviewModel(found, self)
         self.model.edited.connect(self._changed)
         self.model.show_unsure = getattr(self, "_show_unsure", True)
@@ -1627,6 +1628,9 @@ class ReviewView(QWidget):
         self.model.changed = False
         self._refresh_save()
         self._feed_pages()
+        now = [t for _, _, t in segments]
+        self.taught = terms.learned(self._as_saved, now, self.language)
+        self._as_saved = now
         self.saved.emit(written)
         return True
 

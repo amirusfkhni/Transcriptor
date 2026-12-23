@@ -39,6 +39,7 @@ class AppConfig:
     language: str | None = None
     task: str = "transcribe"          # or "translate" (into English)
     prompt: str = ""                  # names and terms that help recognition
+    learn_terms: bool = True          # add the names corrected in a transcript to that list
     guard: bool = True                # drop text Whisper makes up over silence and noise
     denoise: bool = False             # turn down steady background noise before transcribing
     special_model: bool = True        # use a model made for the spoken language, when there is one
@@ -135,6 +136,8 @@ class AppConfig:
             self.quality = d.quality
         if self.preset != "custom":           # hand-edited or old files: the model and speed win
             self.preset = core.preset_for(self.model, self.quality)
+        if not isinstance(self.learn_terms, bool):
+            self.learn_terms = d.learn_terms
         if not isinstance(self.guard, bool):
             self.guard = d.guard
         if self.device not in core.DEVICES:

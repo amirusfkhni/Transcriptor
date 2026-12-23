@@ -269,6 +269,9 @@ class SettingsPanel(QFrame):
         self.prompt.setClearButtonEnabled(True)
         self._field(tr("Names and terms (optional)"), self.prompt,
                     tr("Helps spell names, places and jargon that appear in the recordings."))
+        self.learn_terms = ToggleSwitch()
+        col.addLayout(self._switch_row(tr("Learn from my corrections"),
+                                       tr("When you correct a name in a transcript, it is added to the list above."), self.learn_terms))
         col.addSpacing(8)
         self.guard = ToggleSwitch()
         col.addLayout(self._switch_row(tr("Remove made-up text"),
@@ -556,7 +559,7 @@ class SettingsPanel(QFrame):
         self.model.currentIndexChanged.connect(lambda *_: self._emit())
         for combo in (self.language, self.device, self.threads, self.speaker_count):
             combo.currentIndexChanged.connect(lambda *_: self._emit())
-        for switch in (self.overwrite, self.vad, self.keep_awake, self.notify, self.guard, self.speakers,
+        for switch in (self.learn_terms, self.overwrite, self.vad, self.keep_awake, self.notify, self.guard, self.speakers,
                        self.denoise, self.special):
             switch.toggled.connect(lambda *_: self._emit())
         self.task.changed.connect(lambda *_: self._emit())
@@ -606,7 +609,7 @@ class SettingsPanel(QFrame):
     def _inputs(self):
         return (self.model, self.language, self.device, self.threads, self.overwrite, self.vad,
                 self.keep_awake, self.notify, self.task, self.quality, self.formats, self.prompt,
-                self.name_edit, self.preset, self.guard, self.speakers, self.speaker_count, self.denoise,
+                self.name_edit, self.preset, self.learn_terms, self.guard, self.speakers, self.speaker_count, self.denoise,
                 self.special)
 
     def load(self, cfg: AppConfig):
@@ -629,6 +632,7 @@ class SettingsPanel(QFrame):
         self.quality.set_value(cfg.quality)
         self.preset.set_value(cfg.preset)
         self.guard.setChecked(cfg.guard)
+        self.learn_terms.setChecked(cfg.learn_terms)
         self.denoise.setChecked(cfg.denoise)
         self.special.setChecked(cfg.special_model)
         self.ui_language.blockSignals(True)
@@ -677,6 +681,7 @@ class SettingsPanel(QFrame):
         c.notify = self.notify.isChecked()
         c.task = self.task.value() or "transcribe"
         c.guard = self.guard.isChecked()
+        c.learn_terms = self.learn_terms.isChecked()
         c.denoise = self.denoise.isChecked()
         c.special_model = self.special.isChecked()
         c.speakers = self.speakers.isChecked() and self._speakers_ok
