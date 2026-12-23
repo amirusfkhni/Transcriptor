@@ -172,3 +172,9 @@ def test_noise_reduction_reaches_the_engine(media_dir, fake_engine):
     core.run_batch(core.Settings(formats=("txt",), denoise=True), core.JobQueue([media_dir / "a.mp3"]),
                    lambda *a, **k: None, threading.Event(), eng)
     assert eng.options.get("denoise") is True
+
+
+def test_interviews_go_to_qualitative_analysis_programs():
+    text = exports.render("qda", [(0, 2, "Hello."), (2, 4.2, "Welcome."), (5, 3661.5, "Thank you.")], None, [1, 1, 2],
+                          {"speaker_names": {"1": "Ana", "2": "Ben"}})
+    assert text == "Ana: Hello. Welcome. #00:00:04-2#\n\nBen: Thank you. #01:01:01-5#\n"

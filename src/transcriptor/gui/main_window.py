@@ -447,6 +447,7 @@ class MainWindow(QMainWindow):
         col.setSpacing(0)
         head = QHBoxLayout()
         head.setContentsMargins(18, 14, 12, 4)
+        head.addStrut(38)                             # as tall with its buttons as without
         head.setSpacing(4)
         self.live_btn = IconButton(tr("Back to live"), "arrow-left", variant="link", color="accent", size=14,
                                    tooltip=tr("Go back  (Esc)"))
@@ -1620,7 +1621,7 @@ class MainWindow(QMainWindow):
             return
         self.redo.update(Path(p) for p in paths)
         for it in self.model.items:
-            if it.path in self.redo and it.status in FINISHED and not self.runner.is_running():
+            if it.path in self.redo and it.status in FINISHED:       # during a run too: it takes its turn
                 it.reset()
         self.model.refresh_all()
         self.add_paths(paths)
@@ -2367,6 +2368,11 @@ class MainWindow(QMainWindow):
                 e.ignore()
                 return
             self.runner.stop()
+        elif self.links.busy and QMessageBox.question(
+                self, tr("Quit Transcriptor"),
+                tr("A video link is still being downloaded. Quit and cancel it?")) != QMessageBox.Yes:
+            e.ignore()
+            return
         self.library.stop()
         self.recording.abandon()
         self.links.cancel_all()

@@ -29,11 +29,12 @@ EXPORTS = [
     ("time", ".timestamps.txt", "Text with timestamps", "Every line with its start and end"),
     ("tsv", ".tsv", "Spreadsheet (TSV)", "Opens in Excel or Google Sheets"),
     ("json", ".json", "JSON", "Every line and word, for programs"),
+    ("qda", ".qda.txt", "MAXQDA, ATLAS.ti, f4", "To code an interview: each paragraph with its speaker and time"),
     ("otr", ".otr", "oTranscribe", "To keep correcting in oTranscribe"),
     ("eaf", ".eaf", "ELAN", "For linguistic annotation"),
 ]
 SUFFIX = {k: s for k, s, _n, _d in EXPORTS}
-NEEDS_TIMES = {"srt", "vtt", "ass", "lrc", "time", "tsv", "json", "otr", "eaf", "html"}
+NEEDS_TIMES = {"srt", "vtt", "ass", "lrc", "time", "tsv", "json", "qda", "otr", "eaf", "html"}
 
 
 def _labelled(segments, speakers, names):
@@ -69,6 +70,8 @@ def render(fmt: str, segments, words=None, speakers=None, meta: dict | None = No
         clean = lambda x: str(x).replace("\t", " ").replace("\n", " ")  # noqa: E731
         lines = ["start\tend\tspeaker\ttext"] + [f"{s:.2f}\t{e:.2f}\t{clean(w)}\t{clean(t)}" for s, e, w, t in rows]
         return "\n".join(lines) + "\n"
+    if fmt == "qda":
+        return qda(rows)
     if fmt == "otr":
         body = "".join(f'<p><span class="timestamp" data-timestamp="{s:.1f}">{core.format_clock(s)}</span> '
                        f'{html.escape((w + ": ") if w else "")}{html.escape(t)}</p>' for s, _e, w, t in rows)
@@ -79,6 +82,24 @@ def render(fmt: str, segments, words=None, speakers=None, meta: dict | None = No
     if fmt == "html":
         return page(rows, title, meta, media if include_audio else None)
     raise ValueError(f"Unknown format {fmt!r}")
+
+
+def qda(rows) -> str:
+    """The f4 layout, which programs for qualitative analysis read with its times: one paragraph per
+    turn, the speaker first and the time it ends last, as in "Ana: Good morning. #00:00:04-2#"."""
+    turns = []
+    for s, e, who, t in rows:
+        if turns and turns[-1][0] == who and s - turns[-1][1] < 2 and e - turns[-1][3] < 60:
+            turns[-1][1] = e
+            turns[-1][2].append(t)
+        else:
+            turns.append([who, e, [t], s])
+    out = []
+    for who, end, texts, _start in turns:
+        tenths = int(round(max(end, 0) * 10))
+        stamp = f"#{tenths // 36000:02d}:{tenths // 600 % 60:02d}:{tenths // 10 % 60:02d}-{tenths % 10}#"
+        out.append(f"{who + ': ' if who else ''}{' '.join(texts)} {stamp}")
+    return "\n\n".join(out) + "\n"
 
 
 def _lrc(seconds: float) -> str:

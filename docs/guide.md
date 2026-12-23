@@ -96,7 +96,7 @@ Pick it from the list next time; the bin deletes it.
 | **Keep the computer awake** | Stops Windows from going to sleep in the middle of a long batch. |
 | **Notify me when done** | A desktop notification when a batch finishes while the window is in the background. |
 | **Watch a folder** | See [watching a folder](#watching-a-folder). |
-| **Appearance** | Light, dark or follow Windows; your accent colour; the size of the transcript text. |
+| **Appearance** | **Theme** (light, dark or the same as Windows), **Accent colour** and **Transcript text size**. |
 
 Transcription settings are locked while a batch runs. Press Stop to change them.
 
@@ -369,6 +369,7 @@ names, in any of these:
 | SRT, WebVTT, ASS | Subtitles for players, editors and Aegisub |
 | LRC | Lines that light up in music players |
 | Text with timestamps, Spreadsheet (TSV), JSON | Lists, Excel or Google Sheets, and programs |
+| MAXQDA, ATLAS.ti, f4 | To code interviews: one paragraph per turn, with the speaker and the time |
 | oTranscribe, ELAN | To carry on in oTranscribe, or for linguistic annotation |
 | **Video with subtitles** | For a video: a copy with the subtitles burned into the picture, so they show everywhere, even on sites that don't take subtitle files. Choose the text size. It takes about as long as playing the video, or less. |
 
@@ -385,8 +386,8 @@ ASS, LRC, JSON, TSV, oTranscribe, text or Word) and saves it as any of the forma
   searched, with the words around the match shown under the file. Open it and Find takes you straight to them.
 - **Tags**: right-click files and choose *Tags…* to label them, such as "Lectures" or "Week 3". Search `#lectures`
   to list them; tags and words combine, as in `#lectures thylakoid`.
-- For any file, open the transcript, show it in File Explorer, or show the original recording. Right-click for
-  *Transcribe again*, *Rename transcript…*, *Tags…* and *Remove from history*.
+- For any file, open the transcript file, its folder, or the original recording. Right-click for
+  *Transcribe again*, *Rename transcript…*, *Tags…* and *Remove from the Library*.
 
 Finished files are in the Library at once. They also stay in the queue while the app is open, until you
 remove or clear them. Removing them from the Library never deletes transcripts.
@@ -440,7 +441,9 @@ so check the moments they point to.
 ## Graphics cards
 
 With *Run on: Automatic*, Transcriptor tries an NVIDIA graphics card first and keeps it only if a quick test run
-works. That needs the CUDA 12 libraries (`cublas`, `cudnn`) and enough video memory for the model. If anything is
+works. That needs NVIDIA's CUDA 12 libraries (`cublas` and `cudnn`: install
+[CUDA Toolkit 12](https://developer.nvidia.com/cuda-12-9-0-download-archive) and
+[cuDNN 9 for CUDA 12](https://developer.nvidia.com/cudnn-downloads)) and enough video memory for the model. If anything is
 missing it quietly uses the processor and says so, and if the card fails part-way through a file it carries on from
 the same point on the processor.
 
@@ -468,7 +471,7 @@ Every release is built by the public CI workflow, and each one lists SHA-256 che
 
 | What | Installed app | Portable app |
 | --- | --- | --- |
-| Settings, history and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
+| Settings, Library and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
 | Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*) | `data\models\` |
 | Speaker models and the link helper | `%LOCALAPPDATA%\Transcriptor\speakers` and `…\tools` | `data\speakers\`, `data\tools\` |
 | Assistant and translation models | `%LOCALAPPDATA%\Transcriptor\assistant` | `data\assistant\` |

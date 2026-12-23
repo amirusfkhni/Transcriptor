@@ -55,17 +55,21 @@ models and writes every output format.
 ```
 src/transcriptor/
   core.py         the engine: models and downloads, queue, cleanup, subtitles, writers (no GUI code)
-  documents.py    Word and PDF transcripts
+  live.py         text while recording        recording.py   recording, marks and recovery
+  online.py       transcribing with OpenAI, Gemini or Groq
+  assistant.py    summaries, questions and translation, here or online
+  library.py      search by meaning and questions across the Library
   speakers.py     speaker labels (sherpa-onnx)
-  links.py        audio from video links (yt-dlp)
-  cli.py          command-line interface
-  config.py       saved preferences
-  history.py      the list of transcribed files (history.jsonl)
-  gui/            the PySide6 interface: theme, widgets, queue, history, transcript, editor and
-                  player, settings, model manager, welcome, folder watcher
+  documents.py    Word and PDF                exports.py     every other export format
+  video.py        clips and subtitled videos  links.py       audio from video links (yt-dlp)
+  history.py      what is in the Library      config.py      saved preferences
+  cli.py          the command-line tool
+  gui/            the PySide6 interface: main window, queue, Library, review and player, recording,
+                  settings, theme and widgets
 tests/            pytest suite
 scripts/          build script, PyInstaller spec, icon and screenshot generators
 installer/        Inno Setup script for the Windows installer
+licenses/         the licences of everything the download contains
 ```
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for guidelines.
