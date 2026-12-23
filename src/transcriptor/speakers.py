@@ -137,5 +137,67 @@ def assign(segments, turns: List[Turn]) -> List[int]:
     return out
 
 
+SHORTEST = 0.6                   # seconds: a shorter change of voice inside a line is more likely a mistake
+_STOP = tuple(".?!…。？！؟")
+
+
+def _voice(start: float, end: float, turns: List[Turn]) -> int | None:
+    """Who talks most between *start* and *end*; None in a silence."""
+    best, most = None, 0.0
+    for t_start, t_end, who in turns:
+        if t_start >= end:
+            break
+        shared = min(end, t_end) - max(start, t_start)
+        if shared > most:
+            best, most = who, shared
+    return best
+
+
+def _changes(words, turns: List[Turn]) -> List[int]:
+    """Where in a line another person starts talking: the numbers of those words."""
+    runs: list = []                                    # [first word, voice]
+    for i, w in enumerate(words):
+        who = _voice(w[0], w[1], turns)
+        if who is not None and (not runs or runs[-1][1] != who):
+            runs.append([i, who])
+    if len(runs) < 2:
+        return []
+    runs[0][0] = 0
+    solid: list = []
+    for n, (first, who) in enumerate(runs):
+        last = runs[n + 1][0] if n + 1 < len(runs) else len(words)
+        if words[last - 1][1] - words[first][0] >= SHORTEST and (not solid or solid[-1][1] != who):
+            solid.append([first, who])
+    cuts = []
+    for first, _ in solid[1:]:
+        # Voices are timed to a few tenths of a second. A sentence ending right there is the better place.
+        near = [i for i in (first, first - 1, first + 1, first - 2, first + 2)
+                if 0 < i < len(words) and words[i - 1][2].rstrip().endswith(_STOP)]
+        cut = near[0] if near else first
+        if cut > (cuts[-1] if cuts else 0):
+            cuts.append(cut)
+    return cuts
+
+
+def split_by_voice(segments, words, turns: List[Turn]):
+    """Split the lines in which more than one person talks, where the voice changes.
+    Lines without word timings stay whole. Returns (segments, words)."""
+    out, timed = [], []
+    for segment, ws in zip(segments, words or [None] * len(segments), strict=True):
+        cuts = _changes(ws, turns) if ws and "".join(w[2] for w in ws).strip() == segment[2] else []
+        edges = [0, *cuts, len(ws or ())]
+        parts = [ws[a:b] for a, b in zip(edges, edges[1:], strict=False)] if cuts else []
+        if not parts or not all("".join(w[2] for w in p).strip() for p in parts):
+            out.append(segment)
+            timed.append(ws)
+            continue
+        for n, part in enumerate(parts):
+            out.append((segment[0] if n == 0 else part[0][0],
+                        segment[1] if n == len(parts) - 1 else part[-1][1],
+                        "".join(w[2] for w in part).strip()))
+            timed.append(part)
+    return out, timed
+
+
 def speaker_name(n: int) -> str:
     return f"Speaker {n}" if n else ""

@@ -1855,6 +1855,7 @@ def _label_speakers(settings: Settings, writer: TranscriptWriter, engine, media:
         return
     if stop.is_set():
         raise StopTranscription
+    writer.segments, writer.words = speakers.split_by_voice(writer.segments, writer.words, turns)
     writer.speakers = speakers.assign(writer.segments, turns)
     found = len(set(writer.speakers) - {0})
     emit('file_note', media=media, text=f"{found} speaker{'s' if found != 1 else ''} found." if found
@@ -1974,7 +1975,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             writer, retry = None, False
             opts = dict(beam_size=settings.beam_size, prompt=settings.prompt, task=settings.task,
                         **({'denoise': True} if settings.denoise else {}),
-                        words=settings.subtitles or settings.guard or settings.keep_review, guard=settings.guard)
+                        words=(settings.subtitles or settings.guard or settings.keep_review
+                               or settings.speakers >= 0), guard=settings.guard)
             guard = Guard() if settings.guard else None
             try:
                 segments, info = engine.transcribe(media, settings.language, settings.vad,

@@ -74,3 +74,21 @@ def test_command_line_asks_for_speaker_labels(media_dir, monkeypatch):
     cli.main([str(media_dir / "a.mp3"), "--speakers", "-q"])
     cli.main(["--speakers", "--people", "2", str(media_dir / "a.mp3"), "-q"])
     assert seen == [-1, 0, 2]
+
+
+def timed(text, start, each=0.3):
+    return [(start + i * each, start + (i + 1) * each, " " + w) for i, w in enumerate(text.split())]
+
+
+def test_a_line_with_two_voices_is_split_where_the_voice_changes():
+    text = "So shall we start? Yes, I have the numbers here."
+    ws = timed(text, 0.0)
+    line = [(0.0, 3.0, text)]
+    parts, words = speakers.split_by_voice(line, [ws], [(0.0, 1.4, 0), (1.5, 3.0, 1)])     # a word late: the
+    assert [p[2] for p in parts] == ["So shall we start?", "Yes, I have the numbers here."]    # sentence decides
+    assert parts[0][0] == 0.0 and parts[1][1] == 3.0 and parts[0][1] == parts[1][0] == words[1][0][0]
+    assert speakers.assign(parts, [(0.0, 1.4, 0), (1.5, 3.0, 1)]) == [1, 2]
+    # a blip of another voice, a line without word timings, and corrected text all stay whole
+    assert speakers.split_by_voice(line, [ws], [(0.0, 1.2, 0), (1.2, 1.5, 1), (1.5, 3.0, 0)]) == (line, [ws])
+    assert speakers.split_by_voice(line, None, [(0.0, 1.4, 0), (1.5, 3.0, 1)]) == (line, [None])
+    assert speakers.split_by_voice([(0.0, 3.0, "Other")], [ws], [(0.0, 1.4, 0), (1.5, 3.0, 1)])[0] == [(0.0, 3.0, "Other")]

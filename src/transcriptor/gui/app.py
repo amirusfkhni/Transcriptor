@@ -124,7 +124,7 @@ def self_test(argv) -> int:
     report = Path(argv[argv.index("--report") + 1]) if "--report" in argv else None
     lines = [f"Transcriptor {__version__} self-test", f"python {sys.version.split()[0]}",
              f"frozen={getattr(sys, 'frozen', False)}"]
-    ok = False
+    ok, work = False, None
     try:
         import os
 
@@ -254,6 +254,10 @@ def self_test(argv) -> int:
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:
         lines.append(traceback.format_exc())
+    finally:
+        if work is not None:                             # models and test files: several hundred MB
+            import shutil
+            shutil.rmtree(work, ignore_errors=True)
     lines.append("PASS" if ok else "FAIL")
     text = "\n".join(lines) + "\n"
     print(text)

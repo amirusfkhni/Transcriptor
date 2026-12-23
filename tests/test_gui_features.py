@@ -182,7 +182,9 @@ def test_self_test_passes_with_a_working_engine(tmp_path, monkeypatch, fake_engi
     from transcriptor.gui import app
     monkeypatch.setattr(core, "Engine", fake_engine)
     report = tmp_path / "report.txt"
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
     assert app.self_test(["x", "--self-test", "--report", str(report)]) == 0
+    assert not list(tmp_path.glob("transcriptor-selftest-*"))       # leaves nothing behind
     text = report.read_text(encoding="utf-8")
     assert "PASS" in text and "self test.json: ok" in text
 
