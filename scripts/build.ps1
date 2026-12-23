@@ -32,7 +32,7 @@ Write-Host "Building Transcriptor $version"
 Step "Installing build requirements"
 python -m pip install --quiet --upgrade pip
 & (Join-Path $PSScriptRoot "llama-wheel.ps1")       # llama.cpp built for every AVX2 processor
-python -m pip install --quiet -e ".[dev]"
+python -m pip install --quiet -e ".[dev]" -c scripts\build-versions.txt   # known versions, the same every time
 Check "pip install"
 
 if (-not $SkipTests) {

@@ -283,6 +283,11 @@ def main(argv=None) -> int:
         return self_test(argv)
     if "--smoke-test" in argv:
         return smoke_test()
+    if "--forget-keys" in argv:                     # the uninstaller, when asked to remove everything
+        from .. import assistant, keys, online
+        for service in {**assistant.SERVICES, **online.SERVICES}:
+            keys.put(service, "")
+        return 0
 
     from PySide6.QtGui import QFont
 
@@ -294,14 +299,21 @@ def main(argv=None) -> int:
     from .theme import theme
 
     app = create_app(argv)
+    from . import single
+    given = [a for a in argv[1:] if not a.startswith("--") and Path(a).exists()]
+    if single.hand_over(given):
+        return 0
     install_crash_handler()
     theme.start(app, cfg.theme, cfg.accent)
     app.setFont(QFont(theme.font_family, 10))
 
     # "Open with Transcriptor", a drag onto the .exe or the "Send to" menu
-    files = core.find_media_in(a for a in argv[1:] if not a.startswith("--") and Path(a).exists())
+    files = core.find_media_in(given)
     window = MainWindow(cfg, files)
     window.show()
+    listener = single.Listener(app)
+    listener.opened.connect(window.opened_again)
+    app.lastWindowClosed.connect(listener.close)
     if cfg.is_new:
         from PySide6.QtCore import QTimer
         QTimer.singleShot(300, window.show_welcome)

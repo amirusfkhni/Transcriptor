@@ -1216,6 +1216,11 @@ def sha256_of(path: Path, cancel: threading.Event | None = None) -> str:
             h.update(block)
 
 
+class DownloadError(RuntimeError):
+    """A model couldn't be fetched for an everyday reason (no internet, no space); the message says
+    what to do about it, so it is shown as it is, not as a fault in the app."""
+
+
 class IncompleteDownload(ConnectionError):
     """The connection ended before the whole file arrived (the .part file is kept)."""
 
@@ -1301,23 +1306,41 @@ def _retryable(exc: BaseException) -> bool:
 RETRY_DELAYS = (2, 4, 8, 15)              # seconds: rides out a Wi-Fi switch or a short outage
 
 
-def _with_retries(action, cancel: threading.Event | None, on_retry=None):
-    """Run *action*, retrying network errors with growing pauses (Stop still works)."""
-    for attempt, delay in enumerate((*RETRY_DELAYS, None)):
+def _with_retries(action, cancel: threading.Event | None, on_retry=None, moved: Callable[[], int] | None = None):
+    """Run *action*, retrying network errors with growing pauses (Stop still works). With *moved*
+    (bytes so far), an attempt that got further starts the count again: a weak connection that
+    keeps dropping still finishes a big download."""
+    attempt = 0
+    while True:
+        before = moved() if moved else 0
         try:
             return action()
         except StopTranscription:
             raise
         except Exception as exc:
+            if moved and moved() > before + (1 << 20):
+                attempt = 0
+            delay = RETRY_DELAYS[attempt] if attempt < len(RETRY_DELAYS) else None
             if delay is None or not _retryable(exc):
                 raise
+            attempt += 1
             if on_retry:
-                on_retry(attempt + 1, delay, exc)
+                on_retry(attempt, delay, exc)
             end = time.monotonic() + delay
             while time.monotonic() < end:
                 if cancel is not None and cancel.is_set():
                     raise DownloadCancelled from None
                 time.sleep(0.2)
+
+
+def _need_space(folder: Path, size: int) -> None:
+    """Stop before a download that can't fit (*size* bytes still to come), not at 95% of it."""
+    try:
+        free = shutil.disk_usage(folder).free
+    except OSError:
+        return
+    if size and free < size + (200 << 20):
+        raise OSError(28, f"No space left on device: {free >> 20} MB free, {(size >> 20) + 200} MB needed")
 
 
 def _friendly_download_error(name: str, exc: BaseException) -> str:
@@ -1330,7 +1353,8 @@ def _friendly_download_error(name: str, exc: BaseException) -> str:
                 "connection and try again. A model is only downloaded once; after that "
                 "Transcriptor works fully offline.")
     if "no space" in low or "errno 28" in low:
-        return f"Not enough disk space to download the {model_label(name)} model ({model_size_mb(name)} MB)."
+        return (f"Not enough disk space to download the {model_label(name)} model ({model_size_mb(name)} MB). "
+                "Free some space, or choose a smaller model or another models folder in Settings.")
     return f"Could not download the {model_label(name)} model: {text}"
 
 
@@ -1399,21 +1423,22 @@ def download_model(name: str, models_dir: Path | None = None,
                     progress(min(done[0], total), total)
 
             on_bytes(0)
+            _need_space(target, total - done[0])
             for fname, size, sha in sorted(files, key=lambda f: f[0] == "model.bin"):
                 if not (target / fname).exists():
                     url = f"{_hub()}/{repo}/resolve/main/{fname}"
                     _with_retries(lambda u=url, f=fname, sz=size, h=sha:
                                   _fetch(u, target / f, on_bytes, cancel, sz, h, on_check),
-                                  cancel, on_retry)
+                                  cancel, on_retry, lambda: done[0])
             (target / MANIFEST).write_text(json.dumps(
                 {"repo": repo, "files": {f: s for f, s, _ in files},
                  "sha256": {f: h for f, _, h in files if h}}, indent=1), encoding="utf-8")
         except StopTranscription:
             raise
         except Exception as exc:
-            raise RuntimeError(_friendly_download_error(name, exc)) from exc
+            raise DownloadError(_friendly_download_error(name, exc)) from exc
         if not is_downloaded(name, models_dir):
-            raise RuntimeError(f"The {model_label(name)} model download is incomplete. Please try again.")
+            raise DownloadError(f"The {model_label(name)} model download is incomplete. Please try again.")
         return target
     finally:
         lock.release()
@@ -1461,6 +1486,7 @@ def download_files(repo: str, names, target: Path, progress: Callable[[int, int]
             if progress:
                 progress(max(done[0], 0), total)
 
+        _need_space(target, total - folder_size(target))
         for name, size, sha in files:
             path = target / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1473,7 +1499,7 @@ def download_files(repo: str, names, target: Path, progress: Callable[[int, int]
                 on_bytes(part.stat().st_size)
             url = f"{_hub()}/{repo}/resolve/main/{name}"
             _with_retries(lambda u=url, p=path, n=size, h=sha: _fetch(u, p, on_bytes, cancel, n, h, on_check),
-                          cancel, on_retry)
+                          cancel, on_retry, lambda: done[0])
         (target / MANIFEST).write_text(json.dumps({"repo": repo, "files": {n: s for n, s, _ in files}}),
                                        encoding="utf-8")
     return target

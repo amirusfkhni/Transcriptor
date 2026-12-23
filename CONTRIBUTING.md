@@ -43,4 +43,4 @@ See [docs/development.md](docs/development.md#releasing).
 ## Reporting bugs
 
 Please use the bug report form. It asks for your Windows version, the model and settings you used, and the
-contents of `error.log` / `transcriptor.log` (*Settings → Open the settings and log folder*).
+contents of `error.log` / `transcriptor.log` (*Settings → About → Settings and log folder*).

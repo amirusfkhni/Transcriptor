@@ -27,6 +27,9 @@ class ChoiceCard(QFrame):
         self.setObjectName("ChoiceCard")
         self.setCursor(Qt.PointingHandCursor)
         self.setProperty("selected", False)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setAccessibleName(tr(core.PRESET_LABELS[key]))
+        self.setAccessibleDescription(text)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 12, 16, 12)
         lay.setSpacing(2)
@@ -48,6 +51,16 @@ class ChoiceCard(QFrame):
 
     def mousePressEvent(self, e):
         self.clicked.emit(self.key)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Space:
+            self.clicked.emit(self.key)
+        elif e.key() in (Qt.Key_Down, Qt.Key_Right):
+            self.focusNextChild()
+        elif e.key() in (Qt.Key_Up, Qt.Key_Left):
+            self.focusPreviousChild()
+        else:
+            super().keyPressEvent(e)
 
 
 class WelcomeDialog(QDialog):

@@ -297,7 +297,7 @@ Choose in *Settings → Assistant*:
 
 ### Automatically after transcribing
 
-*Settings → Assistant* can also **Summarise new transcripts** and **Translate new transcripts into** a language of
+*Settings → Assistant* can also **Summarise new transcripts** and **Translate new transcripts** into a language of
 your choice. These run in the background after each file is transcribed, one at a time, and the results are ready
 when you open the transcript.
 
@@ -318,7 +318,7 @@ choose the number: left to work it out, the app is often one off, mostly when so
 
 ## Video links
 
-Press `Ctrl+L` (or *Add files → Video link…*), paste a link to a video on YouTube or most other video sites, and press
+Press `Ctrl+L` (or the arrow beside *Add files*, then *Video link…*), paste a link to a video on YouTube or most other video sites, and press
 **Add**. You can also drag a link from your browser onto the window. Only the audio is downloaded. It goes to the
 folder you chose for transcripts, or to your Downloads folder, and is then added to the queue under the video's
 title.
@@ -374,7 +374,7 @@ names, in any of these:
 
 On the Translation tab, Export saves the translation instead.
 
-**Convert a transcript or subtitle file** (*Add files → Convert…*) opens a transcript made anywhere (SRT, WebVTT,
+**Convert a transcript or subtitle file** (the arrow beside *Add files*, then *Convert a transcript or subtitle file…*) opens a transcript made anywhere (SRT, WebVTT,
 ASS, LRC, JSON, TSV, oTranscribe, text or Word) and saves it as any of the formats above.
 
 ## Library
@@ -444,12 +444,14 @@ the same point on the processor.
 
 ## Installing, updating and uninstalling
 
-- **Installer:** installs for your user account only, without administrator rights. It adds a Start menu entry and,
+- **Installer:** installs for your account, without administrator rights (or for everyone on the computer, if you
+  choose that and have them). It adds a Start menu entry and,
   if you like, a desktop icon plus *Send to* and *Open with* entries. Uninstall from *Settings → Apps* in Windows.
 - **Portable:** unzip anywhere (a USB stick works). Settings and models stay in a `data` folder next to the `.exe`.
 
-**Updating:** run the new installer over the old version. For the portable version, unzip the new one over the old
-folder. Either way your settings, history and models are kept.
+**Updating:** run the new installer over the old version. For the portable version, delete everything in the old
+`Transcriptor` folder except `data`, then copy in what is in the new one. Either way your settings, Library and models
+are kept.
 
 **Windows warnings:** the app isn't code-signed yet.
 
@@ -472,7 +474,9 @@ Every release is built by the public CI workflow, and each one lists SHA-256 che
 | API keys for AI accounts | Windows Credential Manager | Windows Credential Manager |
 | Transcripts | next to each recording, or the folder you chose | same |
 
-The uninstaller offers to remove models, settings and history too. Your transcripts are never touched.
+The uninstaller offers to remove all this too: the models, your settings and saved API keys, and the Library with its
+folders, tags, summaries, answers and translations. A models folder you chose yourself stays. Your recordings and
+transcripts are never touched.
 
 ## Troubleshooting
 
@@ -490,7 +494,7 @@ The uninstaller offers to remove models, settings and history too. Your transcri
   Transcription*; for OpenAI, add credit on its billing page (a ChatGPT subscription doesn't include API use).
   Meanwhile, *Finish on this computer* continues the file without uploading anything.
 - **Something else went wrong.** Details are saved to `error.log` and `transcriptor.log` in the settings folder
-  (*Settings → Open the settings and log folder*). See [Reporting a problem](#reporting-a-problem).
+  (*Settings → About → Settings and log folder*). See [Reporting a problem](#reporting-a-problem).
 
 ## Reporting a problem
 

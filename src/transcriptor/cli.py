@@ -80,7 +80,7 @@ class Console:
                 print(f"\r  downloading the model: {mb:,.0f} of about {total:,.0f} MB", end="", flush=True)
         elif kind == "nothing":
             self._say("Nothing to do: every file already has a transcript.")
-        elif kind == "fatal":
+        elif kind in ("fatal", "no_model"):
             self._say(f"! {d['message']}")
         elif kind == "file_start":
             self._say(f"[{d['index'] + 1}/{d['total']}] {d['name']}")

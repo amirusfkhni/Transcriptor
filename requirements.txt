@@ -6,3 +6,4 @@ tokenizers>=0.15
 llama-cpp-python>=0.3.16
 anthropic>=0.75
 keyring>=24
+soundcard>=0.4.5

@@ -1923,7 +1923,7 @@ class MainWindow(QMainWindow):
     def on_event(self, kind: str, d: dict):
         m = self.model
         if kind in ("file_start", "file_done", "file_error", "file_cancelled", "file_partial", "online_failed",
-                    "diarizing", "speaker_download", "fatal", "done"):
+                    "diarizing", "speaker_download", "fatal", "no_model", "done"):
             self.online_panel.finish()
             self.transcript.clear_drafts()
         if kind == "loading":
@@ -1939,12 +1939,14 @@ class MainWindow(QMainWindow):
         elif kind == "download":
             if not self.downloading:
                 self.downloading = True
+                self._arrived = []
                 self.transcript.add_meta(tr("Downloading the {model_label} model ({human_mb}). This happens only once.").format(model_label = core.model_label(d['model']), human_mb = human_mb(d['total'] / 1048576)))
             frac = d["done"] / d["total"] if d["total"] else 0
             self.bar.setValue(int(frac * 1000))
             self.taskbar.set(frac)
             self.status_label.setText(tr("Downloading the {model_label} model  ·  {value:,.0f} of {value2:,.0f} MB").format(model_label=core.model_label(d['model']), value=d['done'] / 1048576, value2=d['total'] / 1048576))
-            self.stats_label.setText(f"{frac * 100:.0f}%")
+            left = self._time_left(d["done"], d["total"])
+            self.stats_label.setText(f"{frac * 100:.0f}%" + (tr("   ·   about {time} left").format(time=left) if left else ""))
         elif kind == "speaker_download":
             frac = d["done"] / d["total"] if d["total"] else 0
             self.bar.setValue(int(frac * 1000))
@@ -1956,6 +1958,10 @@ class MainWindow(QMainWindow):
         elif kind == "nothing":
             self.transcript.add_meta(tr("Nothing to do: every file already has a transcript."))
             self.status_label.setText(tr("Nothing to do"))
+        elif kind == "no_model":
+            self.transcript.add_result(d["message"], ok=False)
+            self.status_label.setText(tr("The model couldn't be downloaded"))
+            self._offer_retry(d["message"])
         elif kind == "fatal":
             self.transcript.add_result(d["message"].strip().splitlines()[-1], ok=False)
             self.status_label.setText(tr("Failed"))
@@ -2164,6 +2170,37 @@ class MainWindow(QMainWindow):
         popup.add(message, details, settings)
         popup.show()
         popup.raise_()
+
+    def _time_left(self, done: int, total: int) -> str:
+        """How long the rest of a download takes at the speed of the last 20 seconds."""
+        now = time.monotonic()
+        self._arrived = [(t, b) for t, b in self._arrived if now - t < 20 and b <= done] + [(now, done)]
+        t0, b0 = self._arrived[0]
+        if now - t0 < 4 or done <= b0:
+            return ""
+        return core.format_duration(max(1, round((total - done) * (now - t0) / (done - b0))))
+
+    def _offer_retry(self, message: str):
+        """No internet or no space for a model: nothing is broken, so say what to do and try again."""
+        box = self._retry_box = QMessageBox(QMessageBox.Information, tr("The model couldn't be downloaded"), message,
+                                            QMessageBox.NoButton, self)
+        again = box.addButton(tr("Try again"), QMessageBox.AcceptRole)
+        box.addButton(tr("Close"), QMessageBox.RejectRole)
+        box.setDefaultButton(again)
+        box.setAttribute(Qt.WA_DeleteOnClose)
+        again.clicked.connect(lambda: QTimer.singleShot(0, self.start))
+        box.open()
+
+    def opened_again(self, paths: list):
+        """The app was started again, maybe with files ("Send to"): this window takes them."""
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        files = core.find_media_in(paths)
+        if files:
+            self._go(0)
+            self.add_paths(files)
 
     def _tell_problem(self, message: str, details: str):
         self.problem(message, details)

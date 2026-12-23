@@ -120,21 +120,33 @@ Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithList\{#AppExe}"; ValueType: n
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
-// On uninstall, offer to remove the downloaded models (they can be several GB) and settings.
+// On uninstall, offer to remove everything Transcriptor keeps: models (several GB), settings, the Library and keys.
+var
+  DeleteAll: Boolean;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Models, Settings: String;
+  Code: Integer;
 begin
-  if CurUninstallStep = usPostUninstall then
+  Models := ExpandConstant('{localappdata}\Transcriptor');
+  Settings := ExpandConstant('{userappdata}\Transcriptor');
+  if CurUninstallStep = usUninstall then
   begin
-    Models := ExpandConstant('{localappdata}\Transcriptor');
-    Settings := ExpandConstant('{userappdata}\Transcriptor');
+    DeleteAll := False;
     if (DirExists(Models) or DirExists(Settings)) and not UninstallSilent then
-      if MsgBox('Also delete the downloaded speech and assistant models, and your Transcriptor settings and history?' #13#10#13#10 +
-                'Your transcripts are not affected.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-      begin
-        DelTree(Models, True, True, True);
-        DelTree(Settings, True, True, True);
-      end;
+      DeleteAll := MsgBox('Also delete everything Transcriptor keeps on this computer?' #13#10#13#10 +
+                '- the downloaded speech and assistant models' #13#10 +
+                '- your settings, and any saved API keys' #13#10 +
+                '- the Library: its list, folders and tags, and your summaries, answers and translations' #13#10#13#10 +
+                'Your recordings and transcripts are not touched. Choose No to keep all this for next time.',
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    if DeleteAll then
+      Exec(ExpandConstant('{app}\{#AppExe}'), '--forget-keys', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+  if (CurUninstallStep = usPostUninstall) and DeleteAll then
+  begin
+    DelTree(Models, True, True, True);
+    DelTree(Settings, True, True, True);
   end;
 end;

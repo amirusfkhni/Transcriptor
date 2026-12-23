@@ -35,6 +35,8 @@ class BatchRunner(QObject):
     def _run(self, settings, jobs):
         try:
             core.run_batch(settings, jobs, self._emit, self.stop_event, self.engine)
+        except core.DownloadError as exc:
+            self._emit("no_model", message=str(exc))
         except Exception:
             self._emit("fatal", message=traceback.format_exc())
         finally:

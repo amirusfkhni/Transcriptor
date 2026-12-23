@@ -202,6 +202,7 @@ QCheckBox {{ spacing: 8px; }}
 #ModelRow[current="true"] {{ border: 1px solid {t.accent}; }}
 #ChoiceCard {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; }}
 #ChoiceCard:hover {{ border: 1px solid {t.control_border}; }}
+#ChoiceCard:focus {{ border: 2px solid {t.accent}; }}
 #ChoiceCard[selected="true"] {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent}; }}
 #FindBar {{ background: transparent; border-top: 1px solid {t.divider}; }}
 QLabel[role="badge"] {{ font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9px;

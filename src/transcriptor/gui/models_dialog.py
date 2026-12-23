@@ -252,8 +252,11 @@ class ModelsDialog(QDialog):
 
     def delete(self, name):
         size = human_mb(core.folder_size(core.model_dir(name, self.cfg.models_path)) / 1048576)
+        shared = core.find_cached_model(name) is not None
         if QMessageBox.question(self, tr("Delete model"),
-                                tr("Delete the {model_label} model ({size})?\nIt will be downloaded again the next time it is needed.").format(model_label=core.model_label(name), size=size)) != QMessageBox.Yes:
+                                tr("Delete the {model_label} model ({size})?\nIt will be downloaded again the next time it is needed.").format(model_label=core.model_label(name), size=size) +
+                                ("\n\n" + tr("Other programs that use Whisper share this copy; it is deleted for them too.")
+                                 if shared else "")) != QMessageBox.Yes:
             return
         if self.parent() is not None and hasattr(self.parent(), "release_model"):
             self.parent().release_model(name)          # free the file so Windows lets us delete it

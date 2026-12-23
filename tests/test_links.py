@@ -96,3 +96,26 @@ def test_network_trouble_is_explained_plainly(tmp_path, monkeypatch):
     monkeypatch.setattr(links, "helper_command", lambda: [sys.executable, str(script)])
     with pytest.raises(links.LinkError, match="Check your internet connection"):
         links.fetch_audio("https://example.com/v", tmp_path)
+
+
+def test_only_the_published_helper_is_run(tmp_path, monkeypatch):
+    import hashlib
+    import io
+
+    monkeypatch.setenv("TRANSCRIPTOR_DATA_DIR", str(tmp_path))
+    program = b"p" * 1_200_000
+    digest = [hashlib.sha256(program).hexdigest()]
+
+    class Reply(io.BytesIO):
+        headers = {}
+
+    def answer(url, *a, **k):
+        return Reply(f"{digest[0]}  {links.helper_name()}\n".encode() if url.endswith("SUMS") else program)
+    monkeypatch.setattr(links.core, "_open", answer)
+    links.ensure_helper()
+    assert links.helper_path().read_bytes() == program
+    links.helper_path().unlink()
+    digest[0] = "0" * 64
+    with pytest.raises(links.LinkError, match="damaged"):
+        links.ensure_helper()
+    assert not links.helper_path().exists()

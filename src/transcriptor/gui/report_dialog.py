@@ -50,7 +50,7 @@ class ReportDialog(QDialog):
         root.setContentsMargins(24, 20, 24, 18)
         root.setSpacing(8)
         root.addWidget(label(tr("Report a problem"), "title"))
-        intro = tr("Tell the developer what went wrong. You can read everything that will be sent below; your recordings and transcripts are never included.")
+        intro = tr("Tell the developer what went wrong. You can read everything that will be sent below; your recordings and transcripts are never included. It is delivered by a form service, Formspree.")
         root.addWidget(label(intro, "muted", wrap=True))
         if message:
             root.addSpacing(2)

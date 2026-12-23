@@ -45,6 +45,6 @@ body:
     attributes:
       label: Logs
       description: >
-        Open Settings → "Open the settings and log folder" and paste the contents of error.log and
+        Open Settings → About → Settings and log folder and paste the contents of error.log and
         transcriptor.log (if they exist).
       render: text

@@ -1,6 +1,7 @@
 """The Settings page: sections on the left, their cards on the right, and a search over all of them."""
 
 import os
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
@@ -89,6 +90,8 @@ def agree_to_upload(parent, cfg, service: str) -> bool:
 
 
 RELEASES_URL = REPO_URL + "/releases/latest"
+GUIDE_URL = REPO_URL + "/blob/main/docs/guide.md"
+NOTICES_URL = REPO_URL + "/blob/main/licenses/THIRD-PARTY-NOTICES.md"
 
 
 def human_mb(mb: float) -> str:
@@ -527,13 +530,25 @@ class SettingsPanel(QFrame):
             SettingRow(tr("New versions"), tr("What changed, and the newest download."),
                        button(tr("Open"), "download", page(RELEASES_URL)), words="update"),
             SettingRow(tr("Source code"), tr("The project's page on GitHub."),
-                       button(tr("Open"), "github", page(REPO_URL)))]),
+                       button(tr("Open"), "github", page(REPO_URL))),
+            SettingRow(tr("Licences"), tr("The open-source software and models Transcriptor is built on."),
+                       button(tr("Open"), "file-audio", self._open_licences), words="license credits")]),
             SettingGroup(tr("Help"), [
+                SettingRow(tr("User guide"), tr("Every feature explained, with shortcuts and troubleshooting."),
+                           button(tr("Open"), "file-audio", page(GUIDE_URL)), words="help manual documentation shortcuts"),
                 SettingRow(tr("Report a problem"), tr("Tell the developer what went wrong. You see everything that is sent."),
                            button(tr("Report"), "bug", self.report_problem.emit), words="bug help"),
                 SettingRow(tr("Settings and log folder"), tr("Where Transcriptor keeps its settings, library and log."),
                            button(tr("Open"), "folder",
                                   lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_dir())))))])]
+
+    @staticmethod
+    def _open_licences():
+        here = Path(getattr(sys, "_MEIPASS", "")) / "licenses" / "THIRD-PARTY-NOTICES.md"
+        if getattr(sys, "frozen", False) and here.parent.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(here.parent)))
+        else:
+            QDesktopServices.openUrl(QUrl(NOTICES_URL))
 
     def _connect(self):
         self.ai_where.changed.connect(lambda *_: self._ai_emit())

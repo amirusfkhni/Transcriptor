@@ -20,7 +20,9 @@ Nothing is uploaded, unless you choose to use your own online account.
 
 - **Accurate transcripts in about 100 languages**, using OpenAI's Whisper speech models. It detects the language by
   itself, or translates any language into English.
-- **Private.** Everything runs on your computer. It only goes online to download a model, once.
+- **Private.** Everything runs on your computer. It goes online only to download
+  models (once), to check for a new version (you can turn that off), and for links, reports and online accounts you
+  choose to use.
 - **Or online, with your own account.** On a slow computer, let OpenAI, Google Gemini or Groq transcribe instead,
   with your own API key. It's off until you choose it, asks before the first upload, and you can keep any recording
   on your computer. If the service stops working mid-file, it finishes on your computer from where it stopped.
@@ -68,6 +70,9 @@ Under *Assets* on that page, pick one:
 - **`Transcriptor-…-setup.exe`** (recommended): installs in seconds, no administrator rights needed.
 - **`Transcriptor-…-portable.zip`**: no installation. Unzip anywhere and run `Transcriptor.exe`.
 
+You need 64-bit Windows 10 or 11 and about 3 GB of free space (the app is 400 MB, the recommended model 1.6 GB). The
+assistant on your computer also needs a processor from about 2013 or later.
+
 To update, run the new installer: your settings, Library and downloaded models are kept.
 
 > **Windows may warn you** because the app isn't code-signed yet. If you see "Windows protected your PC", click
@@ -98,7 +103,8 @@ search box to find any setting: file names, speaker labels, a watched folder, th
 Built on [OpenAI Whisper](https://github.com/openai/whisper), [faster-whisper](https://github.com/SYSTRAN/faster-whisper),
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [llama.cpp](https://github.com/ggml-org/llama.cpp) with
 [Qwen3](https://huggingface.co/Qwen), Meta's [NLLB-200](https://ai.meta.com/research/no-language-left-behind/)
-translation model (CC BY-NC 4.0, downloaded only if you translate), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and
-[Qt for Python](https://doc.qt.io/qtforpython-6/). Transcriptor is an independent project, not affiliated with OpenAI.
+translation model (CC BY-NC 4.0, downloaded only if you translate), [yt-dlp](https://github.com/yt-dlp/yt-dlp),
+[Qt for Python](https://doc.qt.io/qtforpython-6/), [PyAV](https://github.com/PyAV-Org/PyAV) and [FFmpeg](https://ffmpeg.org). Transcriptor is an independent project, not affiliated with OpenAI.
 
-[MIT License](LICENSE) © 2026 amirusfkhni
+[MIT License](LICENSE) © 2026 amirusfkhni. The Windows downloads include GPL-licensed video encoders and are shared under
+the GPL v3; see [the licences of everything inside](licenses/THIRD-PARTY-NOTICES.md).

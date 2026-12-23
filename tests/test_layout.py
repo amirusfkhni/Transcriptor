@@ -77,3 +77,39 @@ def test_a_recent_transcript_opens_from_the_start_page(window, media_dir):
     assert [row.text() for row in window.home._made] == ["a"]
     window.home._made[0].click()
     assert window.reviewing and window.shown[0] == media and window.history_tab.isChecked()
+
+
+def test_a_second_start_hands_its_files_to_the_open_window(window, media_dir, monkeypatch):
+    import os
+    import subprocess
+    import sys
+    import time
+
+    from PySide6.QtCore import QCoreApplication
+
+    from transcriptor.gui import single
+    monkeypatch.setattr(single, "config_dir", lambda: media_dir)
+    assert not single.hand_over([])                              # nobody there yet
+    listener = single.Listener()
+    listener.opened.connect(window.opened_again)
+    window._go(1)
+    code = ("import sys; from PySide6.QtCore import QCoreApplication; app = QCoreApplication([]); "
+            "from transcriptor.gui import single; sys.exit(0 if single.hand_over(sys.argv[1:]) else 3)")
+    env = {**os.environ, "TRANSCRIPTOR_CONFIG_DIR": str(media_dir),
+           "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+    other = subprocess.Popen([sys.executable, "-c", code, str(media_dir / "a.mp3")], env=env)
+    end = time.time() + 30
+    while other.poll() is None and time.time() < end:
+        QCoreApplication.processEvents()
+        time.sleep(0.01)
+    listener.close()
+    assert other.returncode == 0 and [it.path.name for it in window.model.items] == ["a.mp3"]
+    assert window.pages.currentIndex() == 0
+
+
+def test_no_internet_is_not_shown_as_a_crash(window, media_dir):
+    window.add_paths(core.find_media_files(media_dir))
+    window.on_event("no_model", {"message": "Check your internet connection"})
+    assert getattr(window, "_popup", None) is None and window._retry_box.isVisible()
+    assert "internet" in window._retry_box.text()
+    window._retry_box.close()

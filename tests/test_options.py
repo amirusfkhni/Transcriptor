@@ -541,3 +541,29 @@ def test_long_recordings_are_transcribed_in_parts(monkeypatch):
 def test_short_recordings_are_one_part():
     import numpy as np
     assert core.split_points(np.zeros(core.SAMPLE_RATE * 60 * 14, dtype=np.float32)) == [(0, core.SAMPLE_RATE * 840)]
+
+
+def test_a_weak_connection_that_keeps_moving_never_gives_up(monkeypatch):
+    monkeypatch.setattr(core, "RETRY_DELAYS", (0.0, 0.0))
+    got = [0]
+
+    def drops():
+        got[0] += 5 << 20
+        if got[0] < 60 << 20:
+            raise core.IncompleteDownload("dropped")
+        return "done"
+    assert core._with_retries(drops, None, None, lambda: got[0]) == "done"
+    tries = []
+
+    def dead():
+        tries.append(1)
+        raise core.IncompleteDownload("dropped")
+    with pytest.raises(core.IncompleteDownload):
+        core._with_retries(dead, None, None, lambda: 0)
+    assert len(tries) == 3
+
+
+def test_a_download_that_cannot_fit_stops_at_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(core.shutil, "disk_usage", lambda p: type("U", (), {"free": 100 << 20})())
+    with pytest.raises(OSError, match="No space"):
+        core._need_space(tmp_path, 1 << 30)

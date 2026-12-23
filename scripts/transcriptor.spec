@@ -14,6 +14,22 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 ROOT = Path(SPECPATH).resolve().parent
 VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "src/transcriptor/__init__.py").read_text()).group(1)
 
+
+
+def package_licences():
+    """The licence texts of every Python package installed for the build, one folder each."""
+    from importlib.metadata import distributions
+    found = []
+    for dist in distributions():
+        for f in dist.files or []:
+            if re.search(r"(licen[cs]e|copying|notice|authors)[^/\\]*$", str(f), re.I) and ".dist-info" in str(f) \
+                    and not str(f).endswith(".py"):
+                path = Path(dist.locate_file(f))
+                if path.is_file():
+                    found.append((str(path), f"licenses/packages/{dist.metadata['Name']}"))
+    return found
+
+
 datas, binaries, hiddenimports = [], [], []
 # Packages with native libraries or data files that PyInstaller can't discover by itself.
 for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av", "sherpa_onnx", "llama_cpp", "soundcard"):
@@ -23,6 +39,10 @@ for pkg in ("faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av", 
     hiddenimports += h
 datas += collect_data_files("certifi")
 datas += [(str(ROOT / "src" / "transcriptor" / "locales"), "transcriptor/locales")]   # interface translations
+datas += [(str(ROOT / "LICENSE"), "licenses")] + [(str(f), "licenses") for f in (ROOT / "licenses").iterdir()]
+datas += package_licences()
+datas = [d for d in datas if not d[0].lower().endswith(".lib")]            # for linking against, never loaded
+binaries = [b for b in binaries if not b[0].lower().endswith(".lib")]
 hiddenimports += collect_submodules("huggingface_hub")   # imported lazily by faster_whisper
 hiddenimports += collect_submodules("keyring.backends")  # found by entry point, invisible to PyInstaller
 hiddenimports += ["win32ctypes.core", "anthropic"]

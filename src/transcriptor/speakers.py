@@ -15,9 +15,9 @@ from . import core
 
 _RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 SEGMENTATION = (_RELEASES + "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
-                "segmentation.onnx", 6_000_000)
+                "segmentation.onnx", "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488", 6_960_000)
 EMBEDDING = (_RELEASES + "speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
-             "embedding.onnx", 25_000_000)
+             "embedding.onnx", "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b", 28_300_000)
 DOWNLOAD_MB = 35
 COUNTS = (0, 2, 3, 4, 5, 6)              # 0 = work it out
 
@@ -38,7 +38,7 @@ def models_dir() -> Path:
 
 
 def models_ready() -> bool:
-    return all((models_dir() / name).is_file() for _, name, _ in (SEGMENTATION, EMBEDDING))
+    return all((models_dir() / name).is_file() for _, name, _, _ in (SEGMENTATION, EMBEDDING))
 
 
 def ensure_models(progress: Callable[[int, int], None] | None = None,
@@ -47,9 +47,9 @@ def ensure_models(progress: Callable[[int, int], None] | None = None,
     folder = models_dir()
     folder.mkdir(parents=True, exist_ok=True)
     todo = [m for m in (SEGMENTATION, EMBEDDING) if not (folder / m[1]).is_file()]
-    total = sum(m[2] for m in todo)
+    total = sum(m[3] for m in todo)
     done = 0
-    for url, name, smallest in todo:
+    for url, name, digest, _size in todo:
         part = folder / (name + ".part")
         try:
             with core._open(url, timeout=60) as r, open(part, "wb") as f:
@@ -62,9 +62,9 @@ def ensure_models(progress: Callable[[int, int], None] | None = None,
                     f.write(block)
                     done += len(block)
                     if progress:
-                        progress(done, total)
-            if part.stat().st_size < smallest:
-                raise OSError("cut off")
+                        progress(min(done, total), total)
+            if core.sha256_of(part, cancel) != digest:
+                raise OSError("cut off or damaged")
             if url.endswith(".tar.bz2"):                  # the segmentation model comes packed
                 with tarfile.open(part, "r:bz2") as tar:
                     member = next(m for m in tar.getmembers() if m.name.endswith("/model.onnx"))

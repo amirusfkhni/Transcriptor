@@ -21,7 +21,7 @@ REPORT_ENDPOINT = "https://formspree.io/f/xaejnkon"
 LOG_LINES = 60
 SETTINGS = ("preset", "model", "quality", "language", "task", "device", "threads", "formats", "vad", "guard",
             "speakers", "speaker_count", "assistant", "local_model", "service", "auto_summary", "auto_translate",
-            "theme", "playback_rate")
+            "theme", "playback_rate", "online", "online_models", "denoise")
 
 
 def endpoint() -> str:

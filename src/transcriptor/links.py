@@ -50,6 +50,16 @@ def _hidden():
     return {"creationflags": 0x08000000} if sys.platform == "win32" else {}
 
 
+def _published_sum() -> str:
+    """The SHA-256 its makers list for the newest helper."""
+    with core._open(RELEASES + "SHA2-256SUMS", timeout=30) as r:
+        for line in r.read(1 << 20).decode("ascii", "replace").splitlines():
+            digest, _, name = line.partition("  ")
+            if name.strip().lstrip("*") == helper_name() and re.fullmatch(r"[0-9a-f]{64}", digest):
+                return digest
+    raise LinkError(tr("Could not check the helper that reads video links. Please try again later."))
+
+
 def ensure_helper(progress: Callable[[int, int], None] | None = None,
                   cancel: threading.Event | None = None) -> None:
     """Fetch the helper if it isn't there yet, or let it update itself once a day."""
@@ -68,6 +78,7 @@ def ensure_helper(progress: Callable[[int, int], None] | None = None,
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
     try:
+        wanted = _published_sum()
         with core._open(RELEASES + helper_name(), timeout=60) as r, open(part, "wb") as f:
             total, done = int(r.headers.get("Content-Length") or 0), 0
             while True:
@@ -82,6 +93,9 @@ def ensure_helper(progress: Callable[[int, int], None] | None = None,
                     progress(done, total)
         if done < 1_000_000 or (total and done != total):
             raise LinkError(tr("The download of the link helper was cut off. Please try again."))
+        if core.sha256_of(part, cancel) != wanted:         # it is a program: run only what its makers published
+            part.unlink(missing_ok=True)
+            raise LinkError(tr("The link helper arrived damaged. Please try again."))
         if sys.platform != "win32":
             part.chmod(0o755)
         os.replace(part, path)
