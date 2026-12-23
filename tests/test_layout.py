@@ -99,7 +99,7 @@ def test_a_second_start_hands_its_files_to_the_open_window(window, media_dir, mo
            "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
     other = subprocess.Popen([sys.executable, "-c", code, str(media_dir / "a.mp3")], env=env)
     end = time.time() + 30
-    while other.poll() is None and time.time() < end:
+    while (other.poll() is None or not window.model.items) and time.time() < end:
         QCoreApplication.processEvents()
         time.sleep(0.01)
     listener.close()

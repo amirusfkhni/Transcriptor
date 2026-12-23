@@ -367,7 +367,7 @@ class HistoryPanel(QWidget):
         bar.setContentsMargins(10, 8, 10, 12)
         bar.setSpacing(6)
         self.open_btn = IconButton(tr("Open file"), "external", size=15, color="text", tooltip=tr("Open the transcript in its own program"))
-        self.out_btn = IconButton(tr("Show in folder"), "folder", size=15, color="text",
+        self.out_btn = IconButton(tr("Folder"), "folder", size=15, color="text",
                                   tooltip=tr("Show the transcript in its folder"))
         self.in_btn = IconButton(tr("Recording"), "file-audio", size=15, color="text",
                                  tooltip=tr("Show the original recording in its folder"))

@@ -75,6 +75,7 @@ class IconButton(QPushButton):
                  size=18, parent=None):
         super().__init__(text, parent)
         self._icon_name, self._color, self._size = icon, color, size
+        self._by_key = False                       # did the keyboard bring the focus here?
         if variant:
             self.setProperty("variant", variant)
         if icon and not text and variant in ("ghost", "toggle"):
@@ -93,8 +94,12 @@ class IconButton(QPushButton):
 
     def paintEvent(self, e):
         super().paintEvent(e)
-        if self.hasFocus():
+        if self.hasFocus() and self._by_key:
             focus_ring(self, 15 if self.property("variant") in ("chip", "pill") else 6)
+
+    def focusInEvent(self, e):
+        self._by_key = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason, Qt.ShortcutFocusReason)
+        super().focusInEvent(e)
 
     def _bold_room(self) -> int:
         if self.property("variant") not in BOLD_WHEN_CHECKED or not self.text():
@@ -889,7 +894,7 @@ class Toast(QFrame):
         color = {"info": theme.t.accent, "ok": theme.t.success, "error": theme.t.error}[kind]
         glyph = {"info": "info", "ok": "check", "error": "alert"}[kind]
         self._icon.setPixmap(icons.pixmap(glyph, color, 18, 2.0))
-        self._text.setText(text)
+        self._text.setText("\u200e" + text)             # left to right, also around a Persian file name
         self.adjustSize()
         p = self.parentWidget()
         bottom = min([p.height()] + [y for w in self.avoid if w.isVisible()

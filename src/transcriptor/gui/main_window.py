@@ -349,6 +349,7 @@ class MainWindow(QMainWindow):
         if self.body.currentWidget() is self.transcript:
             self.view_title.setText(tr("Transcript") if library and not self.transcript._entries
                                     else tr("Live transcript"))
+            self.file_label.setVisible(not library or bool(self.transcript._entries))
         # the footer: progress while there is some, else the choices for the next files
         links_busy = self.links.busy and not running
         busy = running or links_busy or self.bar.value() > 0 and not self.completed

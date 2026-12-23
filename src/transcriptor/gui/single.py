@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from ..config import config_dir
@@ -43,6 +43,7 @@ class Listener(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.sockets: list = []
         self.server = QLocalServer(self)
         self.server.setSocketOptions(QLocalServer.UserAccessOption)
         if not self.server.listen(_name()):
@@ -51,13 +52,31 @@ class Listener(QObject):
         self.server.newConnection.connect(self._connected)
 
     def close(self):
+        self.server.newConnection.disconnect(self._connected)
+        for socket in list(self.sockets):
+            socket.readyRead.disconnect(self._read_ready)
+            socket.disconnected.disconnect(self._gone)
+            socket.abort()
+            socket.deleteLater()
+        self.sockets.clear()
         self.server.close()
 
     def _connected(self):
         while (socket := self.server.nextPendingConnection()) is not None:
-            socket.readyRead.connect(lambda s=socket: self._read(s))
-            socket.disconnected.connect(socket.deleteLater)
+            socket.setParent(self)
+            self.sockets.append(socket)
+            socket.readyRead.connect(self._read_ready)
+            socket.disconnected.connect(self._gone)
             self._read(socket)
+
+    def _gone(self):
+        socket = self.sender()
+        if socket in self.sockets:
+            self.sockets.remove(socket)
+            socket.deleteLater()
+
+    def _read_ready(self):
+        self._read(self.sender())
 
     def _read(self, socket):
         if not socket.canReadLine():
@@ -68,4 +87,5 @@ class Listener(QObject):
             return
         socket.write(b"ok")
         socket.flush()
-        self.opened.emit([str(p) for p in paths] if isinstance(paths, list) else [])
+        # not from inside the socket's own signal: opening files can take a while, or show a message
+        QTimer.singleShot(0, self, lambda: self.opened.emit([str(p) for p in paths] if isinstance(paths, list) else []))
