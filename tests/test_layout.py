@@ -113,3 +113,139 @@ def test_no_internet_is_not_shown_as_a_crash(window, media_dir):
     assert getattr(window, "_popup", None) is None and window._retry_box.isVisible()
     assert "internet" in window._retry_box.text()
     window._retry_box.close()
+
+
+def _finish(window, media):
+    out = media.with_suffix(".txt")
+    out.write_text("Hello there.\n", encoding="utf-8")
+    window.on_event("file_start", {"media": media, "name": media.name, "index": 0, "total": 1})
+    window.on_event("file_done", {"media": media, "path": out, "paths": [out]})
+    return out
+
+
+def test_start_leaves_finished_files_alone(window, media_dir, monkeypatch):
+    launched = []
+    monkeypatch.setattr(window.runner, "start", lambda settings, jobs: launched.append(window.model.pending_paths()))
+    a, b = media_dir / "a.mp3", media_dir / "b.wav"
+    window.add_paths([a])
+    window.start()
+    _finish(window, a)
+    window.add_paths([b])
+    window.start()
+    first = window.model.find(a)
+    assert launched[-1] == [b] and first.status == "done" and first.outputs
+    assert window._run_counts() == (1, 0)                       # the bar is about this run only
+    window.model.find(b).status = "done"
+    count = len(launched)
+    window.start()
+    assert len(launched) == count                               # nothing left to do
+    window.cfg.formats = ["txt", "srt"]
+    window.start()
+    assert set(launched[-1]) == {a, b}                          # another format was asked for
+
+
+def test_a_finished_file_offers_to_open(window, media_dir):
+    a = media_dir / "a.mp3"
+    window.add_paths([a])
+    window.cfg.notify = False                                   # as when the window is in front
+    out = _finish(window, a)
+    window.on_event("done", {"stopped": False, "succeeded": 1})
+    assert "a" in window.toast._text.text() and not window.toast._action.isHidden()
+    window.toast._action.click()
+    assert window.reviewing and window.shown == (a, [out])
+
+
+def test_transcribing_again_shows_the_new_text(window, media_dir):
+    a = media_dir / "a.mp3"
+    window.add_paths([a])
+    out = _finish(window, a)
+    window.show_transcript_of(a, [out])
+    out.write_text("Quite different now.\n", encoding="utf-8")
+    window.on_event("file_done", {"media": a, "path": out, "paths": [out]})
+    assert window.review.model.rows[0]["text"] == "Quite different now."
+
+
+def test_ctrl_enter_does_nothing_while_typing(window, media_dir, monkeypatch):
+    pressed = []
+    monkeypatch.setattr(window, "on_run_clicked", lambda: pressed.append(1))
+    window.add_paths([media_dir / "a.mp3"])
+    window.show()
+    window._run_by_key()
+    window.open_settings()
+    window._run_by_key()
+    assert pressed == [1]
+
+
+def test_escape_clears_the_settings_search_first(window):
+    window.open_settings()
+    window.settings_panel.search.setText("lang")
+    window._escape()
+    assert window.in_settings and not window.settings_panel.search.text()
+    window._escape()
+    assert not window.in_settings
+
+
+def test_a_recent_transcript_opens_even_when_the_library_is_filtered(window, media_dir):
+    a = media_dir / "a.mp3"
+    out = media_dir / "a.txt"
+    out.write_text("Hello there.\n", encoding="utf-8")
+    entry = history.add(history.Entry(media=str(a), outputs=[str(out)]))
+    window.refresh_history()
+    window.history_search.setText("zzz")
+    window._search_soon.timeout.emit()
+    window._open_recent(entry)
+    assert window.reviewing and window.shown[0] == a
+
+
+def test_every_accent_and_speaker_colour_can_be_read():
+    from PySide6.QtGui import QColor
+
+    from transcriptor.gui import theme, widgets
+    for dark in (False, True):
+        for value, _ in widgets.ACCENT_CHOICES[1:]:
+            t = theme.make_tokens(dark, QColor(value))
+            assert theme.contrast(t.accent_qcolor, QColor(t.surface)) >= 4.5, (value, dark)
+            assert theme.contrast(t.accent_qcolor, QColor(t.on_accent)) >= 4.5, (value, dark)
+        for who in range(1, 9):
+            assert theme.contrast(theme.speaker_color(who, dark), QColor(t.surface)) >= 4.5, (who, dark)
+
+
+def test_buttons_with_only_a_picture_have_names(window):
+    from PySide6.QtWidgets import QLineEdit
+
+    from transcriptor.gui.widgets import IconButton
+    nameless = [b.toolTip() or b._icon_name for b in window.findChildren(IconButton)
+                if not b.text() and not b.accessibleName() and not b.isHidden() and b is not window.review.banner_btn]
+    assert not nameless
+    assert not [f for f in window.findChildren(QLineEdit) if f.placeholderText() and not f.accessibleName()]
+
+
+def test_persian_lines_keep_to_the_right(window, media_dir):
+    out = media_dir / "a.srt"
+    out.write_text("1\n00:00:00,000 --> 00:00:02,000\nسلام دوستان\n\n2\n00:00:02,000 --> 00:00:04,000\nHello friends\n",
+                   encoding="utf-8")
+    window.show()
+    window.show_transcript_of(media_dir / "a.mp3", [out])
+    d, wide = window.review.text_delegate, 1400
+    x, room = d._box(0, wide, "سلام دوستان")
+    layout, _ = d.layouts.make("سلام دوستان", room)
+    line = layout.lineAt(0)
+    assert x + line.naturalTextRect().right() > wide - 30               # against the right-hand side
+    x, room = d._box(0, wide, "Hello friends")
+    assert x < 20 and room < 1000                                       # and no line is a metre long
+
+
+def test_pasting_a_file_adds_it(window, media_dir):
+    from PySide6.QtCore import QMimeData, QUrl
+    from PySide6.QtGui import QGuiApplication
+    data = QMimeData()
+    data.setUrls([QUrl.fromLocalFile(str(media_dir / "a.mp3"))])
+    QGuiApplication.clipboard().setMimeData(data)
+    window.paste()
+    QGuiApplication.clipboard().clear()                         # not left for Qt to delete at exit
+    assert [it.path.name for it in window.model.items] == ["a.mp3"]
+
+
+def test_the_shortcuts_page_opens(window):
+    from transcriptor.gui.shortcuts import ShortcutsDialog
+    ShortcutsDialog(window).show()

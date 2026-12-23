@@ -208,9 +208,11 @@ class TranscriptView(QTextEdit):
         bar = self.verticalScrollBar()
         stick = bar.value() >= bar.maximum() - 6
         ratio = bar.value() / bar.maximum() if bar.maximum() else 0.0
+        self.setUpdatesEnabled(False)
         self.clear()
         for i, entry in enumerate(self._entries):
             self._render(entry, first=i == 0)
+        self.setUpdatesEnabled(True)
         bar.setValue(bar.maximum() if stick else int(ratio * bar.maximum()))
         if self._query:
             self.find_text(self._query)

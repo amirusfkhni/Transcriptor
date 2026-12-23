@@ -121,16 +121,15 @@ def finish(window, media, out):
     window.on_event("file_done", {"media": media, "path": out, "paths": [out]})
 
 
-def test_finished_files_stay_in_the_queue_until_they_leave_it(window, media_dir):
-    """History is saved at once, but the History tab lists a file only after it leaves the queue
-    (removed, cleared, or the app closed / killed)."""
+def test_finished_files_are_in_the_library_at_once(window, media_dir):
+    """The Library is the one place with everything, also what is still in the queue."""
     media = media_dir / "a.mp3"
     window.add_paths([media])
     finish(window, media, media_dir / "a.txt")
     saved = history.load()
     assert len(saved) == 1 and saved[0].language == "de"                 # already on disk
     window.show_page(1)
-    assert window.history.model.visible_entries() == []                  # still shown in the queue
+    assert [e.id for e in window.history.model.visible_entries()] == [saved[0].id]
     window.show_page(0)
     window.clear_finished()
     assert [e.id for e in window.history.model.visible_entries()] == [saved[0].id]

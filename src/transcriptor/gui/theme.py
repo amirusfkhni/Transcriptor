@@ -49,16 +49,34 @@ def _luminance(c: QColor) -> float:
     return 0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue())
 
 
+def contrast(a: QColor, b: QColor) -> float:
+    """WCAG contrast of two colours: 4.5 or more is comfortable to read."""
+    x, y = sorted((_luminance(QColor(a)), _luminance(QColor(b))), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+# One colour per speaker, readable as text on the page (tests check it), light and dark.
+SPEAKER_COLORS = (("#0B5CAD", "#7DB8F5"), ("#A33E00", "#F5A66E"), ("#0F6E3C", "#6FD39B"), ("#7A35B0", "#C9A0F0"),
+                  ("#A81F56", "#F593B8"), ("#5F6200", "#D3D26A"), ("#006B75", "#62D0DC"), ("#7B4A1E", "#DDB38C"))
+
+
+def speaker_color(who: int, dark: bool) -> QColor:
+    return QColor(SPEAKER_COLORS[(who - 1) % len(SPEAKER_COLORS)][dark])
+
+
 def make_tokens(dark: bool, accent: QColor) -> SimpleNamespace:
     """All colours the UI uses, for one appearance."""
     a = accent.toHsl()
     # Keep the accent readable: darker on light surfaces, lighter on dark ones.
     a.setHslF(a.hslHueF() if a.hslHueF() >= 0 else 0.6, min(a.hslSaturationF(), 0.95),
               max(a.lightnessF(), 0.64) if dark else min(a.lightnessF(), 0.40))
+    page = QColor("#25272B" if dark else "#F4F5F7")
+    while contrast(a.toRgb(), page) < 4.6 and 0.05 < a.lightnessF() < 0.95:      # orange and teal need more
+        a.setHslF(max(a.hslHueF(), 0), a.hslSaturationF(), a.lightnessF() + (0.01 if dark else -0.01))
     accent = a.toRgb()
     hover = accent.lighter(112) if dark else accent.darker(112)
     pressed = accent.lighter(125) if dark else accent.darker(128)
-    on_accent = "#FFFFFF" if _luminance(accent) < 0.30 else "#1A1A1A"
+    on_accent = max(("#FFFFFF", "#1A1A1A"), key=lambda c: contrast(accent, QColor(c)))
 
     if dark:
         base = dict(
@@ -99,8 +117,8 @@ def pick_font_family() -> str:
     return next((f for f in FONT_CANDIDATES if f in have), "Sans Serif")
 
 
-def build_qss(t, font: str, arrow_png: Path) -> str:
-    arrow = arrow_png.as_posix()
+def build_qss(t, font: str, arrow_png: Path, check_png: Path) -> str:
+    arrow, check = arrow_png.as_posix(), check_png.as_posix()
     return f"""
 * {{ font-family: "{font}"; font-size: 14px; color: {t.text}; outline: 0; }}
 QMainWindow, #Root {{ background: {t.window}; }}
@@ -198,6 +216,16 @@ QPushButton[square="true"] {{ padding: 6px 8px; }}
 #ActionCard:hover {{ background: {t.surface_alt}; border: 1px solid {t.control_border}; }}
 #ActionCard:focus {{ border: 1px solid {t.accent}; }}
 QCheckBox {{ spacing: 8px; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {t.text3}; border-radius: 4px;
+                       background: {t.control}; }}
+QCheckBox::indicator:hover, QCheckBox::indicator:focus {{ border: 1px solid {t.accent}; }}
+QCheckBox::indicator:checked {{ background: {t.accent}; border: 1px solid {t.accent}; image: url({check}); }}
+QCheckBox::indicator:disabled {{ background: {t.control_disabled}; border: 1px solid {t.divider}; }}
+QCheckBox:disabled {{ color: {t.text_disabled}; }}
+QCheckBox:focus {{ text-decoration: underline; }}
+QPlainTextEdit {{ background: {t.control}; border: 1px solid {t.control_border}; border-radius: 6px; padding: 4px 6px;
+                 selection-background-color: {t.accent}; selection-color: {t.on_accent}; }}
+QPlainTextEdit:focus {{ border: 1px solid {t.accent}; }}
 #ModelRow {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; }}
 #ModelRow[current="true"] {{ border: 1px solid {t.accent}; }}
 #ChoiceCard {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; }}
@@ -336,7 +364,8 @@ class ThemeManager(QObject):
             self.dark = self.mode == "dark"
         self.t = make_tokens(self.dark, self.accent)
         arrow = icons.write_support_icons(self._asset_dir, self.t.text2)
-        app.setStyleSheet(build_qss(self.t, self.font_family, arrow))
+        check = icons.write_support_icons(self._asset_dir, self.t.on_accent, "check")
+        app.setStyleSheet(build_qss(self.t, self.font_family, arrow, check))
         self._apply_palette(app)
         self.changed.emit()
 

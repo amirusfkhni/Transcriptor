@@ -333,3 +333,74 @@ def test_the_dialog_remembers_the_choice(window, tmp_path, monkeypatch):
     dlg.what.set_value("computer", emit=True)
     assert not dlg.mic_box.isVisibleTo(dlg)
     dlg.deleteLater()
+
+
+class Hangs(Source):
+    """A sound device that stops answering, without an error."""
+    def __init__(self, after=3):
+        super().__init__([0.1])
+        self.after, self.gave = after, 0
+
+    def record(self, n):
+        self.gave += 1
+        while self.gave > self.after:
+            time.sleep(0.05)
+        return super().record(n)
+
+
+def test_a_device_that_hangs_is_noticed_and_opened_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(recording, "SILENT_DEVICE", 1.0)
+    opens = []
+
+    def open_it(kind, device):
+        opens.append(kind)
+        return Hangs() if len(opens) == 1 else Source([0.1])
+    rec = recording.Recorder(tmp_path / "a.m4a", "", opener=open_it)
+    rec.start()
+    spin(lambda: len(opens) > 1 and rec.seconds > 1.0, 8)
+    assert len(opens) == 2 and rec.seconds > 1.0 and not rec.problems
+    rec.stop()
+
+
+def test_a_slow_disk_loses_no_sound(tmp_path):
+    rec = recording.Recorder(tmp_path / "a.m4a", "", True, opener=opener())
+    for k in rec.kinds:
+        rec._waiting[k].extend([np.zeros(recording.BLOCK, dtype=np.float32)] * 60)
+    given = 0
+    while rec._next_blocks():
+        given += 1
+    assert given == 60                                   # everything waited for its turn
+    rec._waiting[MIC].extend([np.zeros(1)] * 60)
+    rec._waiting[SYSTEM].extend([np.zeros(1)] * 5)
+    rec._next_blocks()
+    assert len(rec._waiting[MIC]) <= 5 + recording.LATE * 3       # one clock running ahead is still trimmed
+
+
+def test_marks_survive_a_crash(tmp_path, monkeypatch):
+    import json
+    import os
+    monkeypatch.setenv("TRANSCRIPTOR_DATA_DIR", str(tmp_path / "data"))
+    rec = recording.Recorder(tmp_path / "a.m4a", "", opener=opener(mic=Source([0.1])))
+    rec.start()
+    spin(lambda: rec.seconds > 1.0, 5)
+    at = rec.mark()
+    rec._stop.set()                                      # the app is gone: stop() never ran
+    time.sleep(0.3)
+    rec._out.close()
+    os.utime(rec.file, (time.time() - 60,) * 2)
+    (tmp_path / "a.m4a.recording.part").write_bytes(b"half")
+    out = recording.recover(tmp_path)
+    assert [p.name for p in out] == ["a.m4a"] and not list(tmp_path.glob("*.part"))
+    assert json.loads(recording._notes_path(out[0]).read_text())["marks"] == [at]
+
+
+def test_a_folder_that_cannot_be_written_to(tmp_path):
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(recording.NoFileError):
+        recording.Recorder(tmp_path / "file" / "a.m4a", "", opener=opener(mic=Source([0.1]))).start()
+
+
+def test_a_recording_in_progress_is_not_a_file_to_transcribe(tmp_path):
+    from transcriptor import core
+    (tmp_path / "a.m4a.recording.wav").write_bytes(b"x")
+    assert not core.find_media_files(tmp_path)

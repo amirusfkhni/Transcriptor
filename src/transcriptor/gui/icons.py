@@ -189,18 +189,18 @@ def app_icon() -> QIcon:
     return ic
 
 
-def write_support_icons(folder: Path, color: str) -> Path:
+def write_support_icons(folder: Path, color: str, name: str = "chevron-down") -> Path:
     """PNGs that the stylesheet references by file path (e.g. combo arrows). The colour is
     part of the file name: Qt caches stylesheet images by path, so a theme switch needs a new one."""
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"chevron-down-{color.lstrip('#').lower()}.png"
+    path = folder / f"{name}-{color.lstrip('#').lower()}.png"
     if path.exists():
         return path
     img = QImage(48, 48, QImage.Format_ARGB32)
     img.fill(Qt.transparent)
     painter = QPainter(img)
     painter.setRenderHint(QPainter.Antialiasing)
-    QSvgRenderer(QByteArray(svg("chevron-down", color, 2.2))).render(painter, QRectF(0, 0, 48, 48))
+    QSvgRenderer(QByteArray(svg(name, color, 2.2 if name == "chevron-down" else 3.0))).render(painter, QRectF(0, 0, 48, 48))
     painter.end()
     img.save(str(path))
     return path

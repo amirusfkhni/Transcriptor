@@ -106,6 +106,7 @@ class SettingsPanel(QFrame):
     accent_changed = Signal(str)
     view_changed = Signal()             # transcript text size
     manage_models = Signal()
+    show_shortcuts = Signal()
     report_problem = Signal()
     restart_requested = Signal()
     closed = Signal()
@@ -536,6 +537,8 @@ class SettingsPanel(QFrame):
             SettingGroup(tr("Help"), [
                 SettingRow(tr("User guide"), tr("Every feature explained, with shortcuts and troubleshooting."),
                            button(tr("Open"), "file-audio", page(GUIDE_URL)), words="help manual documentation shortcuts"),
+                SettingRow(tr("Keyboard shortcuts"), tr("All of them on one page. F1 opens it anywhere."),
+                           button(tr("Show"), "info", self.show_shortcuts.emit), words="keys hotkeys"),
                 SettingRow(tr("Report a problem"), tr("Tell the developer what went wrong. You see everything that is sent."),
                            button(tr("Report"), "bug", self.report_problem.emit), words="bug help"),
                 SettingRow(tr("Settings and log folder"), tr("Where Transcriptor keeps its settings, library and log."),

@@ -50,6 +50,7 @@ class LiveText:
         self._in: deque = deque()
         self._stop = threading.Event()
         self._thread = None
+        self._over = False
         self._guard = core.Guard()
         self._said = ""                              # the last settled words: context for the next line
 
@@ -59,7 +60,8 @@ class LiveText:
 
     def add(self, block) -> None:
         """A block of 48 kHz mono sound."""
-        self._in.append(to_16k(block))
+        if not self._over:
+            self._in.append(to_16k(block))
 
     def stop(self, wait: float = 0.0) -> None:
         self._stop.set()
@@ -80,6 +82,8 @@ class LiveText:
             if not self._stop.is_set():
                 self.emit("failed", message=str(exc) or type(exc).__name__)
         finally:
+            self._over = True                                  # collect no more sound
+            self._in.clear()
             self.engine.unload()
 
     def _listen(self) -> None:

@@ -1,12 +1,23 @@
 """The main window: layout, queue management and the run/stop workflow."""
 
+import contextlib
 import subprocess
 import sys
 import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QItemSelection,
+    QItemSelectionRange,
+    QPoint,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
@@ -18,6 +29,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QStackedWidget,
     QSystemTrayIcon,
@@ -138,6 +150,8 @@ class MainWindow(QMainWindow):
         self.paused = None             # item whose progress was saved by the last Stop
         self.custom_names = {}         # media Path -> the user's own transcript name (shared with the worker)
         self.shown = None              # (media, outputs) of the finished transcript on show
+        self._ran_with = None          # the output settings of the last run
+        self._earlier: set = set()     # files that were finished before this run
         self.redo = set()              # media to transcribe again although done ("Transcribe again")
         self.file_lang = ""            # language of the file being transcribed
         self.file_engines = {}         # media Path -> "local" or an online service (shared with the worker)
@@ -154,12 +168,17 @@ class MainWindow(QMainWindow):
         for sig in (self.model.rowsInserted, self.model.modelReset, self.model.dataChanged):
             sig.connect(lambda *_: self._refresh_counts())
         theme.changed.connect(self._on_theme)
+        for field in self.findChildren(QLineEdit):            # for screen readers
+            if not field.accessibleName():
+                field.setAccessibleName(field.placeholderText())
+        self.review.slider.setAccessibleName(tr("Position in the recording"))
 
         self.settings_panel.load(cfg)
         self.model.default_engine = cfg.online
         QTimer.singleShot(5000, self, self.check_for_update)
         self._recovered.connect(self._on_recovered)
-        QTimer.singleShot(1500, self, self._recover_recordings)
+        for ms in (1500, 12000):                         # and again: the last moments before a crash look unfinished
+            QTimer.singleShot(ms, self, self._recover_recordings)
         self.transcript.set_view(cfg.font_size, cfg.show_times)
         self.times_btn.setChecked(cfg.show_times)
         self._update_summary()
@@ -216,6 +235,7 @@ class MainWindow(QMainWindow):
         self.settings_panel.accent_changed.connect(self._on_accent_choice)
         self.settings_panel.view_changed.connect(self._on_view_changed)
         self.settings_panel.manage_models.connect(self.open_models)
+        self.settings_panel.show_shortcuts.connect(self.show_shortcuts)
 
         self.stage = QStackedWidget()
         for w in (self.home, self.split, self.settings_panel):
@@ -232,6 +252,7 @@ class MainWindow(QMainWindow):
 
         self.drop_overlay = DropOverlay(central)
         self.toast = Toast(central)
+        self.toast.avoid = [self.foot, self.update_bar, self.record_panel, self.review.player_bar]
 
     def _build_rail(self):
         """The bar on the left: the places in the app, Record, and Settings at the bottom."""
@@ -292,6 +313,7 @@ class MainWindow(QMainWindow):
             if e and e.id == entry.id:
                 self.history.view.setCurrentIndex(self.history.model.index(row))
                 return
+        self.show_transcript_of(entry.media_path, entry.outputs)      # a search or a folder hides it
 
     def _nothing_yet(self) -> bool:
         """Nothing queued, transcribed, open or being recorded: the start page is of more use."""
@@ -321,20 +343,22 @@ class MainWindow(QMainWindow):
         self.queue_tab.set_dot(running)
         text = self.reviewing or any(e[0] == "seg" for e in self.transcript._entries)
         for w in self._head_tools:
-            w.setVisible(text and not asking)
+            w.setVisible(text and not asking and (w is not self.times_btn or not self.reviewing
+                                                  or self.review.tab == "transcript"))
         self.transcript.set_choosing(library and not running)
         if self.body.currentWidget() is self.transcript:
             self.view_title.setText(tr("Transcript") if library and not self.transcript._entries
                                     else tr("Live transcript"))
         # the footer: progress while there is some, else the choices for the next files
-        busy = running or self.bar.value() > 0 and not self.completed
+        links_busy = self.links.busy and not running
+        busy = running or links_busy or self.bar.value() > 0 and not self.completed
         self.bar.setVisible(busy)
         self.stats_label.setVisible(busy)
         for w in self._choices:
             w.setVisible(not running)
         self.run_btn.setEnabled(running and self.run_btn.text() != tr("Stopping…") or
                                 not running and bool(self.model.items))
-        self.foot.setVisible(running or not (self.in_settings or asking or library))
+        self.foot.setVisible(running or links_busy or not (self.in_settings or asking or library))
 
     def _build_queue_card(self):
         card = self._card()
@@ -381,6 +405,7 @@ class MainWindow(QMainWindow):
         self.queue.deleteRequested.connect(self.remove_selected)
         self.queue.doubleClicked.connect(lambda idx: self.open_transcript(self.model.items[idx.row()]))
         self.queue.selectionModel().selectionChanged.connect(lambda *_: self._on_queue_selection())
+        self._reopens(self.queue, self._on_queue_selection)
         col.addWidget(self.queue, 1)
 
         self.queue_hint = label("", "caption")
@@ -397,6 +422,7 @@ class MainWindow(QMainWindow):
         self.history.message.connect(lambda text, kind: self.toast.show_message(text, kind))
         self.history.renamed.connect(self._on_outputs_renamed)
         self.history.view.selectionModel().selectionChanged.connect(lambda *_: self._on_history_selection())
+        self._reopens(self.history.view, self._on_history_selection)
         self.history.view.listenRequested.connect(self._listen_history_row)
         self._search_soon = QTimer(self, singleShot=True, interval=250)        # don't search on every key
         self._search_soon.timeout.connect(lambda: self.history.model.set_query(self.history_search.text()))
@@ -495,6 +521,8 @@ class MainWindow(QMainWindow):
         self.recording.failed.connect(self._on_record_failed)
         self.recording.text_event.connect(self._on_live_text)
         self.recording.saved.connect(self._on_record_saved)
+        self.recording.unsaved.connect(self._on_record_unsaved)
+        self.recording.no_file.connect(self._on_no_record_file)
         self.record_panel = RecordPanel(self.recording)
         self.record_panel.stop_clicked.connect(self.stop_recording)
         self.record_panel.hide()
@@ -665,9 +693,15 @@ class MainWindow(QMainWindow):
         self.item_menu.add(tr("Show in folder"), self.show_in_folder, "folder")
         self.item_menu.add(tr("Remove"), self.remove_selected, "trash", tr("Del"))
 
+    def show_shortcuts(self):
+        from .shortcuts import ShortcutsDialog
+        ShortcutsDialog(self).exec()
+
     def _build_shortcuts(self):
         def sc(keys, fn):
             QShortcut(QKeySequence(keys), self, activated=fn)
+        sc("F1", self.show_shortcuts)
+        sc("Ctrl+V", self.paste)
         sc("Ctrl+O", self.add_files)
         sc("Ctrl+Shift+O", self.add_folder)
         sc("Ctrl+Shift+S", self.add_folder_recursive)
@@ -675,8 +709,8 @@ class MainWindow(QMainWindow):
         sc("Ctrl+Shift+R", self.record)
         sc("Ctrl+M", self.record_panel.mark)
         sc("Ctrl+,", self.toggle_settings)
-        sc("Ctrl+Return", self.on_run_clicked)
-        sc("Ctrl+Enter", self.on_run_clicked)
+        sc("Ctrl+Return", self._run_by_key)
+        sc("Ctrl+Enter", self._run_by_key)
         sc("Ctrl+Up", lambda: self._move("up"))
         sc("Ctrl+Down", lambda: self._move("down"))
         sc("Escape", self._escape)
@@ -689,7 +723,7 @@ class MainWindow(QMainWindow):
             sc(keys, lambda: self.transcript.zoom(1))
         sc("Ctrl+-", lambda: self.transcript.zoom(-1))
         sc("Ctrl+0", lambda: self.transcript.zoom(0))
-        sc("Ctrl+H", lambda: self.show_page(0 if self.pages.currentIndex() else 1))
+        sc("Ctrl+H", lambda: self._go(0 if self.history_tab.isChecked() else 1))
 
     # ============================================================== theming == #
     def _on_theme(self):
@@ -803,7 +837,11 @@ class MainWindow(QMainWindow):
         self.open_find() if self.find_bar.isHidden() else self.close_find()
 
     def open_find(self):
-        if self.body.currentWidget() is self.library:
+        if self.in_settings:
+            self.settings_panel.search.setFocus()
+            self.settings_panel.search.selectAll()
+            return
+        if self.body.currentWidget() is self.library or self.stage.currentWidget() is self.home:
             return
         self.find_bar.show()
         self.find_edit.setFocus()
@@ -985,13 +1023,22 @@ class MainWindow(QMainWindow):
 
     def _escape(self):
         if self.in_settings:
-            self.close_settings()
+            if self.settings_panel.search.text():
+                self.settings_panel.search.clear()
+            else:
+                self.close_settings()
         elif not self.find_bar.isHidden():
             self.close_find()
         elif self.reviewing or self.body.currentWidget() is self.library:
             self._leave_view()
 
     # -- a finished file's transcript ------------------------------------------- #
+    def _reopens(self, view, chosen):
+        """A click or Enter on the row already selected opens its transcript again (after Esc, say)."""
+        view.clicked.connect(lambda *_: None if self.reviewing else chosen())
+        for key in (Qt.Key_Return, Qt.Key_Enter):
+            QShortcut(QKeySequence(key), view, activated=chosen, context=Qt.WidgetShortcut)
+
     def _on_queue_selection(self):
         sel = self.queue.selected_items()
         if len(sel) == 1 and sel[0].status == DONE and sel[0].outputs:
@@ -1112,6 +1159,7 @@ class MainWindow(QMainWindow):
         if not self.runner.is_running():
             self.status_label.setText(tr("Getting audio from a link  ·  {pct:.0f}%").format(pct=pct) + (f"  ·  {title}" if title else ""))
             self.bar.setValue(int(pct * 10))
+            self._arrange()
 
     def _on_link_done(self, url, path, error):
         extra = self.links.extras.pop(url, {})
@@ -1131,6 +1179,7 @@ class MainWindow(QMainWindow):
     def record(self):
         """Ask what to record, then begin. While recording, the button brings the panel back."""
         if self.recording.active or self.recording.saving:
+            self.close_settings()
             self.show_live()
             return
         idle = not self.runner.is_running()
@@ -1150,6 +1199,7 @@ class MainWindow(QMainWindow):
             model = live.pick_model(c.models_path, c.device != "cpu" and gpu_available(), c.run_model)
             text = live.LiveText(lambda kind, **d: self.recording.text_event.emit(kind, d), model, c.language, c.task,
                                  c.prompt, c.models_path, c.device)
+        self.close_settings()
         if not self.show_live():
             return
         self._record_title = path.stem
@@ -1160,7 +1210,7 @@ class MainWindow(QMainWindow):
         self.record_btn.setEnabled(True)
         self.record_btn.setText(tr("Recording"))
         self.record_btn.set_dot(True)
-        winfx.keep_awake(True)
+        winfx.keep_awake(True, screen=True)
         if not self.runner.is_running():
             self.transcript.clear_all()
             self.file_label.setText(self._record_title)
@@ -1173,6 +1223,18 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, tr("Couldn't start recording"),
                             tr("Check that a microphone is connected, and that Windows lets apps use it: Settings › "
                                "Privacy & security › Microphone.") + f"\n\n({reason})")
+
+    def _on_no_record_file(self, reason: str):
+        self.record_btn.setEnabled(True)
+        QMessageBox.warning(self, tr("Couldn't start recording"),
+                            tr("The recording can't be written there. Choose another folder in Record › Change.")
+                            + f"\n\n({reason})")
+
+    def _on_record_unsaved(self, reason: str):
+        self.record_btn.setText(tr("Record"))
+        self.record_btn.set_dot(False)
+        self.problem(tr("The recording is safe, but another program is holding the file, so it couldn't be finished. "
+                        "It is added to the queue the next time you open Transcriptor."), reason)
 
     def _on_live_text(self, kind: str, d: dict):
         if not self.recording.active or self.runner.is_running():
@@ -1205,8 +1267,7 @@ class MainWindow(QMainWindow):
         self.record_panel.finish()
         self.transcript.clear_drafts()
         self.record_btn.setText(tr("Saving…"))
-        if not self.runner.is_running():
-            winfx.keep_awake(False)
+        winfx.keep_awake(self.runner.is_running() and self.cfg.keep_awake)
         if error:
             self.problem(tr("Recording stopped because of a problem. Everything up to then is kept."), error)
 
@@ -1223,6 +1284,8 @@ class MainWindow(QMainWindow):
     _recovered = Signal(list)
 
     def _recover_recordings(self):
+        if self.recording.active or self.recording.saving:      # a paused one looks cut off
+            return
         folders = {recording.default_folder(), Path(self.cfg.record_dir or recording.default_folder())}
 
         def work():
@@ -1263,6 +1326,8 @@ class MainWindow(QMainWindow):
         if self.runner.is_running():
             self._sync_queue()
             self._update_overall()
+        elif self.recording.active or self.recording.saving:
+            pass                                 # they wait for Start, or for the recording to end
         elif self.cfg.out_dir and not Path(self.cfg.out_dir).is_dir():
             self.toast.show_message(tr("The output folder no longer exists - choose another in Settings"), "error", 4200)
         else:                                    # start right away, leaving finished files as they are
@@ -1381,6 +1446,18 @@ class MainWindow(QMainWindow):
             self._update_overall()
         return added
 
+    def paste(self):
+        """Files copied in File Explorer, or the link of a video."""
+        data = QGuiApplication.clipboard().mimeData()
+        files = core.find_media_in([u.toLocalFile() for u in data.urls() if u.isLocalFile()])
+        text = data.text().strip()
+        if files:
+            self._go(0)
+            self.add_paths(files)
+        elif text.startswith(("https://", "http://")) and len(text.split()) == 1:
+            self._go(0)
+            self.add_link(text)
+
     def add_files(self):
         files, _ = QFileDialog.getOpenFileNames(self, tr("Add audio or video files"), "", MEDIA_FILTER)
         if files:
@@ -1454,12 +1531,13 @@ class MainWindow(QMainWindow):
         self._reselect(chosen)
 
     def _reselect(self, items):
+        wanted, chosen = {id(it) for it in items}, QItemSelection()
+        for row, it in enumerate(self.model.items):
+            if id(it) in wanted:
+                idx = self.model.index(row)
+                chosen.append(QItemSelectionRange(idx, idx))
         sel = self.queue.selectionModel()
-        sel.clearSelection()
-        for it in items:
-            idx = self.model.index_of(it)
-            if idx.isValid():
-                sel.select(idx, sel.SelectionFlag.Select)
+        sel.select(chosen, sel.SelectionFlag.ClearAndSelect)
 
     def _show_add_menu(self):
         self.add_menu.exec(self.add_btn.mapToGlobal(QPoint(0, self.add_btn.height() + 4)))
@@ -1524,20 +1602,21 @@ class MainWindow(QMainWindow):
         (self.queue if on_queue else self.history.view).setFocus()
 
     def refresh_history(self):
-        """Files finished in this run stay in the queue; History lists them once they leave it."""
-        in_queue = {it.history_id for it in self.model.items if it.status == DONE and it.history_id}
-        self.history.model.reload(hidden=in_queue)
+        """Every finished transcript, those still in the queue included."""
+        self.history.model.reload()
         self.home.refresh(self.history.model.entries)
 
     def _show_history_menu(self):
         menu = Menu(self)
-        menu.add(tr("Clear history"), self.history.clear, "trash", enabled=bool(self.history.model.entries))
+        menu.add(tr("Empty the Library…"), self.history.clear, "trash", enabled=bool(self.history.model.entries))
         menu.exec(self.history_more.mapToGlobal(QPoint(self.history_more.width() - 180,
                                                        self.history_more.height() + 4)))
         menu.deleteLater()
 
     def _requeue(self, paths):
-        """"Transcribe again" from History: these run even though a transcript exists."""
+        """"Transcribe again" from the Library: these run even though a transcript exists."""
+        if self.reviewing and self.shown[0] in {Path(p) for p in paths} and not self.show_live():
+            return
         self.redo.update(Path(p) for p in paths)
         for it in self.model.items:
             if it.path in self.redo and it.status in FINISHED and not self.runner.is_running():
@@ -1769,6 +1848,21 @@ class MainWindow(QMainWindow):
             self.toast.show_message(tr("There is no output folder to open yet"), "info")
 
     # ================================================================== run == #
+    def _run_by_key(self):
+        """Ctrl+Enter, where Start and Stop can be seen, and not in the middle of typing."""
+        if self.foot.isVisible() and not isinstance(self.focusWidget(), (QLineEdit, QPlainTextEdit)):
+            self.on_run_clicked()
+
+    def _output_key(self) -> tuple:
+        """The settings that decide which files a transcript is saved as."""
+        c = self.cfg
+        return tuple(c.formats), c.out_dir, c.name_pattern, c.overwrite, c.task
+
+    def _to_do(self) -> list:
+        """What Start would transcribe: finished files only if the settings ask for something new."""
+        same = self._output_key() == self._ran_with
+        return [it for it in self.model.items if it.status != DONE or not same or it.path in self.redo]
+
     def on_run_clicked(self):
         if self.runner.is_running():
             self.stop()
@@ -1785,9 +1879,13 @@ class MainWindow(QMainWindow):
         if self.cfg.out_dir and not Path(self.cfg.out_dir).is_dir():
             self.toast.show_message(tr("The output folder no longer exists - choose another in Settings"), "error", 4200)
             return
+        todo = self._to_do()
+        if not todo:
+            self.toast.show_message(tr("These files are finished. To do one again, right-click it in the Library."), "info")
+            return
         self.cfg.save()
-        self.last_out_dir = Path(self.cfg.out_dir) if self.cfg.out_dir else self.model.items[0].path.parent
-        self.model.reset_all()
+        self.last_out_dir = Path(self.cfg.out_dir) if self.cfg.out_dir else todo[0].path.parent
+        self.model.reset(todo)
         self._attach_resume()
         self.transcript.clear_all()
         self.t0 = time.time()
@@ -1798,6 +1896,8 @@ class MainWindow(QMainWindow):
         self.loading = self.downloading = False
         self.paused = None
         self.jobs = core.JobQueue(self.model.pending_paths())
+        self._ran_with = self._output_key()
+        self._earlier = {id(it) for it in self.model.items if it.status in FINISHED}
         self.settings_panel.set_locked(True)
         self.run_btn.setProperty("variant", "danger")
         self.run_btn.setText(tr("Stop"))
@@ -1808,8 +1908,8 @@ class MainWindow(QMainWindow):
         self.run_btn.style().polish(self.run_btn)
         self.queue.set_spinning(True)
         self._update_overall()
-        if self.cfg.keep_awake:
-            winfx.keep_awake(True)
+        if self.cfg.keep_awake or self.recording.active:
+            winfx.keep_awake(True, screen=self.recording.active)
         settings = self.cfg.to_core()
         settings.custom_names = self.custom_names           # renames made while it runs still apply
         settings.engines = self.file_engines                # so do per-file engine choices
@@ -1832,7 +1932,7 @@ class MainWindow(QMainWindow):
         if self.completed and any(it.status == PENDING for it in self.model.items):
             self._launch()                        # a file arrived in the last instant
             return
-        winfx.keep_awake(self.recording.active)
+        winfx.keep_awake(self.recording.active, screen=True)
         self.settings_panel.set_locked(False)
         self.run_btn.setProperty("variant", "primary")
         self.run_btn.setEnabled(True)
@@ -1841,6 +1941,8 @@ class MainWindow(QMainWindow):
         self.run_btn.style().unpolish(self.run_btn)
         self.run_btn.style().polish(self.run_btn)
         self.queue.set_spinning(False)
+        if self.body.currentWidget() is self.library:
+            self.live_btn.hide()
         if not self.reviewing:
             self.file_label.setText("")
         elif not self._from_library:
@@ -1856,7 +1958,7 @@ class MainWindow(QMainWindow):
     def _on_online_progress(self, d: dict):
         """A step of an online service: shown in the panel under the live transcript."""
         self.online_panel.update_stage(d)
-        self.online_panel.setVisible(not self.reviewing)
+        self.online_panel.setVisible(self.body.currentWidget() is self.transcript)
         if d.get("duration") and self.running and not self.running.duration:
             self.running.duration = d["duration"]
         if d["stage"] == "writing":
@@ -1871,8 +1973,13 @@ class MainWindow(QMainWindow):
             self.model.touch(self.running)
             self._update_overall()
 
+    def _run_counts(self) -> tuple[int, int]:
+        """How many files this run has, and how many of them are finished."""
+        mine = [it for it in self.model.items if id(it) not in self._earlier]
+        return len(mine), sum(it.status in FINISHED for it in mine)
+
     def _fraction(self) -> float:
-        total, _, finished = self.model.counts()
+        total, finished = self._run_counts()
         if not total:
             return 0.0
         cur = self.running.pct / 100 if self.running in self.model.items else 0.0
@@ -1894,7 +2001,7 @@ class MainWindow(QMainWindow):
             self.taskbar.set(0, winfx.TaskbarProgress.INDETERMINATE)
         elif not self.downloading:
             self.taskbar.set(frac)
-        total, _, finished = self.model.counts()
+        total, finished = self._run_counts()
         if self.downloading:
             return
         if self.loading:
@@ -1909,10 +2016,10 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{frac * 100:.0f}%  ·  {APP_NAME}")
 
     def _idle_status(self):
-        n = len(self.model.items)
+        n = sum(it.status != DONE for it in self.model.items)
         paused = len(self._paused_items())
         extra = tr("  ·  {paused} paused, will resume").format(paused = paused) if paused else ""
-        text = tr("{n} file{value} ready{extra}").format(n = n, value = 's' if n != 1 else '', extra = extra) if n else tr("Add files to begin")
+        text = tr("{n} file{value} ready{extra}").format(n = n, value = 's' if n != 1 else '', extra = extra) if n else tr("Everything is transcribed. Add more files when you like.") if self.model.items else tr("Add files to begin")
         if self.watcher.active:
             text += tr("  ·  watching “{name}” for new recordings").format(name = self.watcher.folder.name)
         self.status_label.setText(text)
@@ -1974,7 +2081,7 @@ class MainWindow(QMainWindow):
                 self.running.status, self.running.pct = RUNNING, 0.0
                 m.touch(self.running)
                 self.queue.scroll_to_item(self.running)
-            if not self.reviewing:
+            if self.body.currentWidget() is self.transcript:
                 self.file_label.setText(d["name"])
             self.transcript.add_file(d["name"], d["media"])
             self._update_overall()
@@ -2002,12 +2109,16 @@ class MainWindow(QMainWindow):
                 it.status, it.pct, it.took = DONE, 100.0, time.time() - self.file_t0
                 it.resume_at, it.resume_pct = None, 0.0
                 it.outputs = list(d.get("paths") or [d["path"]])
+                if self.reviewing and self.shown[0] == it.path and not self.review.dirty:
+                    self.shown = (it.path, list(it.outputs))       # done again: show the new text
+                    self.review.open(it.path, it.outputs)
                 self._record_history(it, it.outputs)       # on disk now: survives even a crash
                 self.transcript.playable.add(it.path)
                 m.touch(it)
             self.redo.discard(d["media"])
             if it:
-                recording.enrich(it.path, it.outputs, tr("You"), tr("Others"))
+                with contextlib.suppress(OSError):
+                    recording.enrich(it.path, it.outputs, tr("You"), tr("Others"))
                 self.helper.after_transcribing(it.path, it.outputs)
                 picture = self._make_video.pop(it.path, None)
                 found = core.load_review(it.path, it.outputs) if picture else None
@@ -2206,20 +2317,40 @@ class MainWindow(QMainWindow):
         self.problem(message, details)
 
     def _notify_done(self, count: int, took: str):
-        if self.isActiveWindow() or not count or not self.cfg.notify:
+        if not count:
+            return
+        ready = [it for it in self.model.items if it.status == DONE and it.outputs and id(it) not in self._earlier]
+        self.refresh_history()
+
+        def show():
+            self.opened_again([])
+            if not ready:
+                return
+            self.close_settings()
+            if len(ready) > 1:
+                self.show_page(1)
+            else:
+                self.show_transcript_of(ready[0].path, ready[0].outputs)
+        text = (tr("“{name}” is ready").format(name=ready[0].path.stem) if len(ready) == 1 else
+                tr("{count} transcripts are ready").format(count=count))
+        if self.isActiveWindow() or not self.cfg.notify:
+            already = self.reviewing and ready and self.shown[0] == ready[0].path
+            self.toast.show_message(text, "ok", 9000, (tr("Open"), show) if ready and not already else None)
             return
         tray = QSystemTrayIcon(icons.app_icon(), self)
         tray.show()
-        tray.showMessage(APP_NAME, tr("Finished {count} file{value} in {took}.").format(count = count, value = 's' if count != 1 else '', took = took),
+        tray.messageClicked.connect(show)
+        tray.activated.connect(show)
+        tray.showMessage(APP_NAME, text + "  ·  " + tr("Finished in {took}").format(took=took),
                          QSystemTrayIcon.Information, 6000)
-        QTimer.singleShot(9000, tray.deleteLater)
+        QTimer.singleShot(60000, tray.deleteLater)          # kept a while: the message can be clicked later
 
     # ================================================================= close == #
     def closeEvent(self, e):
         if self.reviewing and not self.review.confirm_leave():
             e.ignore()
             return
-        if self.recording.active:
+        if self.recording.active or self.recording.saving:
             ok = QMessageBox.question(
                 self, tr("Quit Transcriptor"),
                 tr("Stop recording and quit?\nWhat was recorded is kept, and is added to the queue the next time you "
@@ -2242,7 +2373,8 @@ class MainWindow(QMainWindow):
         for worker in self._burning:
             worker.cancel.set()
         winfx.keep_awake(False)
-        g = self.geometry()
+        g = self.normalGeometry() if self.isMaximized() else self.geometry()
+        self.cfg.maximized = self.isMaximized()
         self.cfg.window = [g.x(), g.y(), g.width(), g.height()]
         self._remember_split()
         self.cfg.save()

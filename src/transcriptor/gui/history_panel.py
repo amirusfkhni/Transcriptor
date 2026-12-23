@@ -97,6 +97,9 @@ class HistoryModel(QAbstractListModel):
         kind, value = self.rows[index.row()]
         if role == ROW_ROLE:
             return self.rows[index.row()]
+        if role in (Qt.DisplayRole, Qt.AccessibleTextRole):
+            return value if kind == "day" else f"{value.output_paths[0].stem if value.outputs else value.media_path.stem}, " \
+                + describe(value)
         if role == Qt.ToolTipRole and kind == "entry":
             lines = [tr("Recording: {media}").format(media = value.media)] + [tr("Transcript: {p}").format(p = p) for p in value.outputs]
             return "\n".join(lines) + tr("\n\nDouble-click to open the transcript")
@@ -317,14 +320,14 @@ class HistoryView(ListenMixin, QListView):
         p.setFont(f)
         p.setPen(QColor(t.text2))
         p.drawText(QRectF(0, h / 2 - 16, w, 26), Qt.AlignCenter,
-                   tr("No matches") if searching else tr("No history yet"))
+                   tr("No matches") if searching else tr("Your Library is empty"))
         f.setPixelSize(13)
         f.setWeight(QFont.Normal)
         p.setFont(f)
         p.setPen(QColor(t.text3))
         p.drawText(QRectF(24, h / 2 + 12, w - 48, 44), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
-                   tr("Try another name") if searching else
-                   tr("Files you transcribe are listed here once they leave the queue or the app is closed"))
+                   tr("Try other words, or fewer of them") if searching else
+                   tr("Everything you transcribe is kept here"))
         p.end()
 
 
@@ -363,10 +366,10 @@ class HistoryPanel(QWidget):
         bar = QHBoxLayout(self.actions)
         bar.setContentsMargins(10, 8, 10, 12)
         bar.setSpacing(6)
-        self.open_btn = IconButton(tr("Open"), "external", size=15, color="text", tooltip=tr("Open the transcript"))
-        self.out_btn = IconButton(tr("Folder"), "folder", size=15, color="text",
+        self.open_btn = IconButton(tr("Open file"), "external", size=15, color="text", tooltip=tr("Open the transcript in its own program"))
+        self.out_btn = IconButton(tr("Show in folder"), "folder", size=15, color="text",
                                   tooltip=tr("Show the transcript in its folder"))
-        self.in_btn = IconButton(tr("Original"), "file-audio", size=15, color="text",
+        self.in_btn = IconButton(tr("Recording"), "file-audio", size=15, color="text",
                                  tooltip=tr("Show the original recording in its folder"))
         self.open_btn.clicked.connect(lambda: self.open_selected())
         self.out_btn.clicked.connect(lambda: self.reveal_output())
@@ -377,15 +380,15 @@ class HistoryPanel(QWidget):
         col.addWidget(self.actions)
 
         self.menu = Menu(self)
-        self.act_open = self.menu.add(tr("Open transcript"), lambda: self.open_selected(), "external")
+        self.act_open = self.menu.add(tr("Open file"), lambda: self.open_selected(), "external")
         self.act_out = self.menu.add(tr("Show transcript in folder"), lambda: self.reveal_output(), "folder")
-        self.act_in = self.menu.add(tr("Show original in folder"), lambda: self.reveal_input(), "file-audio")
+        self.act_in = self.menu.add(tr("Show recording in folder"), lambda: self.reveal_input(), "file-audio")
         self.menu.addSeparator()
         self.act_again = self.menu.add(tr("Transcribe again"), self.transcribe_again, "restart")
         self.act_rename = self.menu.add(tr("Rename transcript…"), lambda: self.rename_selected(), "text-size")
         self.menu.add(tr("Folder…"), lambda: self.move_selected(), "folder")
         self.menu.add(tr("Tags…"), self.tag_selected, "flag")
-        self.menu.add(tr("Remove from history"), self.remove_selected, "trash", tr("Del"))
+        self.menu.add(tr("Remove from the Library"), self.remove_selected, "trash", tr("Del"))
 
         self.view.doubleClicked.connect(lambda idx: self.open_selected(self.model.entry_at(idx.row())))
         self.view.contextRequested.connect(self._show_menu)
@@ -541,8 +544,8 @@ class HistoryPanel(QWidget):
     def clear(self):
         if not self.model.entries:
             return
-        if QMessageBox.question(self, tr("Clear history"),
-                                tr("Remove every file from the history?\nYour transcripts are not deleted.")) \
+        if QMessageBox.question(self, tr("Empty the Library"),
+                                tr("Remove everything from the Library, with its folders, tags and summaries?\nYour recordings and transcripts are not deleted.")) \
                 == QMessageBox.Yes:
             library.forget(self.model.entries)
             history.clear()

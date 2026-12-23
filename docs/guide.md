@@ -388,8 +388,8 @@ ASS, LRC, JSON, TSV, oTranscribe, text or Word) and saves it as any of the forma
 - For any file, open the transcript, show it in File Explorer, or show the original recording. Right-click for
   *Transcribe again*, *Rename transcript…*, *Tags…* and *Remove from history*.
 
-Finished files stay in the queue while the app is open, and move to the Library once they leave it: when you
-remove or clear them, or when the app closes. Removing them from the Library never deletes transcripts.
+Finished files are in the Library at once. They also stay in the queue while the app is open, until you
+remove or clear them. Removing them from the Library never deletes transcripts.
 
 ### Folders
 
@@ -416,6 +416,7 @@ so check the moments they point to.
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+O` / `Ctrl+Shift+O` / `Ctrl+Shift+S` | Add files / a folder / a folder with subfolders |
+| `Ctrl+V` | Add files copied in File Explorer, or a copied video link |
 | `Ctrl+Shift+R` | Record |
 | `Ctrl+M` | While recording: mark this moment |
 | `Ctrl+L` | Add a video link |
@@ -426,6 +427,7 @@ so check the moments they point to.
 | `Ctrl+F`, `F3` / `Shift+F3` | Find in the transcript, next / previous match |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or `Ctrl`+wheel) | Larger / smaller / default transcript text |
 | `Ctrl+,` | Settings |
+| `F1` | All shortcuts on one page |
 | `Esc` | Close Settings or Find, leave a finished transcript, or drop the change to a line |
 | `Space` or `Ctrl+Space` / `Alt+←` / `Alt+→` | In a finished transcript: play or pause / back 5 s / forward 5 s |
 | `Enter` / `Ctrl+S` | In a finished transcript: correct the selected line / save the corrections |

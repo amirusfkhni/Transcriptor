@@ -7,6 +7,8 @@ write, and recover() finds it the next time the app starts. When recording ends 
 afterwards: said into the microphone (You) or heard from the computer (Others).
 """
 
+import contextlib
+import os
 import sys
 import threading
 import time
@@ -24,11 +26,16 @@ BLOCK = RATE // 10                        # a tenth of a second: the mixer's ste
 LATE = 5                                  # blocks to wait for a source that has fallen behind
 SUFFIX = ".recording.wav"                 # a recording still being made (or cut off by a crash)
 MIC, SYSTEM = "mic", "system"
+SILENT_DEVICE = 5.0                       # seconds without an answer before a source is opened again
 QUIET = 10 ** (-52 / 20)                  # quieter than this counts as silence
 
 
 class RecordingError(RuntimeError):
     """Recording couldn't start or go on, with a message meant for people."""
+
+
+class NoFileError(RecordingError):
+    """The recording can't be written where it should go."""
 
 
 # --------------------------------------------------------------------------- #
@@ -86,6 +93,14 @@ def microphones() -> List[tuple]:
         return []
 
 
+def default_speaker() -> str:
+    """Where the computer's sound goes now ("" if that can't be told)."""
+    try:
+        return str(_soundcard().default_speaker().id)
+    except Exception:
+        return ""
+
+
 def open_source(kind: str, device: str = ""):
     """A context manager whose record(n) returns n frames, for the microphone or the computer's sound."""
     sc = _soundcard()
@@ -123,35 +138,44 @@ class Recorder:
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._waiting = {k: deque() for k in self.kinds}
+        self._turn = {k: 0 for k in self.kinds}               # which reader is the current one
+        self._heard_from = {k: time.monotonic() for k in self.kinds}
+        self._speaker = ""
         self._threads: list = []
         self._out = None
 
     # -- control -------------------------------------------------------------- #
     def start(self, wait: float = 6.0) -> None:
         """Begins recording. Raises RecordingError if no source can be opened."""
-        self.file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            out = wave.open(str(self.file), "wb")
+        except OSError as exc:
+            raise NoFileError(f"{self.file.parent}: {exc.strerror or exc}") from exc
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(RATE)
+        self._speaker = default_speaker() if SYSTEM in self.kinds and self.opener is open_source else ""
         opened = {k: threading.Event() for k in self.kinds}
         for k in self.kinds:
-            t = threading.Thread(target=self._read, args=(k, opened[k]), daemon=True)
-            t.start()
-            self._threads.append(t)
+            self._begin_reading(k, opened[k])
         until = time.monotonic() + wait
         for k in self.kinds:
             if not opened[k].wait(max(until - time.monotonic(), 0.1)):
                 self.problems.setdefault(k, "it didn't answer")
         if len(self.problems) == len(self.kinds):
             self._stop.set()
+            out.close()
+            self.file.unlink(missing_ok=True)
             raise RecordingError("; ".join(self.problems.values()))
-        self._out = wave.open(str(self.file), "wb")
-        self._out.setnchannels(1)
-        self._out.setsampwidth(2)
-        self._out.setframerate(RATE)
+        self._out = out
         with self._lock:
             for q in self._waiting.values():
                 q.clear()
-        mixer = threading.Thread(target=self._mix, daemon=True)
-        mixer.start()
-        self._threads.append(mixer)
+        for work in (self._mix, self._watch):
+            t = threading.Thread(target=work, daemon=True)
+            t.start()
+            self._threads.append(t)
 
     @property
     def seconds(self) -> float:
@@ -169,30 +193,51 @@ class Recorder:
     def mark(self) -> float:
         """Remember this moment."""
         self.marks.append(round(self.seconds, 2))
+        self.keep_notes()
         return self.marks[-1]
+
+    def keep_notes(self) -> None:
+        """The marks and who was speaking, beside the sound: a crash loses neither."""
+        save_notes(self.file, list(self.marks), activity(self.loudness))
 
     def stop(self) -> Path:
         """Ends the recording. Returns the file as it is now (finish() makes the small one)."""
         self._stop.set()
+        until = time.monotonic() + 6                          # a device that hangs isn't waited for
         for t in self._threads:
             if t is not threading.current_thread():
-                t.join(3)
+                t.join(3 if t.is_alive() and time.monotonic() < until else 0)
         if self._out is not None:
             self._out.close()
             self._out = None
+            self.keep_notes()
         return self.file
 
     # -- threads ---------------------------------------------------------------- #
-    def _read(self, kind: str, opened: threading.Event) -> None:
+    def _begin_reading(self, kind: str, opened: threading.Event | None = None) -> None:
+        self._turn[kind] += 1
+        self._heard_from[kind] = time.monotonic()
+        t = threading.Thread(target=self._read, args=(kind, opened or threading.Event(), self._turn[kind]), daemon=True)
+        t.start()
+        self._threads.append(t)
+
+    def _read(self, kind: str, opened: threading.Event, turn: int) -> None:
         """Reads one source. A device that goes away (headphones unplugged) is replaced by the
         current default one; until then the mixer writes silence for it."""
-        while not self._stop.is_set():
+        def current():
+            return not self._stop.is_set() and self._turn[kind] == turn
+        device, tries = self.device if kind == MIC else "", 0
+        while current():
             try:
-                with self.opener(kind, self.device) as source:
-                    self.problems.pop(kind, None)
+                # after a problem: the chosen device first, then the default one, in turns
+                with self.opener(kind, device if tries % 2 == 0 else "") as source:
                     opened.set()
-                    while not self._stop.is_set():
+                    while current():
                         data = np.asarray(source.record(BLOCK), dtype=np.float32)
+                        if not current():
+                            return
+                        self.problems.pop(kind, None)
+                        self._heard_from[kind] = time.monotonic()
                         if data.ndim > 1:
                             data = data.mean(axis=1)
                         if self.paused:
@@ -200,11 +245,34 @@ class Recorder:
                         with self._lock:
                             self._waiting[kind].append(data)
             except Exception as exc:
+                opened.set()
+                if not current():
+                    return
                 self.problems[kind] = str(exc) or type(exc).__name__
                 self.levels[kind] = 0.0
-                opened.set()
-                self.device = ""                              # the chosen one is gone: use the default
+                self._heard_from[kind] = time.monotonic()
+                tries += 1
                 self._stop.wait(1.0)
+
+    def _watch(self) -> None:
+        """Notices a source that stopped answering without an error, and the computer's sound moving to
+        another device (headphones put in during a call); both are opened afresh."""
+        kept = time.monotonic()
+        while not self._stop.wait(1.0):
+            now = time.monotonic()
+            for kind in self.kinds:
+                if now - self._heard_from[kind] > SILENT_DEVICE:
+                    self.problems[kind] = "it stopped answering"
+                    self.levels[kind] = 0.0
+                    self._begin_reading(kind)
+            if self._speaker:
+                speaker = default_speaker()
+                if speaker and speaker != self._speaker:
+                    self._speaker = speaker
+                    self._begin_reading(SYSTEM)
+            if now - kept > 20:
+                kept = now
+                self.keep_notes()
 
     def _next_blocks(self) -> dict | None:
         """One block from every source, in step; silence for a source with nothing to give."""
@@ -213,8 +281,9 @@ class Recorder:
             ready = all(have.values()) or max(have.values()) > LATE
             if not ready:
                 return None
-            for q in self._waiting.values():                  # clocks drift apart: drop what piled up
-                while len(q) > LATE * 3 and min(have.values()) > 0:
+            least = min(have.values())
+            for q in self._waiting.values():                  # clocks drift apart: drop what one is ahead by
+                while least and len(q) > least + LATE * 3:    # (all behind together is a slow disk: keep it)
                     q.popleft()
             return {k: (q.popleft() if q else None) for k, q in self._waiting.items()}
 
@@ -254,21 +323,38 @@ class Recorder:
 # --------------------------------------------------------------------------- #
 def finish(file: Path) -> Path:
     """Turns "<name>.m4a.recording.wav" into "<name>.m4a" (about 45 MB an hour) and removes the
-    WAV. If that can't be done, the WAV is kept as "<name>.wav": the sound is never lost."""
+    WAV. If that can't be done, the WAV is kept as "<name>.wav": the sound is never lost. The small
+    file only gets its name when it is whole, so being cut off here leaves the WAV to recover."""
     file = Path(file)
     base = file.with_name(file.name.removesuffix(SUFFIX))
-    out = _free(base.with_suffix(".m4a"))
+    part = file.with_name(file.name.removesuffix(".wav") + ".part")
     try:
-        _encode(file, out)
-        if abs(_length(out) - _length(file)) > 1.0:
+        _encode(file, part)
+        if abs(_length(part) - _length(file)) > 1.0:
             raise ValueError("the shorter copy is incomplete")
-        file.unlink()
-        return out
+        out = _free(base.with_suffix(".m4a"))
+        os.replace(part, out)
     except Exception:
-        out.unlink(missing_ok=True)
-        kept = _free(base.with_suffix(".wav"))
-        file.replace(kept)
-        return kept
+        with contextlib.suppress(OSError):
+            part.unlink(missing_ok=True)
+        out = _free(base.with_suffix(".wav"))
+        _patiently(lambda: os.replace(file, out))
+    else:
+        with contextlib.suppress(OSError):
+            _patiently(file.unlink)
+    _move_notes(file, out)
+    return out
+
+
+def _patiently(do: Callable, tries: int = 6):
+    """An antivirus or a synced folder may hold a new file for a moment."""
+    for n in range(tries):
+        try:
+            return do()
+        except PermissionError:
+            if n == tries - 1:
+                raise
+            time.sleep(0.5 * (n + 1))
 
 
 def _free(path: Path) -> Path:
@@ -328,6 +414,7 @@ def recover(folder: Path) -> List[Path]:
         try:
             if time.time() - file.stat().st_mtime < 5:        # another window may be recording it now
                 continue
+            file.with_name(file.name.removesuffix(".wav") + ".part").unlink(missing_ok=True)
             if repair(file):
                 out.append(finish(file))
         except OSError:
@@ -392,6 +479,11 @@ def save_notes(media: Path, marks, active: str) -> None:
         path.write_text(json.dumps({"marks": list(marks), "active": active}), encoding="utf-8")
     except OSError:
         pass
+
+
+def _move_notes(old: Path, new: Path) -> None:
+    with contextlib.suppress(OSError):
+        os.replace(_notes_path(old), _notes_path(new))
 
 
 def enrich(media: Path, outputs, you: str = "You", others: str = "Others") -> bool:

@@ -46,17 +46,31 @@ def set_app_user_model_id(app_id: str) -> None:
 
 _ES_CONTINUOUS = 0x80000000
 _ES_SYSTEM_REQUIRED = 0x00000001
+_ES_DISPLAY_REQUIRED = 0x00000002
 
 
-def keep_awake(on: bool) -> None:
-    """Stop Windows from going to sleep while a batch runs (the screen may still turn off).
+def keep_awake(on: bool, screen: bool = False) -> None:
+    """Stop Windows from going to sleep while a batch runs (the screen may still turn off). While
+    recording the screen stays on too: many laptops on battery sleep soon after it goes dark.
     Must be called from the GUI thread, which lives as long as the app."""
     if sys.platform == "win32":
         try:
-            flags = _ES_CONTINUOUS | (_ES_SYSTEM_REQUIRED if on else 0)
+            flags = _ES_CONTINUOUS | (_ES_SYSTEM_REQUIRED if on else 0) | (_ES_DISPLAY_REQUIRED if on and screen else 0)
             ctypes.windll.kernel32.SetThreadExecutionState(flags)
         except (OSError, AttributeError):
             pass
+
+
+def animations_on() -> bool:
+    """False when Windows is set to show no animations (Settings › Accessibility › Visual effects)."""
+    if sys.platform == "win32":
+        try:
+            on = ctypes.c_int(1)
+            ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)   # SPI_GETCLIENTAREAANIMATION
+            return bool(on.value)
+        except (OSError, AttributeError):
+            pass
+    return True
 
 
 def reveal(path) -> None:

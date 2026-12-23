@@ -310,7 +310,7 @@ def main(argv=None) -> int:
     # "Open with Transcriptor", a drag onto the .exe or the "Send to" menu
     files = core.find_media_in(given)
     window = MainWindow(cfg, files)
-    window.show()
+    window.showMaximized() if cfg.maximized else window.show()
     listener = single.Listener(app)
     listener.opened.connect(window.opened_again)
     app.lastWindowClosed.connect(listener.close)

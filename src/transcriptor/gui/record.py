@@ -29,8 +29,10 @@ class RecordSession(QObject):
     """One recording at a time. Everything slow happens off the interface's thread."""
     started = Signal()
     failed = Signal(str)                     # it never began
+    no_file = Signal(str)                    # nor here: the folder can't be written to
     text_event = Signal(str, dict)           # live.LiveText's events
     saved = Signal(object)                   # the finished recording's path
+    unsaved = Signal(str)                    # another program holds the file: it stays as it is for now
 
     def __init__(self, parent=None, opener=None):
         super().__init__(parent)
@@ -50,6 +52,10 @@ class RecordSession(QObject):
             try:
                 rec = recording.Recorder(path, mic, system, live_text.add if live_text else None, self.opener)
                 rec.start()
+            except recording.NoFileError as exc:
+                self.starting, self.text = False, None
+                self.no_file.emit(str(exc))
+                return
             except Exception as exc:
                 self.starting, self.text = False, None
                 self.failed.emit(str(exc) or type(exc).__name__)
@@ -70,8 +76,12 @@ class RecordSession(QObject):
             self.text.stop()
 
         def work():
-            path = recording.finish(rec.stop())
-            recording.save_notes(path, rec.marks, recording.activity(rec.loudness))
+            try:
+                path = recording.finish(rec.stop())
+            except Exception as exc:
+                self.saving = False
+                self.unsaved.emit(str(exc) or type(exc).__name__)
+                return
             self.saving = False
             self.saved.emit(path)
         threading.Thread(target=work, name="record-save", daemon=True).start()
@@ -90,7 +100,7 @@ class RecordDialog(QDialog):
 
     def __init__(self, cfg, parent=None, live_ok: bool = True):
         super().__init__(parent)
-        self.cfg = cfg
+        self.cfg, self.no_mic = cfg, False
         self.folder = Path(cfg.record_dir) if cfg.record_dir else recording.default_folder()
         self.setWindowTitle(tr("Record"))
         self.setMinimumWidth(620)
@@ -161,6 +171,7 @@ class RecordDialog(QDialog):
 
     def _fill(self, mics: list):
         self.no_mic = not mics
+        self._refresh()
         for ident, name in mics:
             self.mic.addItem(name, ident)
         at = self.mic.findData(self.cfg.record_mic)
@@ -176,6 +187,9 @@ class RecordDialog(QDialog):
                                "to.")}[what]
         if not recording.can_record_system() and what != "room":
             text = tr("macOS doesn't let apps record the computer's own sound.")
+        elif self.no_mic and WHAT[what][0]:
+            text = tr("No microphone was found. Connect one, or let apps use it: Windows Settings › Privacy & security › "
+                      "Microphone.")
         self.go.setEnabled(what == "room" or recording.can_record_system())
         self.hint.setText(text)
         self.mic_box.setVisible(WHAT[what][0])
@@ -290,7 +304,7 @@ class RecordPanel(QFrame):
         self.pause_btn.setText(tr("Pause"))
         self.pause_btn.set_icon_name("pause", "text2")
         self.title.setText(tr("Recording"))
-        self._quiet_since, self.live_note = 0.0, ""
+        self._quiet_since, self.live_note, self._heard_mic = 0.0, "", False
         self._timer.start()
         self._tick()
         self.show()
@@ -331,11 +345,14 @@ class RecordPanel(QFrame):
             return
         loud = max(rec.levels.values(), default=0) > 0.05
         self._quiet_since = rec.seconds if loud or rec.paused else self._quiet_since
+        self._heard_mic = self._heard_mic or rec.levels.get(recording.MIC, 1.0) > 0.05
         missing = [name.text() for kind, (name, _m) in self.meters.items() if kind in rec.problems]
         if missing:
             note = tr("{source} isn't being recorded. Trying again…").format(source=" + ".join(missing))
         elif rec.seconds - self._quiet_since > 10:
             note = tr("Nothing is being heard. Check the microphone, or the call's sound.")
+        elif not self._heard_mic and rec.seconds > 20:
+            note = tr("The microphone hasn't picked anything up yet. If you have been speaking, check it.")
         else:
             note = self.live_note
         self.note.setText(note)

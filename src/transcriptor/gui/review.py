@@ -6,8 +6,10 @@ Save writes the corrections into every file the transcript was saved as.
 """
 
 import bisect
-import copy
+import contextlib
+import itertools
 import re
+import shutil
 import traceback
 from pathlib import Path
 
@@ -61,7 +63,7 @@ from . import icons
 from .assistant_view import SummaryPage, TranslationPage
 from .edit_dialogs import SpeakersDialog, SubtitleCheckDialog, TimesDialog, clock
 from .player import RATES, AudioPlayer
-from .theme import theme
+from .theme import speaker_color, theme
 from .widgets import ComboBox, Divider, IconButton, Menu, Pivot, label
 
 PAD_X, PAD_Y = 10, 7                 # room around each line's text
@@ -107,13 +109,14 @@ class ReviewModel(QAbstractTableModel):
     """One row per transcript line: its time (column 0) and its text (column 1, editable)."""
 
     edited = Signal()
+    emptied = Signal(int)                         # everything in a line was deleted
 
     def __init__(self, found: core.Transcript, parent=None):
         super().__init__(parent)
         self.rows = []
         for i, (start, end, text) in enumerate(found.segments):
             self.rows.append({
-                "start": start, "end": end, "text": text, "edited": False,
+                "start": start, "end": end, "text": text,
                 "words": found.words[i] if found.words and i < len(found.words) else None,
                 "base": found.words[i] if found.words and i < len(found.words) else None,  # as transcribed
                 "who": found.speakers[i] if found.speakers and i < len(found.speakers) else 0,
@@ -121,7 +124,13 @@ class ReviewModel(QAbstractTableModel):
         self.timed = found.timed
         self.meta = dict(found.meta)
         self.starts = [r["start"] for r in self.rows]
-        self.changed = False                      # lines split, merged, retimed, renamed, noted
+        # A row is never changed in place, only replaced by a new one. So what is saved, and every
+        # step that can be undone, is just a list of rows; a row that isn't among the saved ones
+        # was corrected since.
+        self._revisions = itertools.count(1)
+        self.revision = 0
+        self.touched: set | None = set()          # rows whose height may have changed (None: all of them)
+        self.mark_saved()
         self.show_unsure = True
         self._undo, self._redo = [], []
         self.current, self.word = -1, -1          # the line and word being played
@@ -143,7 +152,8 @@ class ReviewModel(QAbstractTableModel):
             return row["text"]
         if role == Qt.ToolTipRole and index.column() == 0 and row["start"] >= 0:
             notes = [f"{core.format_clock(m['at'])}  {m['note'] or tr('Marked')}" for m in self.moments_in(index.row())]
-            return "\n".join([tr("Play from here") + (tr("  ·  corrected") if row["edited"] else "")] + notes)
+            who = self.names.get(str(row["who"]))
+            return "\n".join(([who] if who else []) + [tr("Play from here") + (tr("  ·  corrected") if self.corrected(index.row()) else "")] + notes)
         if role == Qt.ToolTipRole and index.column() == 1 and self.show_unsure and self.unsure(index.row()):
             return tr("Words underlined with dots may be wrong: Whisper wasn't sure of them. Click one to hear it.")
         return None
@@ -153,7 +163,10 @@ class ReviewModel(QAbstractTableModel):
             return False
         text = " ".join(str(value).split())
         row = self.rows[index.row()]
-        if not text or text == row["text"]:
+        if text == row["text"]:
+            return False
+        if not text:
+            self.emptied.emit(index.row())
             return False
         self.remember()
         self._set_text(index.row(), text)
@@ -162,27 +175,83 @@ class ReviewModel(QAbstractTableModel):
 
     def _set_text(self, i: int, text: str):
         row = self.rows[i]
-        row["text"], row["edited"] = text, True
-        row["words"] = editing.realign(text, row.get("base") or row["words"])
+        self.rows[i] = dict(row, text=text, words=editing.realign(text, row.get("base") or row["words"]))
         self._spans.pop(i, None)
+        if self.touched is not None:
+            self.touched.add(i)
         self.dataChanged.emit(self.index(i, 0), self.index(i, 1))
 
     # -- undo -------------------------------------------------------------------- #
     def _snapshot(self):
-        return copy.deepcopy((self.rows, self.meta, self.changed))
+        return list(self.rows), dict(self.meta), self.revision
 
     def remember(self):
         """Call before every change, so it can be undone."""
         self._undo.append(self._snapshot())
         del self._undo[:-100]
         self._redo.clear()
+        self.revision = next(self._revisions)
 
     def _restore(self, state):
-        self.beginResetModel()
-        self.rows, self.meta, self.changed = copy.deepcopy(state)
-        self._reindex()
-        self.endResetModel()
+        rows, meta, self.revision = state
+        self.meta = dict(meta)
+        self._replace(rows)
         self.edited.emit()
+
+    def mark_saved(self):
+        self._saved = self._snapshot()
+        self._saved_ids = {id(r) for r in self.rows}
+
+    def corrected(self, row: int) -> bool:
+        """Does this line differ from what is saved?"""
+        return id(self.rows[row]) not in self._saved_ids
+
+    def discard(self):
+        """Back to what is saved (which can be undone too)."""
+        self.remember()
+        self._restore(self._saved)
+
+    def bring_back(self, draft: core.Transcript):
+        """Corrections that were never saved, from before the app was cut off."""
+        def key(row):
+            return row["start"], row["end"], row["text"], row["who"]
+        same = {key(row): row for row in self.rows}
+        rows = [same.get(key(row), row) for row in ReviewModel(draft).rows]
+        self.remember()
+        self.meta = dict(draft.meta)
+        self._replace(rows)
+        self.edited.emit()
+
+    def _replace(self, rows):
+        """Show *rows*, telling the view only about the lines that differ."""
+        old, new = self.rows, list(rows)
+        a = 0
+        while a < min(len(old), len(new)) and old[a] is new[a]:
+            a += 1
+        z = 0
+        while z < min(len(old), len(new)) - a and old[-1 - z] is new[-1 - z]:
+            z += 1
+        gone, come = len(old) - a - z, len(new) - a - z
+        both = min(gone, come)
+        end = a + both
+        self.rows = old[:a] + new[a:end] + old[end:]
+        self._reindex()
+        if come > gone:
+            self.beginInsertRows(QModelIndex(), end, end + come - gone - 1)
+            self.rows = new
+            self._reindex()
+            self.endInsertRows()
+        elif gone > come:
+            self.beginRemoveRows(QModelIndex(), end, end + gone - come - 1)
+            self.rows = new
+            self._reindex()
+            self.endRemoveRows()
+        if come > 200 or gone > 200:
+            self.touched = None
+        elif self.touched is not None:                    # the line after may gain or lose its speaker's name
+            self.touched.update(range(max(a - 1, 0), min(a + come + 1, len(new))))
+        if new:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(new) - 1, 1))
 
     def undo(self) -> bool:
         if not self._undo:
@@ -214,11 +283,9 @@ class ReviewModel(QAbstractTableModel):
     def _structure(self, change):
         """Apply a change that adds, removes or reorders lines."""
         self.remember()
-        self.beginResetModel()
-        change()
-        self.changed = True
-        self._reindex()
-        self.endResetModel()
+        rows = list(self.rows)
+        change(rows)
+        self._replace(rows)
         self.edited.emit()
 
     # -- editing tools ------------------------------------------------------------- #
@@ -273,13 +340,12 @@ class ReviewModel(QAbstractTableModel):
             at = r["start"] + (r["end"] - r["start"]) * len(left) / max(len(text), 1)
         w1, w2 = editing.split_words(r["words"], at) if at >= 0 else (None, None)
 
-        def change():
+        def change(rows):
             b1, b2 = editing.split_words(r.get("base"), at) if at >= 0 else (None, None)
             first = dict(r, text=left, end=at if at >= 0 else r["end"], words=editing.realign(left, w1), base=b1)
             second = dict(r, text=right, start=at if at >= 0 else r["start"], words=editing.realign(right, w2),
                           base=b2)
-            first["edited"] = second["edited"] = True
-            self.rows[row:row + 1] = [first, second]
+            rows[row:row + 1] = [first, second]
         self._structure(change)
         return True
 
@@ -289,13 +355,20 @@ class ReviewModel(QAbstractTableModel):
             return False
         a, b = self.rows[row], self.rows[row + 1]
 
-        def change():
+        def change(rows):
             words = (a["words"] or []) + (b["words"] or []) if a["words"] and b["words"] else None
             base = (a.get("base") or []) + (b.get("base") or []) or None
             joined = dict(a, text=f"{a['text']} {b['text']}", end=max(a["end"], b["end"]), words=words,
-                          base=base, edited=True)
-            self.rows[row:row + 2] = [joined]
+                          base=base)
+            rows[row:row + 2] = [joined]
         self._structure(change)
+        return True
+
+    def delete(self, row: int) -> bool:
+        """Take a line out: something nobody said."""
+        if len(self.rows) < 2:
+            return False
+        self._structure(lambda rows: rows.pop(row))
         return True
 
     def set_times(self, row: int, start: float | None = None, end: float | None = None) -> bool:
@@ -309,21 +382,19 @@ class ReviewModel(QAbstractTableModel):
         if not lo <= start <= hi:
             return False                                  # lines stay in order
 
-        def change():
-            self.rows[row] = dict(r, start=start, end=end, edited=True,
-                                  words=[w for w in (r["words"] or []) if start - 0.05 <= w[0] < end] or None)
+        def change(rows):
+            rows[row] = dict(r, start=start, end=end,
+                             words=[w for w in (r["words"] or []) if start - 0.05 <= w[0] < end] or None,
+                             base=[w for w in (r.get("base") or []) if start - 0.05 <= w[0] < end] or None)
         self._structure(change)
         return True
 
     def set_speaker(self, row: int, who: int):
         if self.rows[row]["who"] == who:
             return
-        self.remember()
-        self.rows[row]["who"] = who
-        self.rows[row]["edited"] = True
-        self.changed = True
-        self.layoutChanged.emit()
-        self.edited.emit()
+        def change(rows):
+            rows[row] = dict(rows[row], who=who)
+        self._structure(change)
 
     @property
     def names(self) -> dict:
@@ -340,7 +411,6 @@ class ReviewModel(QAbstractTableModel):
             return
         self.remember()
         self.meta["speaker_names"] = names
-        self.changed = True
         self.layoutChanged.emit()
         self.edited.emit()
 
@@ -357,14 +427,12 @@ class ReviewModel(QAbstractTableModel):
     def add_moment(self, at: float, note: str):
         self.remember()
         self.meta["moments"] = self.moments + [{"at": round(at, 2), "note": note.strip()}]
-        self.changed = True
         self.layoutChanged.emit()
         self.edited.emit()
 
     def remove_moment(self, at: float):
         self.remember()
         self.meta["moments"] = [m for m in self.moments if abs(m["at"] - at) > 1e-3]
-        self.changed = True
         self.layoutChanged.emit()
         self.edited.emit()
 
@@ -439,7 +507,7 @@ class ReviewModel(QAbstractTableModel):
     # -- results --------------------------------------------------------------- #
     @property
     def dirty(self) -> bool:
-        return self.changed or any(r["edited"] for r in self.rows)
+        return self.revision != self._saved[2]
 
     def segments(self):
         return [(r["start"], r["end"], r["text"]) for r in self.rows]
@@ -469,6 +537,7 @@ class _Layouts:
         opt = QTextOption()
         opt.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
         opt.setTextDirection(Qt.RightToLeft if _rtl(text) else Qt.LeftToRight)
+        opt.setAlignment(Qt.AlignRight if _rtl(text) else Qt.AlignLeft)
         layout.setTextOption(opt)
         layout.beginLayout()
         height, leading = 0.0, QFontMetricsF(self.view.font()).leading() + 3
@@ -500,8 +569,15 @@ class TextDelegate(QStyledItemDelegate):
         self.layouts = _Layouts(view)
         self.last_char = None
 
+    def _box(self, x: float, width: float, text: str) -> tuple[float, float]:
+        """Where a line's text begins and how wide it may be. On a wide window the lines stay short
+        enough to read comfortably; Persian and Arabic keep to the right-hand side."""
+        room = max(width - 2 * PAD_X, 20)
+        wide = min(room, max(self.view.font().pixelSize(), 11) * 56)
+        return x + PAD_X + (room - wide if _rtl(text) else 0), wide
+
     def _width(self) -> float:
-        return self.view.columnWidth(1) - 2 * PAD_X
+        return self._box(0, self.view.columnWidth(1), "")[1]
 
     def sizeHint(self, option, index):
         _layout, height = self.layouts.make(index.data(), self._width())
@@ -515,8 +591,9 @@ class TextDelegate(QStyledItemDelegate):
         painter.setRenderHint(QPainter.Antialiasing)
         _paint_background(painter, option, model, row)
         text = index.data()
-        layout, _h = self.layouts.make(text, option.rect.width() - 2 * PAD_X)
-        origin = QPointF(option.rect.x() + PAD_X, option.rect.y() + PAD_Y)
+        x, width = self._box(option.rect.x(), option.rect.width(), text)
+        layout, _h = self.layouts.make(text, width)
+        origin = QPointF(x, option.rect.y() + PAD_Y)
         if model.query:                                    # what Find is looking for
             q, low = model.query.casefold(), text.casefold()
             start = low.find(q)
@@ -565,8 +642,9 @@ class TextDelegate(QStyledItemDelegate):
             painter.drawLine(QPointF(min(x1, x2), y) + origin, QPointF(max(x1, x2), y) + origin)
 
     def char_at(self, rect, text, pos) -> int:
-        layout, _h = self.layouts.make(text, rect.width() - 2 * PAD_X)
-        local = QPointF(pos) - QPointF(rect.x() + PAD_X, rect.y() + PAD_Y)
+        x, width = self._box(rect.x(), rect.width(), text)
+        layout, _h = self.layouts.make(text, width)
+        local = QPointF(pos) - QPointF(x, rect.y() + PAD_Y)
         for i in range(layout.lineCount()):
             line = layout.lineAt(i)
             if local.y() < line.y() + line.height() or i == layout.lineCount() - 1:
@@ -583,7 +661,13 @@ class TextDelegate(QStyledItemDelegate):
     # -- editing a line -------------------------------------------------------- #
     def createEditor(self, parent, option, index):
         editor = LineEditor(parent)
+        editor.setAcceptDrops(False)                     # a file dropped here is for the queue, not the text
         editor.setFont(self.view.font())
+        if _rtl(index.data() or ""):
+            opt = editor.document().defaultTextOption()
+            opt.setTextDirection(Qt.RightToLeft)
+            opt.setAlignment(Qt.AlignRight)
+            editor.document().setDefaultTextOption(opt)
         editor.submitted.connect(lambda: self._finish(editor))
         editor.moved.connect(lambda step, row=index.row(): self._finish(editor, row + step))
         return editor
@@ -597,7 +681,7 @@ class TextDelegate(QStyledItemDelegate):
             index = model.index(next_row, 1)
             self.last_char = None
             self.view.setCurrentIndex(index)
-            QTimer.singleShot(0, lambda: self.view.edit(index))
+            QTimer.singleShot(0, lambda: next_row < model.rowCount() and self.view.edit(model.index(next_row, 1)))
 
     def setEditorData(self, editor, index):
         editor.setPlainText(index.data(Qt.EditRole))
@@ -610,7 +694,8 @@ class TextDelegate(QStyledItemDelegate):
         model.setData(index, editor.toPlainText())
 
     def updateEditorGeometry(self, editor, option, index):
-        editor.setGeometry(option.rect.adjusted(PAD_X - 6, 2, -(PAD_X - 6), -2))
+        x, width = self._box(option.rect.x(), option.rect.width(), index.data() or "")
+        editor.setGeometry(int(x) - 6, option.rect.y() + 2, int(width) + 12, option.rect.height() - 4)
 
 
 class TimeDelegate(QStyledItemDelegate):
@@ -643,7 +728,7 @@ class TimeDelegate(QStyledItemDelegate):
         r = QRectF(option.rect.x(), text_top, option.rect.width() - 8, fm.height())
         painter.setPen(QColor(t.accent))
         painter.drawText(r, Qt.AlignRight | Qt.AlignTop, index.data())
-        if model.rows[row]["edited"]:                      # a small dot: corrected, not saved yet
+        if model.corrected(row):                      # a small dot: corrected, not saved yet
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(t.accent))
             painter.drawEllipse(QPointF(option.rect.x() + 7, text_top + fm.height() / 2), 2.5, 2.5)
@@ -655,8 +740,12 @@ class TimeDelegate(QStyledItemDelegate):
         if name:
             f.setWeight(QFont.DemiBold)
             painter.setFont(f)
-            painter.setPen(QColor(t.text2))
-            painter.drawText(r.translated(0, fm.height()), Qt.AlignRight | Qt.AlignTop, name)
+            painter.setPen(speaker_color(model.rows[row]["who"], theme.dark))
+            shown = QFontMetricsF(f).elidedText(name, Qt.ElideRight, r.width() - 8)
+            painter.drawText(r.translated(0, fm.height()), Qt.AlignRight | Qt.AlignTop, shown)
+        view = self.parent()
+        if row == view.currentIndex().row() and view.hasFocus():      # where the keyboard is
+            painter.fillRect(QRectF(option.rect.x(), option.rect.y() + 3, 3, option.rect.height() - 6), QColor(t.accent))
         painter.restore()
 
     def editorEvent(self, event, model, option, index):
@@ -755,6 +844,8 @@ class ReviewTable(QTableView):
         self.verticalHeader().hide()
         self.setShowGrid(False)
         self.setWordWrap(True)
+        self.setTabKeyNavigation(False)              # Tab goes on to the player; the arrow keys move between lines
+        self.setAccessibleName(tr("Transcript"))
         self.setMouseTracking(True)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.setSelectionMode(QAbstractItemView.ContiguousSelection)     # Shift+click: several lines
@@ -831,6 +922,9 @@ class ReviewView(QWidget):
         super().__init__(parent)
         self.model: ReviewModel | None = None
         self.media: Path | None = None            # the recording, as the history knows it
+        self._prints: dict = {}                   # the transcript files as they were when opened
+        self._draft_timer = QTimer(self, singleShot=True)
+        self._draft_timer.timeout.connect(self._keep_draft)
         self.playing_from: Path | None = None     # where it was found, if it moved
         self.outputs: list[Path] = []
         self.follow = True
@@ -1023,15 +1117,24 @@ class ReviewView(QWidget):
         self.model = ReviewModel(found, self)
         self.model.edited.connect(self._changed)
         self.model.show_unsure = getattr(self, "_show_unsure", True)
-        self.model.edited.connect(lambda: self.table.resizeRowToContents(self.table.currentIndex().row()))
+        self.model.emptied.connect(self._delete, Qt.QueuedConnection)       # once the editor has closed
         self.model.query = ""
         self.table.setModel(self.model)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.table.setColumnWidth(0, 92 if found.speakers else 70)
+        self._fit_names()
         self.table.setColumnHidden(0, not found.timed)
-        self.table.resizeRowsToContents()
         self.table.scrollToTop()
+        self.model.touched = None
+        self._prints = {}
+        for p in self.outputs:
+            with contextlib.suppress(OSError):
+                self._prints[p] = core._fingerprint(p)
+        draft = core.load_review(media, outputs, core.draft_path(media))
+        if draft is not None and draft.segments:
+            self.model.bring_back(draft)
+            QTimer.singleShot(400, self, lambda: self.toast.emit(
+                tr("The corrections you hadn't saved are back. Save them, or press Discard.")))
         self._changed()
         self._loop_row = -1
         self.follow = True
@@ -1047,6 +1150,7 @@ class ReviewView(QWidget):
         return True
 
     def close(self):
+        self._draft_timer.stop()
         self._pending_play = None
         self.back_to_line.hide()
         self.summary.clear()
@@ -1348,7 +1452,52 @@ class ReviewView(QWidget):
         self.slider.update()
         self._refresh_save()
         self._refresh_undo()
-        self.table.resizeRowsToContents()
+        if self.model is None:
+            return
+        self._fit_names()
+        touched, self.model.touched = self.model.touched, set()
+        if touched is None:
+            self.table.resizeRowsToContents()
+        else:
+            for row in touched:
+                self.table.resizeRowToContents(row)
+        self._draft_timer.start(2000 if len(self.model.rows) < 3000 else 8000)
+
+    def _fit_names(self):
+        """The time column is wide enough for the speakers' names, within reason."""
+        ids = self.model.speaker_ids()
+        f = QFont(self.table.font())
+        f.setPixelSize(max(11, int(f.pixelSize() * 0.82)) if f.pixelSize() > 0 else 12)
+        f.setWeight(QFont.DemiBold)
+        fm = QFontMetricsF(f)
+        need = max((fm.horizontalAdvance(self.model.names.get(str(w)) or tr("Speaker {who}").format(who=w))
+                    for w in ids), default=0) + 22
+        width = int(min(max(need, 92), 190)) if ids else 70
+        if width != self.table.columnWidth(0):
+            self.table.setColumnWidth(0, width)
+
+    def _keep_draft(self):
+        """Corrections not saved yet are kept aside, so a crash or a power cut doesn't lose them."""
+        self._draft_timer.stop()
+        if self.model is None or self.media is None:
+            return
+        if self.model.dirty:
+            core.write_review(self.media, self.model.segments(), self.model.words(), self.model.speakers(),
+                              self.model.meta, self.outputs, core.draft_path(self.media))
+        else:
+            self._drop_draft()
+
+    def _drop_draft(self):
+        self._draft_timer.stop()
+        if self.media is not None:
+            with contextlib.suppress(OSError):
+                core.draft_path(self.media).unlink(missing_ok=True)
+
+    def _delete(self, row):
+        self.commit_typing()
+        if self.model is not None and row < len(self.model.rows) and self.model.delete(row):
+            self.table.setCurrentIndex(self.model.index(min(row, len(self.model.rows) - 1), 1))
+            self.toast.emit(tr("Line deleted. Ctrl+Z brings it back."))
 
     def _refresh_undo(self):
         has = self.model is not None
@@ -1411,6 +1560,7 @@ class ReviewView(QWidget):
               enabled=0 < char < len(r["text"]))
         m.add(tr("Join with the next line"), lambda: self._merge(row), "arrow-down",
               enabled=row + 1 < len(self.model.rows))
+        m.add(tr("Delete this line"), lambda: self._delete(row), "trash", enabled=len(self.model.rows) > 1)
         if timed:
             here = self.playhead
             m.add(tr("Start it at {clock}").format(clock=clock(here)), lambda: self._times(row, start=here), "clock",
@@ -1600,7 +1750,7 @@ class ReviewView(QWidget):
 
     # -- saving ---------------------------------------------------------------- #
     def _refresh_save(self):
-        n = sum(r["edited"] for r in self.model.rows) if self.model else 0
+        n = sum(map(self.model.corrected, range(len(self.model.rows)))) if self.model else 0
         dirty = bool(self.model and self.model.dirty)
         self.save_note.setText(tr("{n} line{value} changed, not saved yet").format(n=n, value='s' if n != 1 else '') if n
                                else tr("Changes not saved yet"))
@@ -1609,31 +1759,60 @@ class ReviewView(QWidget):
 
     def save(self) -> bool:
         """Write the corrections into every file the transcript was saved as."""
+        self.commit_typing()
         if self.model is None or not self.model.dirty:
             return True
-        self.commit_typing()
         segments, words, speakers = self.model.segments(), self.model.words(), self.model.speakers()
         meta = self.model.meta or {"file": self.media.name}
         outputs = [p for p in self.outputs if p.exists()]       # never re-create a renamed or deleted file
         if not outputs:
             self.problem.emit(tr("Couldn't save: the transcript files were moved, renamed or deleted, so the corrections have nowhere to go. Open the transcript again from the Library."), "")
             return False
+        kept = [copy for p in outputs if (copy := self._keep_other_version(p))]
         try:
             written = core.save_transcript(outputs, segments, words, meta, speakers)
-        except OSError as exc:
-            self.problem.emit(tr("The corrections could not be saved: {exc}").format(exc=exc), traceback.format_exc())
+        except core.SaveError as exc:
+            for p in exc.written:
+                self._prints[p] = core._fingerprint(p)
+            core.write_review(self.media, segments, words, speakers, meta, outputs)
+            self._keep_draft()
+            names = ", ".join(p.name for p in exc.failed)
+            if exc.locked:
+                self.problem.emit(tr("“{names}” is open in another program, so it couldn't be updated. Close it there, "
+                                     "then press Save again. Your corrections are kept.").format(names=names), str(exc))
+            else:
+                self.problem.emit(tr("“{names}” couldn't be saved: {exc}").format(names=names, exc=exc), str(exc))
             return False
         core.write_review(self.media, segments, words, speakers, meta, written)
-        for r in self.model.rows:
-            r["edited"] = False
-        self.model.changed = False
+        for p in written:
+            self._prints[p] = core._fingerprint(p)
+        self.model.mark_saved()
+        self._drop_draft()
         self._refresh_save()
         self._feed_pages()
         now = [t for _, _, t in segments]
         self.taught = terms.learned(self._as_saved, now, self.language)
         self._as_saved = now
         self.saved.emit(written)
+        if kept:
+            self.toast.emit(tr("The file had been changed in another program. That version is kept as “{name}”").format(
+                name=kept[0].name))
         return True
+
+    def _keep_other_version(self, path: Path) -> Path | None:
+        """A transcript changed in another program since it was opened here is copied before the
+        corrections replace it."""
+        try:
+            if path not in self._prints or core._fingerprint(path) == self._prints[path]:
+                return None
+            suffix = core.format_suffix(path) or path.suffix
+            stem, n = path.name.removesuffix(suffix), 1
+            while (copy := path.with_name(f"{stem} (other version{f' {n}' if n > 1 else ''}){suffix}")).exists():
+                n += 1
+            shutil.copy2(path, copy)
+            return copy
+        except OSError:
+            return None
 
     def commit_typing(self):
         """Keep the line being typed, if one is open in the editor."""
@@ -1644,8 +1823,13 @@ class ReviewView(QWidget):
                 self.text_delegate.closeEditor.emit(editor, QAbstractItemDelegate.NoHint)
 
     def discard(self):
-        if self.media is not None:
-            self.open(self.media, self.outputs)
+        if self.model is not None and self.model.dirty:
+            if self.table.editing:
+                self.text_delegate.closeEditor.emit(self.table.indexWidget(self.table.currentIndex()),
+                                                    QAbstractItemDelegate.RevertModelCache)
+            self.model.discard()
+            self._drop_draft()
+            self.toast.emit(tr("Corrections thrown away. Ctrl+Z brings them back."))
 
     def confirm_leave(self) -> bool:
         """Before showing something else: save or drop unsaved corrections. False = stay."""
@@ -1659,4 +1843,6 @@ class ReviewView(QWidget):
         answer = box.exec()
         if answer == QMessageBox.Save:
             return self.save()
+        if answer == QMessageBox.Discard:
+            self._drop_draft()
         return answer == QMessageBox.Discard

@@ -273,14 +273,16 @@ class _Page(QWidget):
         self._hide_problem()
         job = Job(work, self)
         job.progress.connect(self._on_progress)
-        job.done.connect(on_done)
+        def current(fn):                                 # not for a recording that is no longer shown
+            return lambda *a: fn(*a) if job is self.job else None
+        job.done.connect(current(on_done))
         job.failed.connect(self._on_failed)
         job.done.connect(lambda *_: self._finished(job))
         job.failed.connect(lambda *_: self._finished(job))
         if on_text:
-            job.text.connect(on_text)
+            job.text.connect(current(on_text))
         if on_line:
-            job.line.connect(on_line)
+            job.line.connect(current(on_line))
         self.job = job
         self.busy_text.setText(tr("Starting…"))
         self.busy_bar.setRange(0, 0)

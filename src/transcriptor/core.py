@@ -9,6 +9,7 @@ The batch runner reports everything through a plain ``emit(kind, **data)``
 callback, so front-ends never have to scrape stdout.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -205,6 +206,8 @@ class Settings:
 # Files / paths
 # --------------------------------------------------------------------------- #
 def is_media(path: Path) -> bool:
+    if path.name.endswith('.recording.wav'):              # still being recorded
+        return False
     return path.is_file() and path.suffix.lower() in SUPPORTED_EXTENSIONS
 
 
@@ -718,6 +721,11 @@ def review_path(media: Path) -> Path:
     return app_data_dir() / "reviews" / f"{key}.json"
 
 
+def draft_path(media: Path) -> Path:
+    """Corrections to *media*'s transcript that aren't saved yet."""
+    return review_path(media).with_suffix(".draft.json")
+
+
 def _norm_path(p) -> str:
     return os.path.normcase(os.path.abspath(str(p)))
 
@@ -728,14 +736,14 @@ def _fingerprint(p: Path) -> list:
 
 
 def write_review(media: Path, segments: List[Segment], words=None, speakers=None, meta: dict | None = None,
-                 outputs=()) -> None:
+                 outputs=(), path: Path | None = None) -> None:
     """Keep *media*'s timings (lines, words, speakers) with a fingerprint of the transcript files
     they belong to. Never fails a transcription: problems only cost the review copy."""
     try:
         doc = json.loads(render(segments, "json", meta, words, speakers))
         doc["media"] = str(media)
         doc["outputs"] = {_norm_path(p): _fingerprint(p) for p in outputs if Path(p).exists()}
-        path = review_path(media)
+        path = path or review_path(media)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
@@ -744,11 +752,11 @@ def write_review(media: Path, segments: List[Segment], words=None, speakers=None
         pass
 
 
-def load_review(media: Path, outputs) -> Transcript | None:
+def load_review(media: Path, outputs, path: Path | None = None) -> Transcript | None:
     """The review copy of *media*'s transcript, unless the transcript files were changed since
     (edited in another program, or transcribed again elsewhere): then None."""
     try:
-        doc = json.loads(review_path(media).read_text(encoding="utf-8"))
+        doc = json.loads((path or review_path(media)).read_text(encoding="utf-8"))
         listed = doc.get("outputs") or {}
         given = [Path(p) for p in outputs if Path(p).exists()]
         matched = False
@@ -810,29 +818,50 @@ def read_transcript(paths) -> List[Segment] | None:
     return found.segments if found else None
 
 
+class SaveError(OSError):
+    """Some of a transcript's files couldn't be written; the others were."""
+
+    def __init__(self, failed: dict, written: List[Path]):
+        super().__init__("; ".join(f"{p.name}: {e.strerror or e}" for p, e in failed.items()))
+        self.failed, self.written = failed, written
+
+    @property
+    def locked(self) -> bool:
+        """Open in another program (Word, usually), rather than a full or missing disk."""
+        return all(isinstance(e, PermissionError) for e in self.failed.values())
+
+
 def save_transcript(paths, segments: List[Segment], words=None, meta: dict | None = None,
                     speakers=None) -> List[Path]:
     """Write an edited transcript back into each of *paths*, every file in its own format.
-    Returns the files written (formats that need timings are skipped when there are none)."""
+    Returns the files written (formats that need timings are skipped when there are none).
+    Raises SaveError, after trying every file, if some couldn't be written."""
     timed = bool(segments) and all(start >= 0 for start, _, _ in segments)
     texts = [t for _, _, t in segments]
-    written = []
+    written, failed = [], {}
     for path in map(Path, paths):
         fmt = next((k for k, s, _ in FORMATS if s == format_suffix(path)), None)
         if fmt is None or (not timed and fmt not in ('txt',) + DOCUMENT_FORMATS):
             continue
         tmp = path.with_name(path.name + '.tmp')
-        if fmt in DOCUMENT_FORMATS:
-            from . import documents
-            paras = (paragraphs(segments, speakers=speakers, names=speaker_names(meta)).split("\n\n")
-                     if timed else texts)
-            tmp.write_bytes((documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes)(paras, meta or {}))
-        elif fmt == 'txt' and not timed:
-            tmp.write_text("\n\n".join(texts) + "\n", encoding='utf-8')
-        else:
-            tmp.write_text(render(segments, fmt, meta, words, speakers), encoding='utf-8')
-        os.replace(tmp, path)
-        written.append(path)
+        try:
+            if fmt in DOCUMENT_FORMATS:
+                from . import documents
+                paras = (paragraphs(segments, speakers=speakers, names=speaker_names(meta)).split("\n\n")
+                         if timed else texts)
+                tmp.write_bytes((documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes)(paras, meta or {}))
+            elif fmt == 'txt' and not timed:
+                tmp.write_text("\n\n".join(texts) + "\n", encoding='utf-8')
+            else:
+                tmp.write_text(render(segments, fmt, meta, words, speakers), encoding='utf-8')
+            os.replace(tmp, path)
+            written.append(path)
+        except OSError as exc:
+            failed[path] = exc
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+    if failed:
+        raise SaveError(failed, written)
     return written
 
 

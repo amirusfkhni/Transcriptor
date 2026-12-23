@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
-from . import icons
+from . import icons, winfx
 from .theme import system_accent, theme
 
 
@@ -45,6 +45,24 @@ def _color(spec: str) -> str:
 # Variants whose text turns bold when checked (see theme.build_qss).
 BOLD_WHEN_CHECKED = ("segment", "chip", "pivot")
 GAP = 5                          # between a button's icon and its text
+
+
+def lasting(duration: int) -> int:
+    """A length for an animation: none at all when Windows is set to show no animations."""
+    return duration if winfx.animations_on() else 0
+
+
+def spoken(tooltip: str) -> str:
+    """What a screen reader should call a button that is only a picture: its tooltip, without the keys."""
+    return tooltip.split("\n")[0].split("  ")[0].strip()
+
+
+def focus_ring(widget, radius: float, color=None):
+    """A clear ring around the button the keyboard is on."""
+    p = QPainter(widget)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setPen(QPen(QColor(color or theme.t.text), 2))
+    p.drawRoundedRect(QRectF(widget.rect()).adjusted(1, 1, -1, -1), radius, radius)
 
 
 class IconButton(QPushButton):
@@ -67,6 +85,16 @@ class IconButton(QPushButton):
         self.setFocusPolicy(Qt.TabFocus)           # no focus ring after mouse clicks
         theme.changed.connect(self.refresh_icon)
         self.refresh_icon()
+
+    def setToolTip(self, text):                   # noqa: N802 (Qt naming)
+        super().setToolTip(text)
+        if not self.text():
+            self.setAccessibleName(spoken(text))
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.hasFocus():
+            focus_ring(self, 15 if self.property("variant") in ("chip", "pill") else 6)
 
     def _bold_room(self) -> int:
         if self.property("variant") not in BOLD_WHEN_CHECKED or not self.text():
@@ -221,7 +249,7 @@ class Pivot(QWidget):
             lay.addWidget(b)
             self._buttons[value] = b
         self._anim = QVariantAnimation(self)
-        self._anim.setDuration(160)
+        self._anim.setDuration(lasting(160))
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._slide)
         theme.changed.connect(self.update)
@@ -307,7 +335,7 @@ class ToggleSwitch(QAbstractButton):
         self.setFixedSize(44, 24)
         self._t = 0.0
         self._anim = QPropertyAnimation(self, b"thumb", self)
-        self._anim.setDuration(140)
+        self._anim.setDuration(lasting(140))
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self.toggled.connect(self._animate)
 
@@ -383,7 +411,7 @@ class Segmented(QWidget):
             lay.addWidget(b, 1)
             self._buttons[value] = b
         self._anim = QVariantAnimation(self)
-        self._anim.setDuration(150)
+        self._anim.setDuration(lasting(150))
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
         self._anim.valueChanged.connect(self._slide)
         theme.changed.connect(self.update)
@@ -532,11 +560,23 @@ class AccentSwatches(QWidget):
         self.setFixedHeight(36)
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
         theme.changed.connect(self.update)
 
     def set_value(self, value):
         self.value = value
+        name = next((n for v, n in ACCENT_CHOICES if v == value), "")
+        self.setAccessibleName(tr("Accent colour") + (f": {name}" if name else ""))
         self.update()
+
+    def keyPressEvent(self, e):
+        step = {Qt.Key_Left: -1, Qt.Key_Up: -1, Qt.Key_Right: 1, Qt.Key_Down: 1}.get(e.key())
+        if step is None:
+            super().keyPressEvent(e)
+            return
+        at = next((i for i, (v, _n) in enumerate(ACCENT_CHOICES) if v == self.value), 0)
+        self.set_value(ACCENT_CHOICES[(at + step) % len(ACCENT_CHOICES)][0])
+        self.changed.emit(self.value)
 
     def _index_at(self, x):
         i = int((x - 4) // self.STEP)
@@ -572,6 +612,10 @@ class AccentSwatches(QWidget):
                 p.drawEllipse(QRectF(cx - r, cy - r, r * 2, r * 2))
                 if val != "system":
                     p.drawPixmap(int(cx - 8), int(cy - 8), icons.pixmap("check", "#FFFFFF", 16, 2.4))
+        if self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(t.text), 2))
+            p.drawRoundedRect(QRectF(1, 1, 4 + len(ACCENT_CHOICES) * self.STEP, self.height() - 2), 8, 8)
 
 
 class Divider(QFrame):
@@ -630,9 +674,22 @@ class SettingRow(QFrame):
                 if isinstance(control, (QComboBox, Segmented)):
                     control.setFixedWidth(236 if isinstance(control, QComboBox) else 300)
                 row.addWidget(control, 0, Qt.AlignVCenter)
+                self._name_control(control)
             col.addLayout(row)
         for w in below:
             col.addWidget(w) if isinstance(w, QWidget) else col.addLayout(w)
+
+    def _name_control(self, control):
+        """For screen readers, which read a control without the words beside it."""
+        title = self._title.text()
+        if isinstance(control, Segmented):
+            for b in control._buttons.values():
+                b.setAccessibleName(f"{title}: {b.text()}")
+        elif isinstance(control, IconButton) and control.text():
+            control.setAccessibleName(f"{control.text()}: {title}")
+        elif not control.accessibleName():
+            control.setAccessibleName(title)
+        control.setAccessibleDescription(self._desc.text())
 
     def setVisible(self, on):                     # noqa: N802 (Qt naming)
         self._wanted = on
@@ -707,7 +764,7 @@ class PageFade(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._picture, self._left = None, 0.0
         self._anim = QVariantAnimation(self)
-        self._anim.setDuration(160)
+        self._anim.setDuration(lasting(160))
         self._anim.setStartValue(1.0)
         self._anim.setEndValue(0.0)
         self._anim.setEasingCurve(QEasingCurve.OutCubic)
@@ -804,26 +861,44 @@ class Toast(QFrame):
         self._text = QLabel()
         lay.addWidget(self._icon)
         lay.addWidget(self._text)
+        self._action = IconButton("", variant="link")
+        self._action.clicked.connect(self._act)
+        self._action.hide()
+        lay.addWidget(self._action)
+        self._do = None
         self._fx = QGraphicsOpacityEffect(self)
         self.setGraphicsEffect(self._fx)
         self._fade = QPropertyAnimation(self._fx, b"opacity", self)
         self._fade.finished.connect(self._on_fade_done)
         self._hiding = False
+        self.avoid: list = []                          # what it must not cover, along the bottom
         self._timer = QTimer(self, singleShot=True)
         self._timer.timeout.connect(self._fade_out)
 
-    def show_message(self, text: str, kind: str = "info", ms: int = 2600):
+    def _act(self):
+        do, self._do = self._do, None
+        self.hide()
+        if do:
+            do()
+
+    def show_message(self, text: str, kind: str = "info", ms: int = 2600, action: tuple | None = None):
+        """*action*: (label, what to do) for a button in the message."""
+        self._do = action[1] if action else None
+        self._action.setText(action[0] if action else "")
+        self._action.setVisible(bool(action))
         color = {"info": theme.t.accent, "ok": theme.t.success, "error": theme.t.error}[kind]
         glyph = {"info": "info", "ok": "check", "error": "alert"}[kind]
         self._icon.setPixmap(icons.pixmap(glyph, color, 18, 2.0))
         self._text.setText(text)
         self.adjustSize()
         p = self.parentWidget()
-        self.move((p.width() - self.width()) // 2, p.height() - self.height() - 118)
+        bottom = min([p.height()] + [y for w in self.avoid if w.isVisible()
+                                     and (y := w.mapTo(p, QPoint(0, 0)).y()) > p.height() / 2])
+        self.move((p.width() - self.width()) // 2, bottom - self.height() - 14)
         self.raise_()
         self.show()
         self._fade.stop()
-        self._fade.setDuration(160)
+        self._fade.setDuration(lasting(160))
         self._fade.setStartValue(self._fx.opacity())
         self._fade.setEndValue(1.0)
         self._hiding = False
@@ -833,7 +908,7 @@ class Toast(QFrame):
     def _fade_out(self):
         self._hiding = True
         self._fade.stop()
-        self._fade.setDuration(260)
+        self._fade.setDuration(lasting(260))
         self._fade.setStartValue(1.0)
         self._fade.setEndValue(0.0)
         self._fade.start()
@@ -938,7 +1013,9 @@ class UpdateBar(QFrame):
     def show_update(self, version: str, page: str):
         from .. import __version__
         self.version, self.page = version, page
-        self.text.setText(tr("Transcriptor {version} is out (you have {version__}). Your settings, history and models are kept when you update.").format(version=version, version__=__version__))
+        self.text.setText(tr("Version {version} is available").format(version=version))
+        self.text.setToolTip(tr("You have {version__}. Your settings, Library and models are kept when you update.")
+                             .format(version__=__version__))
         self.show()
 
     def _open(self):

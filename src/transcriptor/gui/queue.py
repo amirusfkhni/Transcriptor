@@ -186,8 +186,8 @@ class QueueModel(QAbstractListModel):
             self.endResetModel()
             self.edited.emit()
 
-    def reset_all(self) -> None:
-        for it in self.items:
+    def reset(self, items) -> None:
+        for it in items:
             it.reset()
         self.refresh_all()
 

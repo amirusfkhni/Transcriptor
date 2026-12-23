@@ -95,6 +95,7 @@ class AppConfig:
     link_video: bool = False          # links: also make a copy of the video with subtitles
     saved_presets: dict = field(default_factory=dict)     # name -> the settings below, saved by the user
     window: list | None = None        # [x, y, width, height]
+    maximized: bool = False
     split: float | None = None        # the queue's share of the window width (None = default)
 
     @classmethod

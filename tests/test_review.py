@@ -368,3 +368,86 @@ def test_new_headphones_are_used_without_restarting(window, finished):
         qm.QMediaDevices.defaultAudioOutput = real
     assert used and used[0].description() == "Bluetooth headphones"
     assert told == ["Playing through Bluetooth headphones"]
+
+
+def _correct(view, row, text):
+    view.model.setData(view.model.index(row, 1), text)
+
+
+def test_undo_after_saving_can_be_saved_too(window, finished, monkeypatch):
+    media, outs = finished
+    view = open_review(window, media, outs)
+    before = view.model.rows[0]["text"]
+    _correct(view, 0, "Something else.")
+    assert view.save() and not view.dirty
+    view.undo()
+    assert view.dirty and view.model.rows[0]["text"] == before and view.model.corrected(0)
+    assert view.save() and before in outs[0].read_text(encoding="utf-8")
+    view.redo()
+    assert view.dirty
+    view.undo()
+    assert not view.dirty                               # back to what is saved
+
+
+def test_unsaved_corrections_survive_a_crash(window, finished):
+    media, outs = finished
+    view = open_review(window, media, outs)
+    count = view.model.rowCount()
+    view._split(0, view.model.rows[0]["text"].index(" "))
+    _correct(view, 0, "Well")
+    view._keep_draft()                                  # and here the power goes
+    from transcriptor.gui.review import ReviewView
+    again = ReviewView()
+    again.open(media, outs)
+    assert again.dirty and again.model.rowCount() == count + 1 and again.model.rows[0]["text"] == "Well"
+    again.discard()
+    assert not again.dirty and again.model.rowCount() == count and not core.draft_path(media).exists()
+    again.undo()
+    assert again.dirty and again.model.rows[0]["text"] == "Well"      # Discard by mistake: Ctrl+Z
+    again.deleteLater()
+
+
+def test_one_locked_file_does_not_stop_the_others(window, finished, monkeypatch):
+    import os
+    media, outs = finished
+    for fmt in ("srt", "vtt"):
+        outs = [*outs, core.output_path(media, None, fmt)]
+        outs[-1].write_text(core.render(LINES, fmt), encoding="utf-8")
+    core.write_review(media, LINES, WORDS, None, {"file": media.name, "language": "en"}, outs)
+    view = open_review(window, media, outs)
+    said, real = [], os.replace
+    monkeypatch.setattr(window, "problem", lambda message, *_, **k: said.append(message))
+
+    def locked(a, b):
+        if str(b).endswith(".srt"):
+            raise PermissionError(13, "Permission denied")
+        real(a, b)
+    monkeypatch.setattr(core.os, "replace", locked)
+    _correct(view, 0, "Corrected now.")
+    assert not view.save() and view.dirty and "another program" in said[0]
+    assert "Corrected now." in outs[2].read_text(encoding="utf-8")
+    assert not list(media.parent.glob("*.tmp"))
+    monkeypatch.setattr(core.os, "replace", real)
+    assert view.save() and "Corrected now." in outs[1].read_text(encoding="utf-8")
+    assert not list(media.parent.glob("*other version*"))
+
+
+def test_notes_added_in_another_program_are_kept(window, finished):
+    media, outs = finished
+    view = open_review(window, media, outs)
+    outs[0].write_text("my own notes", encoding="utf-8")
+    _correct(view, 0, "Corrected now.")
+    assert view.save()
+    copies = list(media.parent.glob("*other version*"))
+    assert len(copies) == 1 and copies[0].read_text(encoding="utf-8") == "my own notes"
+    assert "Corrected now." in outs[0].read_text(encoding="utf-8")
+
+
+def test_emptying_a_line_deletes_it(window, finished):
+    view = open_review(window, *finished)
+    count, second = view.model.rowCount(), view.model.rows[1]["text"]
+    _correct(view, 0, "   ")
+    pump(seconds=0.1)
+    assert view.model.rowCount() == count - 1 and view.model.rows[0]["text"] == second
+    view.undo()
+    assert view.model.rowCount() == count and not view.dirty
