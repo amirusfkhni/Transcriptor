@@ -412,7 +412,7 @@ class QueueDelegate(QStyledItemDelegate):
             px = icons.pixmap("pause", "#1A1A1A" if t.dark else "#FFFFFF", 12, 1.8)
             p.drawPixmap(int(c.x() - 6), int(c.y() - 6), px)
         elif it.status == PENDING:
-            p.setPen(QPen(QColor(t.text3), 1.6))
+            p.setPen(QPen(QColor(t.control_border), 1.8))
             p.drawEllipse(circle.adjusted(1, 1, -1, -1))
         elif it.status == RUNNING:                     # spinning arc
             p.setPen(QPen(QColor(t.track), 2.4))

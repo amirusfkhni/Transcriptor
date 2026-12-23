@@ -72,7 +72,7 @@ def test_settings_panel_updates_the_config(window):
     panel.guard.setChecked(False)
     s = window.cfg.to_core()
     assert (s.task, s.beam_size, s.prompt, s.model, s.guard) == ("translate", 1, "Lucía", "medium", False)
-    assert "English" in window.settings_btn.text() and "SRT" in window.settings_btn.text()
+    assert "English" in window.settings_panel.summary and "SRT" in window.settings_panel.summary
     saved = json.loads((config.config_dir() / "settings.json").read_text())
     assert saved["formats"] == ["srt"] and saved["task"] == "translate"
 
@@ -247,16 +247,22 @@ def test_bold_selected_labels_fit_their_buttons(window):
 
 
 def _check_settings_fit(window):
-    from PySide6.QtGui import QFont, QFontMetrics
     from PySide6.QtWidgets import QApplication
-
-    from transcriptor.gui.widgets import BOLD_WHEN_CHECKED, IconButton
     panel = window.settings_panel
     panel.formats.set_values(core.FORMAT_KEYS)
-    window.resize(1120, 740)
+    window.resize(940, 620)                                    # the smallest it can be
     window.show()
     window.open_settings()
-    QApplication.processEvents()
+    for section in panel.SECTIONS:
+        panel.show_section(section)
+        QApplication.processEvents()
+        _check_section_fits(panel)
+
+
+def _check_section_fits(panel):
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    from transcriptor.gui.widgets import BOLD_WHEN_CHECKED, IconButton
     viewport = panel.content.parentWidget()
     if panel.content.width() > viewport.width():
         from PySide6.QtCore import QPoint
@@ -268,8 +274,10 @@ def _check_settings_fit(window):
                       key=lambda t: -t[3])
         raise AssertionError(f"settings {panel.content.width()} px wide in a {viewport.width()} px panel; "
                              f"font {panel.font().family()}; sticking out: {wide[:12]}")
-    buttons = [b for b in panel.findChildren(IconButton) if b.property("variant") in BOLD_WHEN_CHECKED]
-    assert len(buttons) >= 5 + 3 + 3 + 2 + 4                  # formats, theme, quality, result, text size
+    buttons = [b for b in panel.content.findChildren(IconButton)
+               if b.property("variant") in BOLD_WHEN_CHECKED and b.isVisible()]
+    assert len(buttons) >= {"transcription": 2 + 4 + 2, "output": 7, "assistant": 2 + 2, "appearance": 3 + 4
+                            }.get(panel.section, 0)
     for b in buttons:
         bold = QFont(b.font())
         bold.setWeight(QFont.DemiBold)
@@ -282,9 +290,9 @@ def test_model_names_are_capitalized(window):
     panel = window.settings_panel
     assert [panel.model.itemText(i) for i in range(panel.model.count())] == \
         ["Tiny", "Base", "Small", "Medium", "Turbo", "Large"]
-    assert window.settings_btn.text().startswith("Balanced")
+    assert window.settings_panel.summary.startswith("Balanced")
     window.settings_panel.preset.set_value("custom", emit=True)
-    assert window.settings_btn.text().startswith("Turbo")
+    assert window.settings_panel.summary.startswith("Turbo")
     assert core.output_stem(core.Path("a.mp3"), "{name} {model}", model="turbo") == "a Turbo"
 
 
@@ -318,6 +326,7 @@ def test_finished_transcripts_are_read_back_from_any_format(tmp_path):
 def test_the_cards_can_be_resized_and_reset(window):
     from PySide6.QtWidgets import QApplication
     window.resize(1200, 760)
+    window.transcript.add_segment(0.0, "Something to show, so not the start page.")
     window.show()
     QApplication.processEvents()
     assert abs(window.split.share() - 0.4) < 0.03

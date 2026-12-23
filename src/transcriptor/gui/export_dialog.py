@@ -77,7 +77,7 @@ class ExportDialog(QDialog):
         self.src = source
         title = tr("Convert a transcript") if converting else tr("Export")
         self.setWindowTitle(title)
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(640)
         self.chosen = last
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 18)

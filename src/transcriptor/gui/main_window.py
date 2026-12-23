@@ -6,13 +6,12 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
-    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -33,6 +32,7 @@ from . import icons, winfx
 from .assistant_view import Helper
 from .export_dialog import ExportDialog, Source
 from .history_panel import HistoryPanel
+from .home import HomePage
 from .library_view import LibraryPage
 from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
@@ -41,33 +41,36 @@ from .queue import DONE, ERROR, FINISHED, PENDING, RUNNING, SKIPPED, QueueModel,
 from .record import WHAT, RecordDialog, RecordPanel, RecordSession
 from .report_dialog import ProblemPopup, ReportDialog
 from .review import ReviewView
-from .settings_panel import LANGUAGE_BY_CODE, SettingsPanel, agree_to_upload, human_mb
+from .settings_panel import (
+    FORMAT_SHORT,
+    LANGUAGE_BY_CODE,
+    PRESET_HINT,
+    TOP_LANGUAGES,
+    SettingsPanel,
+    agree_to_upload,
+    human_mb,
+)
 from .theme import theme
 from .transcript import TranscriptView
 from .watcher import FolderWatcher
-from .widgets import ElidedLabel, IconButton, Menu, Splitter, Toast, UpdateBar, label
+from .widgets import (
+    ElidedLabel,
+    IconButton,
+    Menu,
+    NavButton,
+    PageFade,
+    QuickChoice,
+    Splitter,
+    Toast,
+    UpdateBar,
+    label,
+)
 from .worker import BatchRunner
 
 DEFAULT_SPLIT = 0.4                    # the queue's share of the width (the transcript gets the rest)
 
 MEDIA_FILTER = (tr("Audio and video files (") + " ".join(f"*{e}" for e in sorted(core.SUPPORTED_EXTENSIONS))
                 + tr(");;All files (*)"))
-
-
-class Scrim(QWidget):
-    """Dims the window behind the settings flyout; a click closes it."""
-
-    def __init__(self, parent, on_click):
-        super().__init__(parent)
-        self._on_click = on_click
-        self.hide()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(0, 0, 0, 120 if theme.t.dark else 70))
-
-    def mousePressEvent(self, _):
-        self._on_click()
 
 
 class DropOverlay(QWidget):
@@ -179,53 +182,33 @@ class MainWindow(QMainWindow):
         central = QWidget()
         central.setObjectName("Root")
         self.setCentralWidget(central)
-        root = QVBoxLayout(central)
-        root.setContentsMargins(22, 14, 22, 20)
-        root.setSpacing(14)
+        across = QHBoxLayout(central)
+        across.setContentsMargins(6, 0, 18, 0)
+        across.setSpacing(8)
+        across.addWidget(self._build_rail())
+        root = QVBoxLayout()
+        root.setContentsMargins(0, 14, 0, 16)
+        root.setSpacing(12)
+        across.addLayout(root, 1)
 
-        # header
-        head = QHBoxLayout()
-        head.setSpacing(12)
-        logo = QLabel()
-        logo.setPixmap(icons.app_icon().pixmap(QSize(30, 30)))
-        head.addWidget(logo)
-        head.addWidget(label(APP_NAME, "title"))
-        head.addStretch()
-        self.record_btn = IconButton(tr("Record"), "mic", variant="pill", color="danger", size=18,
-                                     tooltip=tr("Record a lecture, a meeting or a call  (Ctrl+Shift+R)"))
-        self.record_btn.clicked.connect(self.record)
-        head.addWidget(self.record_btn)
-        self.settings_btn = IconButton("", "sliders", variant="pill", tooltip=tr("Settings  (Ctrl+,)"),
-                                       color="text2", size=18)
-        self.settings_btn.clicked.connect(self.toggle_settings)
-        head.addWidget(self.settings_btn)
-        root.addLayout(head)
-
-        # body: queue | transcript, with a draggable gap between them
+        # the work: queue | transcript, with a draggable gap between them
         self.split = Splitter()
-        self.split.addWidget(self._build_queue_card())
+        self.queue_card = self._build_queue_card()
+        self.split.addWidget(self.queue_card)
         self.split.addWidget(self._build_transcript_card())
         self.split.setStretchFactor(0, 2)
         self.split.setStretchFactor(1, 3)
         self.split.reset_requested.connect(lambda: self._set_split(DEFAULT_SPLIT))
         self.split.splitterMoved.connect(lambda *_: self._remember_split())
-        root.addWidget(self.split, 1)
 
-        self.update_bar = UpdateBar(self)
-        self.update_bar.skipped.connect(self._skip_update)
-        root.addWidget(self.update_bar)
-        root.addWidget(self._build_footer())
+        self.home = HomePage()
+        self.home.add_files.connect(self.add_files)
+        self.home.add_folder.connect(self.add_folder)
+        self.home.record.connect(self.record)
+        self.home.add_link.connect(lambda: self.add_link())
+        self.home.open_entry.connect(self._open_recent)
 
-        # overlays
-        self.scrim = Scrim(central, self.close_settings)
-        self.settings_panel = SettingsPanel(self.cfg, central)
-        self.settings_panel.hide()
-        shadow = QGraphicsDropShadowEffect(self.settings_panel)
-        shadow.setBlurRadius(44)
-        shadow.setOffset(0, 8)
-        shadow.setColor(QColor(0, 0, 0, 110))
-        self.settings_panel.setGraphicsEffect(shadow)
-        self.settings_panel.closed.connect(self.close_settings)
+        self.settings_panel = SettingsPanel(self.cfg)
         self.settings_panel.report_problem.connect(lambda: self.report_problem())
         self.settings_panel.restart_requested.connect(self.restart)
         self.settings_panel.changed.connect(self._on_settings_changed)
@@ -233,38 +216,145 @@ class MainWindow(QMainWindow):
         self.settings_panel.accent_changed.connect(self._on_accent_choice)
         self.settings_panel.view_changed.connect(self._on_view_changed)
         self.settings_panel.manage_models.connect(self.open_models)
-        self._flyout_anim = QPropertyAnimation(self.settings_panel, b"pos", self)
-        self._flyout_anim.setDuration(220)
-        self._flyout_anim.setEasingCurve(QEasingCurve.OutCubic)
-        self._flyout_anim.finished.connect(self._on_flyout_done)
-        self._flyout_closing = False
+
+        self.stage = QStackedWidget()
+        for w in (self.home, self.split, self.settings_panel):
+            self.stage.addWidget(w)
+        self.in_settings = False
+        self.stage_fade = PageFade(self.stage)
+        root.addWidget(self.stage, 1)
+
+        self.update_bar = UpdateBar(self)
+        self.update_bar.skipped.connect(self._skip_update)
+        root.addWidget(self.update_bar)
+        root.addWidget(self._build_footer())
+        self.show_page(0)
+
         self.drop_overlay = DropOverlay(central)
         self.toast = Toast(central)
 
+    def _build_rail(self):
+        """The bar on the left: the places in the app, Record, and Settings at the bottom."""
+        rail = QWidget()
+        rail.setFixedWidth(80)
+        col = QVBoxLayout(rail)
+        col.setContentsMargins(2, 16, 2, 14)
+        col.setSpacing(4)
+        logo = QLabel()
+        logo.setPixmap(icons.app_icon().pixmap(QSize(34, 34)))
+        logo.setToolTip(APP_NAME)
+        col.addWidget(logo, 0, Qt.AlignHCenter)
+        col.addSpacing(12)
+        self.queue_tab = NavButton(tr("Transcribe"), "wave", tr("Files to transcribe"))
+        self.queue_tab.clicked.connect(lambda: self._go(0))
+        self.history_tab = NavButton(tr("Library"), "library",
+                                     tr("Every file you transcribed: search them, inside too  (Ctrl+H)"))
+        self.history_tab.clicked.connect(lambda: self._go(1))
+        self.ask_tab = NavButton(tr("Ask"), "chat", tr("Ask a question to all your recordings at once"))
+        self.ask_tab.clicked.connect(self._go_ask)
+        self.record_btn = NavButton(tr("Record"), "mic", tr("Record a lecture, a meeting or a call  (Ctrl+Shift+R)"),
+                                    color="danger")
+        self.record_btn.clicked.connect(self.record)
+        self.settings_btn = NavButton(tr("Settings"), "gear", tr("Settings  (Ctrl+,)"))
+        self.settings_btn.clicked.connect(self._go_settings)
+        for b in (self.queue_tab, self.history_tab, self.ask_tab):
+            col.addWidget(b)
+        col.addStretch()
+        col.addWidget(self.record_btn)
+        col.addWidget(self.settings_btn)
+        return rail
+
+    # -- which page is on show ------------------------------------------------------ #
+    def _go(self, page: int):
+        """The bar on the left: the queue (0) or the Library (1)."""
+        self.close_settings()
+        elsewhere = self.reviewing and self.shown and not any(it.path == self.shown[0] for it in self.model.items)
+        if self.body.currentWidget() is self.library or (page == 0 and elsewhere):
+            if not self.show_live():
+                self._arrange()                         # unsaved corrections: stayed where it was
+                return
+        self.show_page(page)
+
+    def _go_ask(self):
+        self.close_settings()
+        self.open_library()
+        self._arrange()
+
+    def _go_settings(self):
+        self.open_settings()
+        self._arrange()                                 # a second click must not leave the button unlit
+
+    def _open_recent(self, entry):
+        """A transcript chosen on the start page: open it where it belongs, in the Library."""
+        self.show_page(1)
+        for row in range(self.history.model.rowCount()):
+            e = self.history.model.entry_at(row)
+            if e and e.id == entry.id:
+                self.history.view.setCurrentIndex(self.history.model.index(row))
+                return
+
+    def _nothing_yet(self) -> bool:
+        """Nothing queued, transcribed, open or being recorded: the start page is of more use."""
+        return (self.pages.currentIndex() == 0 and not self.model.items and not self.transcript._entries
+                and self.body.currentWidget() is self.transcript and not self.recording.active
+                and self.record_panel.isHidden() and not self.runner.is_running())
+
+    def _arrange(self):
+        """Put the right page on the stage, and only the tools that make sense there."""
+        if not hasattr(self, "stage"):
+            return                                      # still building
+        asking = self.body.currentWidget() is self.library
+        page = (self.settings_panel if self.in_settings else self.home if self._nothing_yet() else self.split)
+        if self.stage.currentWidget() is not page:
+            self.stage_fade.cover()
+            self.stage.setCurrentWidget(page)
+            if page is not self.split:
+                page.setFocus()                         # not whatever field happens to come first
+        if self.queue_card.isHidden() != asking:
+            self.queue_card.setVisible(not asking)      # asking takes the whole width
+        library = self.pages.currentIndex() == 1
+        self.settings_btn.setChecked(self.in_settings)
+        self.ask_tab.setChecked(asking and not self.in_settings)
+        self.history_tab.setChecked(library and not asking and not self.in_settings)
+        self.queue_tab.setChecked(not library and not asking and not self.in_settings)
+        running = self.runner.is_running()
+        self.queue_tab.set_dot(running)
+        text = self.reviewing or any(e[0] == "seg" for e in self.transcript._entries)
+        for w in self._head_tools:
+            w.setVisible(text and not asking)
+        self.transcript.set_choosing(library and not running)
+        if self.body.currentWidget() is self.transcript:
+            self.view_title.setText(tr("Transcript") if library and not self.transcript._entries
+                                    else tr("Live transcript"))
+        # the footer: progress while there is some, else the choices for the next files
+        busy = running or self.bar.value() > 0 and not self.completed
+        self.bar.setVisible(busy)
+        self.stats_label.setVisible(busy)
+        for w in self._choices:
+            w.setVisible(not running)
+        self.run_btn.setEnabled(running and self.run_btn.text() != tr("Stopping…") or
+                                not running and bool(self.model.items))
+        self.foot.setVisible(running or not (self.in_settings or asking or library))
+
     def _build_queue_card(self):
         card = self._card()
-        card.setMinimumWidth(360)
+        card.setMinimumWidth(320)
         col = QVBoxLayout()
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
 
         head = QHBoxLayout()
-        head.setContentsMargins(12, 14, 12, 8)
-        head.setSpacing(8)
-        self.queue_tab = IconButton(tr("Queue"), variant="tab", tooltip=tr("Files to transcribe"))
-        self.history_tab = IconButton(tr("Library"), variant="tab",
-                                      tooltip=tr("Every file you transcribed: search them, inside too  (Ctrl+H)"))
-        for i, tab in enumerate((self.queue_tab, self.history_tab)):
-            tab.setCheckable(True)
-            tab.clicked.connect(lambda _=False, page=i: self.show_page(page))
-            head.addWidget(tab)
+        head.setContentsMargins(18, 14, 12, 8)
+        head.setSpacing(6)
+        self.page_title = label("", "heading")
+        head.addWidget(self.page_title)
         head.addStretch()
         self.history_search = QLineEdit()
         self.history_search.setPlaceholderText(tr("Search, or #tag"))
         self.history_search.setToolTip(tr("Search names and what was said in every transcript, or #tags"))
         self.history_search.setClearButtonEnabled(True)
-        self.history_search.setMaximumWidth(190)
-        head.addWidget(self.history_search)
+        self.history_search.setMinimumWidth(170)
+        head.addWidget(self.history_search, 100)
         self.history_more = IconButton("", "more", variant="ghost", tooltip=tr("More actions"), color="text2", size=18)
         head.addWidget(self.history_more)
         self.add_btn = IconButton(tr("Add files"), "plus", variant="primary", color="on_accent", size=16,
@@ -320,28 +410,28 @@ class MainWindow(QMainWindow):
         card_col.setSpacing(0)
         card_col.addLayout(head)
         card_col.addWidget(self.pages, 1)
-        self.show_page(0)
         return card
 
     def _build_transcript_card(self):
         card = self._card()
-        card.setMinimumWidth(420)
+        card.setMinimumWidth(460)
         col = QVBoxLayout(card)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
         head = QHBoxLayout()
-        head.setContentsMargins(20, 16, 12, 4)
-        head.setSpacing(10)
-        self.view_title = ElidedLabel(tr("Live transcript"), "heading")
-        head.addWidget(self.view_title)
-        self.file_label = label("", "muted")
-        self.file_label.setMinimumWidth(10)
-        head.addWidget(self.file_label, 1)
-        self.live_btn = IconButton(tr("Back to live"), "arrow-up", variant="link", color="accent", size=14,
-                                   tooltip=tr("Show the live transcript again  (Esc)"))
+        head.setContentsMargins(18, 14, 12, 4)
+        head.setSpacing(4)
+        self.live_btn = IconButton(tr("Back to live"), "arrow-left", variant="link", color="accent", size=14,
+                                   tooltip=tr("Go back  (Esc)"))
         self.live_btn.clicked.connect(self._leave_view)
         self.live_btn.hide()
         head.addWidget(self.live_btn)
+        self.view_title = ElidedLabel(tr("Live transcript"), "heading")
+        head.addWidget(self.view_title)
+        self.file_label = ElidedLabel("", "muted")
+        self.file_label.setMinimumWidth(10)
+        self.file_label.setContentsMargins(6, 0, 0, 0)
+        head.addWidget(self.file_label, 1)
         self.find_btn = IconButton("", "search", variant="ghost", tooltip=tr("Find in the transcript  (Ctrl+F)"),
                                    color="text2", size=17)
         self.find_btn.clicked.connect(self.toggle_find)
@@ -351,7 +441,7 @@ class MainWindow(QMainWindow):
         self.times_btn.setCheckable(True)
         self.times_btn.toggled.connect(self._on_times_toggled)
         head.addWidget(self.times_btn)
-        self.copy_btn = IconButton(tr("Copy"), "copy", variant="ghost", tooltip=tr("Copy the transcript"),
+        self.copy_btn = IconButton("", "copy", variant="ghost", tooltip=tr("Copy the transcript"),
                                    color="text2", size=16)
         self.copy_btn.clicked.connect(self.copy_transcript)
         head.addWidget(self.copy_btn)
@@ -363,6 +453,7 @@ class MainWindow(QMainWindow):
         col.addLayout(head)
         self._head_tools = [self.find_btn, self.times_btn, self.copy_btn]
         self.transcript = TranscriptView()
+        self.transcript.filled.connect(self._arrange)
         self.transcript.zoomed.connect(self._on_zoomed)
         self.review = ReviewView()             # a finished transcript, with its recording
         self.review.saved.connect(self._on_edits_saved)
@@ -376,7 +467,7 @@ class MainWindow(QMainWindow):
         self.helper.failed.connect(lambda m, d: self.problem(m, d, settings=any(w in m for w in ("Settings", tr("Settings")))))
         self.review.report.connect(self.report_problem)
         self.review.problem.connect(lambda m, d: self.problem(m, d, settings=any(w in m for w in ("Settings", tr("Settings")))))
-        self.review.open_settings.connect(self.open_settings)
+        self.review.open_settings.connect(lambda: self.open_settings("assistant"))
         self.review.tab_changed.connect(self._on_review_tab)
         self.review.replace_requested.connect(self.open_replace)
         self.review.toast.connect(lambda text: self.toast.show_message(text))
@@ -389,9 +480,10 @@ class MainWindow(QMainWindow):
         self.body.addWidget(self.review)
         self.library = LibraryPage()
         self.library.moment.connect(self._open_moment)
-        self.library.open_settings.connect(self.open_settings)
+        self.library.open_settings.connect(lambda: self.open_settings("assistant"))
         self.library.report.connect(self.report_problem)
         self.body.addWidget(self.library)
+        self.body.currentChanged.connect(lambda *_: self._arrange())
         self._from_library = False                     # the transcript on show was opened from an answer
         col.addWidget(self.body, 1)
         self.online_panel = OnlinePanel()
@@ -458,16 +550,18 @@ class MainWindow(QMainWindow):
         return bar
 
     def _build_footer(self):
-        foot = QFrame()
+        foot = self.foot = QFrame()
         foot.setObjectName("Footer")
+        foot.setFixedHeight(72)
         row = QHBoxLayout(foot)
-        row.setContentsMargins(22, 14, 16, 14)
-        row.setSpacing(12)
+        row.setContentsMargins(20, 0, 14, 0)
+        row.setSpacing(4)
 
         info = QVBoxLayout()
         info.setSpacing(8)
+        info.addStretch()
         line = QHBoxLayout()
-        self.status_label = label("", "status")
+        self.status_label = ElidedLabel("", "status")
         self.stats_label = label("", "muted")
         line.addWidget(self.status_label, 1)
         line.addWidget(self.stats_label)
@@ -476,18 +570,60 @@ class MainWindow(QMainWindow):
         self.bar.setRange(0, 1000)
         self.bar.setTextVisible(False)
         info.addWidget(self.bar)
+        info.addStretch()
         row.addLayout(info, 1)
+        row.addSpacing(8)
 
-        self.folder_btn = IconButton("", "folder", variant="ghost", color="text2", size=17)
-        self.folder_btn.clicked.connect(self._show_save_menu)
-        self.folder_btn.setMaximumWidth(260)
-        row.addWidget(self.folder_btn)
+        self.quality_choice = QuickChoice("target", tr("Quality"), self._fill_quality)
+        self.language_choice = QuickChoice("globe", tr("Spoken language"), self._fill_languages)
+        self.format_choice = QuickChoice("file-audio", tr("Save as"), self._fill_formats)
+        self.folder_btn = QuickChoice("folder", tr("Save to"), self._fill_folders)
+        self.folder_btn.setMaximumWidth(190)
+        self._choices = [self.quality_choice, self.language_choice, self.format_choice, self.folder_btn]
+        for w in self._choices:
+            row.addWidget(w)
+        row.addSpacing(8)
         self.run_btn = IconButton(tr("Start"), "play", variant="primary", color="on_accent", size=16,
                                   tooltip=tr("Start  (Ctrl+Enter)"))
-        self.run_btn.setMinimumSize(150, 44)
+        self.run_btn.setMinimumSize(132, 44)
         self.run_btn.clicked.connect(self.on_run_clicked)
         row.addWidget(self.run_btn)
         return foot
+
+    # -- the settings used most, beside Start ------------------------------------------ #
+    def _fill_quality(self, menu):
+        panel = self.settings_panel
+        if self.cfg.online:
+            menu.add(tr("Transcribed online with {name}").format(name=online.name_of(self.cfg.online)),
+                     lambda: self.open_settings("transcription"), "globe")
+            menu.addSeparator()
+        for key in ("fast", "balanced", "best"):
+            act = menu.add(f"{tr(core.PRESET_LABELS[key])}  ·  {PRESET_HINT[key]}",
+                           lambda k=key: panel.preset.set_value(k, emit=True))
+            act.setCheckable(True)
+            act.setChecked(self.cfg.preset == key and not self.cfg.online)
+        menu.addSeparator()
+        menu.add(tr("More choices…"), lambda: self.open_settings("transcription"), "gear")
+
+    def _fill_languages(self, menu):
+        box = self.settings_panel.language
+        names = [i for i in range(TOP_LANGUAGES)]
+        if box.currentIndex() >= TOP_LANGUAGES:
+            names.append(box.currentIndex())
+        for i in names:
+            act = menu.add(box.itemText(i), lambda at=i: box.setCurrentIndex(at))
+            act.setCheckable(True)
+            act.setChecked(i == box.currentIndex())
+        menu.addSeparator()
+        menu.add(tr("All languages…"), lambda: self.open_settings("transcription"), "globe")
+
+    def _fill_formats(self, menu):
+        chips = self.settings_panel.formats
+        for key, text, about in core.FORMATS:
+            act = menu.add(FORMAT_SHORT.get(key, tr(text)), lambda k=key: chips._buttons[k].click())
+            act.setToolTip(tr(about))
+            act.setCheckable(True)
+            act.setChecked(key in self.cfg.formats)
 
     def _build_menus(self):
         self.add_menu = Menu(self)
@@ -578,54 +714,39 @@ class MainWindow(QMainWindow):
         self.split.set_share(share)
         self._remember_split()
 
+    def _restore_split(self):
+        """Behind the start page the splitter has no size of its own yet: give it the stage's."""
+        self.split.resize(self.stage.size())
+        self.split.set_share(self.cfg.split or DEFAULT_SPLIT)
+
     def _remember_split(self):
-        self.cfg.split = round(self.split.share(), 4)
+        if self.split.isVisible() and not self.queue_card.isHidden():
+            self.cfg.split = round(self.split.share(), 4)
 
     def showEvent(self, e):
         super().showEvent(e)
         if not getattr(self, "_split_restored", False):          # sizes are only known once shown
             self._split_restored = True
-            self.split.set_share(self.cfg.split or DEFAULT_SPLIT)
+            self._restore_split()
         winfx.style_titlebar(self, theme.dark, theme.t.window, theme.t.text)
-        self.queue.setFocus()
+        (self.home if self.stage.currentWidget() is self.home else self.queue).setFocus()
 
     # ============================================================== settings == #
     def toggle_settings(self):
-        self.close_settings() if self.settings_panel.isVisible() else self.open_settings()
+        self.close_settings() if self.in_settings else self.open_settings()
 
-    def open_settings(self):
-        central = self.centralWidget()
-        panel = self.settings_panel
-        self.scrim.setGeometry(central.rect())
-        self.scrim.show()
-        self.scrim.raise_()
-        h = central.height() - 24
-        panel.setFixedHeight(h)
-        end = QPoint(central.width() - panel.width() - 12, 12)
-        panel.move(central.width(), 12)
-        panel.show()
-        panel.raise_()
-        self._flyout_closing = False
-        self._flyout_anim.stop()
-        self._flyout_anim.setStartValue(QPoint(central.width(), 12))
-        self._flyout_anim.setEndValue(end)
-        self._flyout_anim.start()
+    def open_settings(self, section: str = ""):
+        if section:
+            self.settings_panel.show_section(section)
+        self.in_settings = True
+        self._arrange()
 
     def close_settings(self):
-        panel = self.settings_panel
-        if not panel.isVisible():
+        if not self.in_settings:
             return
-        self.scrim.hide()
-        self._flyout_closing = True
-        self._flyout_anim.stop()
-        self._flyout_anim.setStartValue(panel.pos())
-        self._flyout_anim.setEndValue(QPoint(self.centralWidget().width(), 12))
-        self._flyout_anim.start()
+        self.in_settings = False
+        self._arrange()
         self.cfg.save()
-
-    def _on_flyout_done(self):
-        if self._flyout_closing:
-            self.settings_panel.hide()
 
     def _on_settings_changed(self):
         self._sync_engine_default()
@@ -636,8 +757,19 @@ class MainWindow(QMainWindow):
         self.cfg.save()
 
     def _update_summary(self):
-        self.settings_btn.setText(self.settings_panel.summary)
         c = self.cfg
+        quality, language, formats = self.settings_panel.summary_parts
+        self.quality_choice.show_value(quality)
+        self.quality_choice.set_icon_name("globe" if c.online else "target")
+        self.language_choice.show_value(language)
+        self.format_choice.show_value(formats)
+        self.home.note.setText(
+            tr("{name} transcribes your files: they are uploaded, nothing is downloaded.").format(
+                name=online.name_of(c.online)) if c.online else
+            tr("Everything happens on this computer. Your recordings are never uploaded.") +
+            ("" if core.model_on_disk(c.run_model, c.models_path) else "\n" + tr(
+                "The first run downloads the {model_label} model ({human_mb}) once.").format(
+                model_label=core.model_label(c.run_model), human_mb=human_mb(core.model_size_mb(c.run_model)))))
         model = c.run_model
         if c.online:
             self.transcript.empty_hint = tr("Add files, then press Start online. {name} transcribes them: nothing "
@@ -852,12 +984,12 @@ class MainWindow(QMainWindow):
         self.find_count.setText(tr("{current} of {total}").format(current=current, total=total) if total else (tr("No matches") if query else ""))
 
     def _escape(self):
-        if self.settings_panel.isVisible():
+        if self.in_settings:
             self.close_settings()
         elif not self.find_bar.isHidden():
             self.close_find()
-        elif self.reviewing:
-            self.show_live()
+        elif self.reviewing or self.body.currentWidget() is self.library:
+            self._leave_view()
 
     # -- a finished file's transcript ------------------------------------------- #
     def _on_queue_selection(self):
@@ -889,11 +1021,9 @@ class MainWindow(QMainWindow):
         self.online_panel.hide()
         self.view_title.setText(tr("Ask your Library"))
         self.file_label.setText("")
-        for w in self._head_tools:
-            w.hide()
         self.find_bar.hide()
-        self.live_btn.setText(tr("Back to live") if self.runner.is_running() else tr("Close"))
-        self.live_btn.show()
+        self._name_live_btn()
+        self.live_btn.setVisible(self.runner.is_running())      # else the bar on the left is the way out
         self.library.open(self.cfg, folder)
 
     def _open_moment(self, entry, start: float):
@@ -904,10 +1034,10 @@ class MainWindow(QMainWindow):
             self._from_library = True
             self.live_btn.setText(tr("Back to answers"))
 
-    def _show_head_tools(self):
-        if self.body.currentWidget() is self.library:        # which hid them
-            for w in self._head_tools:
-                w.show()
+    def _name_live_btn(self):
+        running = self.runner.is_running()
+        self.live_btn.setText(tr("Back to live") if running else "")
+        self.live_btn.setAccessibleName(tr("Go back"))
 
     def _leave_view(self):
         if self.reviewing and self._from_library:
@@ -926,7 +1056,6 @@ class MainWindow(QMainWindow):
             return False
         self.shown = (Path(media), list(outputs))
         self._from_library = False
-        self._show_head_tools()
         self.review.set_view(self.cfg.font_size, self.cfg.show_times)
         self.review.set_rate(self.cfg.playback_rate)
         self.body.setCurrentWidget(self.review)
@@ -934,7 +1063,7 @@ class MainWindow(QMainWindow):
         self.view_title.setText(Path(media).stem)          # shortened to fit; the full path is in the tooltip
         self.view_title.setToolTip(str(media))
         self.file_label.setText("")
-        self.live_btn.setText(tr("Back to live") if self.runner.is_running() else tr("Close"))
+        self._name_live_btn()
         self.live_btn.show()
         self.export_btn.show()
         if not self.find_bar.isHidden():
@@ -947,15 +1076,14 @@ class MainWindow(QMainWindow):
         self.shown = None
         self._from_library = False
         self.review.close()
-        self._show_head_tools()
         self.body.setCurrentWidget(self.transcript)
         self.online_panel.setVisible(self.online_panel.active)
         self.transcript.show_live()
-        self.view_title.setText(tr("Live transcript"))
         self.view_title.setToolTip("")
         self.file_label.setText(self.running.path.name if self.running and self.runner.is_running() else "")
         self.live_btn.hide()
         self.export_btn.hide()
+        self._arrange()
         if not self.find_bar.isHidden():
             self._find()
         return True
@@ -1030,13 +1158,15 @@ class MainWindow(QMainWindow):
 
     def _on_record_started(self):
         self.record_btn.setEnabled(True)
-        self.record_btn.setText(tr("Recording…"))
+        self.record_btn.setText(tr("Recording"))
+        self.record_btn.set_dot(True)
         winfx.keep_awake(True)
         if not self.runner.is_running():
             self.transcript.clear_all()
             self.file_label.setText(self._record_title)
             self.transcript.add_file(self._record_title)
         self.record_panel.begin()
+        self._arrange()
 
     def _on_record_failed(self, reason: str):
         self.record_btn.setEnabled(True)
@@ -1082,6 +1212,7 @@ class MainWindow(QMainWindow):
 
     def _on_record_saved(self, path):
         self.record_btn.setText(tr("Record"))
+        self.record_btn.set_dot(False)
         others = any(it.status == PENDING for it in self.model.items)
         self.add_paths([path])
         if self.runner.is_running() or others or self.cfg.online:      # never uploads by itself
@@ -1205,11 +1336,7 @@ class MainWindow(QMainWindow):
         central = self.centralWidget()
         if central is None:
             return
-        self.scrim.setGeometry(central.rect())
         self.drop_overlay.setGeometry(central.rect())
-        if self.settings_panel.isVisible() and self._flyout_anim.state() != QPropertyAnimation.Running:
-            self.settings_panel.setFixedHeight(central.height() - 24)
-            self.settings_panel.move(central.width() - self.settings_panel.width() - 12, 12)
 
     # ============================================================ drag & drop == #
     def dragEnterEvent(self, e):
@@ -1385,8 +1512,7 @@ class MainWindow(QMainWindow):
     def show_page(self, page: int):
         """0 = the queue, 1 = the history."""
         self.pages.setCurrentIndex(page)
-        self.queue_tab.setChecked(page == 0)
-        self.history_tab.setChecked(page == 1)
+        self.page_title.setText(tr("Queue") if page == 0 else tr("Library"))
         on_queue = page == 0
         for w in (self.add_btn, self.add_more, self.more_btn):
             w.setVisible(on_queue)
@@ -1394,11 +1520,14 @@ class MainWindow(QMainWindow):
         self.history_more.setVisible(not on_queue)
         if not on_queue:
             self.refresh_history()
+        self._arrange()
+        (self.queue if on_queue else self.history.view).setFocus()
 
     def refresh_history(self):
         """Files finished in this run stay in the queue; History lists them once they leave it."""
         in_queue = {it.history_id for it in self.model.items if it.status == DONE and it.history_id}
         self.history.model.reload(hidden=in_queue)
+        self.home.refresh(self.history.model.entries)
 
     def _show_history_menu(self):
         menu = Menu(self)
@@ -1469,27 +1598,21 @@ class MainWindow(QMainWindow):
     def _update_save_button(self):
         out = self.cfg.out_dir
         text = (Path(out).name or out) if out else tr("Next to originals")
-        self.folder_btn.setText(f"  {text}")
+        self.folder_btn.show_value(text)
         self.folder_btn.setToolTip(tr("Transcripts are saved in {out}").format(out=out) if out else
                                    tr("Transcripts are saved next to each original file. Click to change."))
 
-    def _show_save_menu(self):
-        menu = Menu(self)
-        menu.add(tr("Open the output folder"), self.open_output, "external")
-        menu.addSeparator()
-        running = self.runner.is_running()
-        here = menu.add(tr("Next to each original file"), lambda: self.set_out_dir(""), "file-audio",
-                        enabled=not running)
+    def _fill_folders(self, menu):
+        here = menu.add(tr("Next to each original file"), lambda: self.set_out_dir(""), "file-audio")
         here.setCheckable(True)
         here.setChecked(not self.cfg.out_dir)
         for folder in self.cfg.recent_out_dirs:
-            act = menu.add(folder, lambda f=folder: self.set_out_dir(f), "folder",
-                           enabled=not running and Path(folder).is_dir())
+            act = menu.add(folder, lambda f=folder: self.set_out_dir(f), "folder", enabled=Path(folder).is_dir())
             act.setCheckable(True)
             act.setChecked(folder == self.cfg.out_dir)
-        menu.add(tr("Choose a folder…"), self._choose_out_dir, "plus", enabled=not running)
-        menu.exec(self.folder_btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 6)))
-        menu.deleteLater()
+        menu.add(tr("Choose a folder…"), self._choose_out_dir, "plus")
+        menu.addSeparator()
+        menu.add(tr("Open the output folder"), self.open_output, "external")
 
     def _choose_out_dir(self):
         folder = QFileDialog.getExistingDirectory(self, tr("Choose where transcripts are saved"), self.cfg.out_dir)
@@ -1627,6 +1750,7 @@ class MainWindow(QMainWindow):
         self.queue_hint.setText(count + hints if total else "")
         self.queue_hint.setVisible(bool(total))
         self._update_run_label()
+        self._arrange()
 
     def copy_transcript(self):
         text = self.review.plain_text() if self.reviewing else self.transcript.plain()
@@ -1691,6 +1815,7 @@ class MainWindow(QMainWindow):
         settings.engines = self.file_engines                # so do per-file engine choices
         settings.redo = self.redo
         self.runner.start(settings, self.jobs)
+        self._arrange()
 
     def stop(self):
         self.runner.stop()
@@ -1719,7 +1844,7 @@ class MainWindow(QMainWindow):
         if not self.reviewing:
             self.file_label.setText("")
         elif not self._from_library:
-            self.live_btn.setText(tr("Close"))
+            self._name_live_btn()
         self.setWindowTitle(APP_NAME)
         self._update_overall()
         self._update_summary()                     # the model may have been downloaded meanwhile
@@ -1793,6 +1918,7 @@ class MainWindow(QMainWindow):
         self.status_label.setText(text)
         self.stats_label.setText("")
         self.bar.setValue(0)
+        self._arrange()
 
     def on_event(self, kind: str, d: dict):
         m = self.model
@@ -2081,6 +2207,6 @@ class MainWindow(QMainWindow):
         winfx.keep_awake(False)
         g = self.geometry()
         self.cfg.window = [g.x(), g.y(), g.width(), g.height()]
-        self.cfg.split = round(self.split.share(), 4)
+        self._remember_split()
         self.cfg.save()
         e.accept()

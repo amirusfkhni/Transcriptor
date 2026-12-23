@@ -93,7 +93,7 @@ class RecordDialog(QDialog):
         self.cfg = cfg
         self.folder = Path(cfg.record_dir) if cfg.record_dir else recording.default_folder()
         self.setWindowTitle(tr("Record"))
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(620)
         root = QVBoxLayout(self)
         root.setContentsMargins(24, 20, 24, 18)
         root.setSpacing(8)

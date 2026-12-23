@@ -58,28 +58,28 @@ def make_tokens(dark: bool, accent: QColor) -> SimpleNamespace:
     accent = a.toRgb()
     hover = accent.lighter(112) if dark else accent.darker(112)
     pressed = accent.lighter(125) if dark else accent.darker(128)
-    on_accent = "#FFFFFF" if _luminance(accent) < 0.40 else "#1A1A1A"
+    on_accent = "#FFFFFF" if _luminance(accent) < 0.30 else "#1A1A1A"
 
     if dark:
         base = dict(
-            window="#202020", surface="#2B2B2B", surface_alt="#323232",
-            border="#3B3B3B", divider="#363636",
-            control="#363636", control_hover="#3D3D3D", control_pressed="#2F2F2F",
-            control_border="#454545", control_disabled="#2C2C2C",
-            text="#F5F5F5", text2="#C9C9C9", text3="#9A9A9A", text_disabled="#6E6E6E",
-            track="#474747", success="#6CCB5F", error="#FF99A4", warning="#FCE100",
+            window="#1B1C1F", surface="#25272B", surface_alt="#2C2E33",
+            border="#34373D", divider="#31343A",
+            control="#303339", control_hover="#393C43", control_pressed="#2A2C31",
+            control_border="#454951", control_disabled="#282A2E",
+            text="#F2F3F5", text2="#C8CCD3", text3="#9DA3AD", text_disabled="#6A6F79",
+            track="#42464E", sunken="#1D1F22", raised="#3A3D45", success="#6CCB5F", error="#FF99A4", warning="#F5CF5B",
             danger="#C42B1C", danger_hover="#D8483A", danger_pressed="#A8271A",
-            row_hover=QColor(255, 255, 255, 14), sel_alpha=0.22)
+            row_hover=QColor(255, 255, 255, 14), sel_alpha=0.20)
     else:
         base = dict(
-            window="#F3F3F3", surface="#FFFFFF", surface_alt="#F9F9F9",
-            border="#E5E5E5", divider="#EBEBEB",
-            control="#FFFFFF", control_hover="#F6F6F6", control_pressed="#EEEEEE",
-            control_border="#D9D9D9", control_disabled="#F5F5F5",
-            text="#1A1A1A", text2="#5E5E5E", text3="#8A8A8A", text_disabled="#B5B5B5",
-            track="#E1E1E1", success="#107C10", error="#C42B1C", warning="#9D5D00",
+            window="#F4F5F7", surface="#FFFFFF", surface_alt="#F8F9FA",
+            border="#E4E6EA", divider="#ECEEF1",
+            control="#FFFFFF", control_hover="#F4F5F7", control_pressed="#EBEDF0",
+            control_border="#D5D8DE", control_disabled="#F4F5F7",
+            text="#1A1C20", text2="#4C515A", text3="#686E79", text_disabled="#A9AEB8",
+            track="#E2E5EA", sunken="#ECEEF2", raised="#FFFFFF", success="#107C10", error="#C42B1C", warning="#8A5200",
             danger="#C42B1C", danger_hover="#B02418", danger_pressed="#962015",
-            row_hover=QColor(0, 0, 0, 10), sel_alpha=0.12)
+            row_hover=QColor(20, 30, 50, 11), sel_alpha=0.10)
     base.update(
         dark=dark,
         accent=accent.name(), accent_hover=hover.name(), accent_pressed=pressed.name(),
@@ -109,10 +109,10 @@ QToolTip {{ background: {t.surface}; color: {t.text}; border: 1px solid {t.contr
 
 #Card {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px; }}
 #Footer {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px; }}
-#Flyout {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 12px; }}
 #Divider {{ background: {t.divider}; max-height: 1px; min-height: 1px; border: 0; }}
 
 QLabel {{ background: transparent; }}
+QLabel[role="hero"]    {{ font-size: 28px; font-weight: 600; }}
 QLabel[role="title"]   {{ font-size: 20px; font-weight: 600; }}
 QLabel[role="heading"] {{ font-size: 15px; font-weight: 600; }}
 QLabel[role="label"]   {{ font-size: 13px; font-weight: 600; color: {t.text2}; }}
@@ -151,12 +151,19 @@ QPushButton[variant="pill"] {{ border-radius: 17px; padding: 6px 16px 6px 12px; 
 QPushButton[split="left"]  {{ border-top-right-radius: 0; border-bottom-right-radius: 0; }}
 QPushButton[split="right"] {{ border-top-left-radius: 0; border-bottom-left-radius: 0;
                               padding: 6px 8px; min-width: 18px; }}
-QPushButton[variant="segment"] {{ background: {t.control}; border: 1px solid {t.control_border};
-                                 border-radius: 6px; padding: 6px 10px; color: {t.text2}; }}
-QPushButton[variant="segment"]:checked {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent};
-                                         color: {t.text}; font-weight: 600; }}
-QPushButton[variant="segment"]:disabled, QPushButton[variant="chip"]:disabled {{
+QPushButton[variant="segment"] {{ background: transparent; border: 1px solid transparent;
+                                 border-radius: 6px; padding: 4px 10px; color: {t.text2}; }}
+QPushButton[variant="segment"]:hover {{ color: {t.text}; }}
+QPushButton[variant="segment"]:checked {{ color: {t.text}; font-weight: 600; }}
+QPushButton[variant="segment"]:focus {{ border: 1px solid {t.accent}; }}
+QPushButton[variant="segment"]:disabled {{ background: transparent; border-color: transparent; color: {t.text_disabled}; }}
+QPushButton[variant="chip"]:disabled {{
     background: {t.control_disabled}; color: {t.text_disabled}; border-color: {t.divider}; }}
+QPushButton[variant="side"] {{ background: transparent; border: 1px solid transparent; border-radius: 8px;
+                              padding: 7px 12px; text-align: left; color: {t.text2}; }}
+QPushButton[variant="side"]:hover {{ background: {css(t.row_hover)}; color: {t.text}; }}
+QPushButton[variant="side"]:focus {{ border: 1px solid {t.accent}; }}
+QPushButton[variant="side"]:checked {{ background: {css(t.accent_soft)}; color: {t.text}; font-weight: 600; }}
 QPushButton[variant="chip"] {{ background: {t.control}; border: 1px solid {t.control_border};
                               border-radius: 15px; padding: 5px 11px; min-height: 18px; min-width: 0;
                               font-size: 13px; color: {t.text2}; }}
@@ -168,13 +175,32 @@ QPushButton[variant="tab"] {{ background: transparent; border: 1px solid transpa
                             color: {t.text3}; }}
 QPushButton[variant="tab"]:hover {{ color: {t.text2}; background: {css(t.row_hover)}; }}
 QPushButton[variant="tab"]:checked {{ color: {t.text}; background: {css(t.accent_soft)}; }}
+QPushButton[variant="quick"] {{ background: transparent; border: 1px solid transparent; border-radius: 7px;
+                              padding: 5px 26px 5px 9px; color: {t.text2}; font-size: 13px; }}
+QPushButton[variant="quick"]:hover {{ background: {css(t.row_hover)}; color: {t.text}; }}
+QPushButton[variant="quick"]:pressed {{ background: {css(t.accent_soft)}; }}
+QPushButton[variant="quick"]:focus {{ border: 1px solid {t.accent}; }}
+QPushButton[variant="quick"]:disabled {{ background: transparent; border-color: transparent; color: {t.text_disabled}; }}
+QPushButton[variant="pivot"] {{ background: transparent; border: 1px solid transparent; border-radius: 6px;
+                              padding: 5px 10px 8px 10px; color: {t.text3}; }}
+QPushButton[variant="pivot"]:hover {{ color: {t.text}; }}
+QPushButton[variant="pivot"]:focus {{ border: 1px solid {t.accent}; }}
+QPushButton[variant="pivot"]:checked {{ color: {t.text}; font-weight: 600; }}
 QPushButton[variant="toggle"] {{ background: transparent; border: 1px solid transparent; }}
 QPushButton[variant="toggle"]:hover {{ background: {css(t.row_hover)}; }}
 QPushButton[variant="toggle"]:checked {{ background: {css(t.accent_soft)}; }}
+QPushButton[square="true"] {{ padding: 6px 8px; }}
 
-#ModelRow {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 10px; }}
+#SettingGroup {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px; }}
+#SettingRow {{ background: transparent; border: 0; }}
+#DropZone {{ background: {t.surface}; border: 0; }}
+#ActionCard {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px; }}
+#ActionCard:hover {{ background: {t.surface_alt}; border: 1px solid {t.control_border}; }}
+#ActionCard:focus {{ border: 1px solid {t.accent}; }}
+QCheckBox {{ spacing: 8px; }}
+#ModelRow {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; }}
 #ModelRow[current="true"] {{ border: 1px solid {t.accent}; }}
-#ChoiceCard {{ background: {t.surface_alt}; border: 1px solid {t.border}; border-radius: 10px; }}
+#ChoiceCard {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; }}
 #ChoiceCard:hover {{ border: 1px solid {t.control_border}; }}
 #ChoiceCard[selected="true"] {{ background: {css(t.accent_soft)}; border: 1px solid {t.accent}; }}
 #FindBar {{ background: transparent; border-top: 1px solid {t.divider}; }}
@@ -214,9 +240,9 @@ QMenu::separator {{ height: 1px; background: {t.divider}; margin: 4px 8px; }}
 
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: 0; }}
 QScrollBar:vertical {{ background: transparent; width: 12px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: {t.text3}; border-radius: 3px; min-height: 36px;
+QScrollBar::handle:vertical {{ background: {t.control_border}; border-radius: 3px; min-height: 36px;
                               margin: 0 3px; }}
-QScrollBar::handle:vertical:hover {{ background: {t.text2}; margin: 0 2px; }}
+QScrollBar::handle:vertical:hover {{ background: {t.text3}; margin: 0 2px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 QScrollBar:horizontal {{ height: 0; }}

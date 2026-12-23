@@ -344,25 +344,27 @@ class HistoryPanel(QWidget):
         self.model = HistoryModel(self)
         self.view = HistoryView()
         self.view.setModel(self.model)
-        top = QHBoxLayout()
+        self.top = QWidget()                       # only once there are folders to choose from
+        top = QHBoxLayout(self.top)
         top.setContentsMargins(14, 2, 14, 4)
         top.setSpacing(6)
         self.folders = ComboBox()
         self.folders.setToolTip(tr("Folders for a course or a project. Right-click a recording to put it in one."))
         self.folders.currentIndexChanged.connect(self._on_folder)
         top.addWidget(self.folders, 1)
-        self.ask_btn = IconButton(tr("Ask your Library"), "sparkle", size=15, color="accent",
-                                  tooltip=tr("Ask a question to all your recordings at once"))
+        self.ask_btn = IconButton(tr("Ask all"), "chat", size=15, color="accent",
+                                  tooltip=tr("Ask a question to every recording listed here"))
         self.ask_btn.clicked.connect(lambda: self.ask_library.emit(self.model.folder))
         top.addWidget(self.ask_btn)
-        col.addLayout(top)
+        col.addWidget(self.top)
         col.addWidget(self.view, 1)
 
-        bar = QHBoxLayout()
-        bar.setContentsMargins(14, 6, 14, 12)
+        self.actions = QWidget()                   # for the recording selected
+        bar = QHBoxLayout(self.actions)
+        bar.setContentsMargins(10, 8, 10, 12)
         bar.setSpacing(6)
         self.open_btn = IconButton(tr("Open"), "external", size=15, color="text", tooltip=tr("Open the transcript"))
-        self.out_btn = IconButton(tr("Output folder"), "folder", size=15, color="text",
+        self.out_btn = IconButton(tr("Folder"), "folder", size=15, color="text",
                                   tooltip=tr("Show the transcript in its folder"))
         self.in_btn = IconButton(tr("Original"), "file-audio", size=15, color="text",
                                  tooltip=tr("Show the original recording in its folder"))
@@ -372,7 +374,7 @@ class HistoryPanel(QWidget):
         for b in (self.open_btn, self.out_btn, self.in_btn):
             bar.addWidget(b)
         bar.addStretch()
-        col.addLayout(bar)
+        col.addWidget(self.actions)
 
         self.menu = Menu(self)
         self.act_open = self.menu.add(tr("Open transcript"), lambda: self.open_selected(), "external")
@@ -396,6 +398,7 @@ class HistoryPanel(QWidget):
     # -- folders -------------------------------------------------------------------- #
     def _fill_folders(self):
         names = history.all_folders(self.model.entries)
+        self.top.setVisible(bool(names))
         if [self.folders.itemData(i) for i in range(self.folders.count())] == ["", *names]:
             return
         self.folders.blockSignals(True)
@@ -411,6 +414,7 @@ class HistoryPanel(QWidget):
 
     def _on_folder(self, *_):
         self.model.set_folder(self.folders.currentData() or "")
+        self.ask_btn.setText(tr("Ask this folder") if self.model.folder else tr("Ask all"))
 
     def move_selected(self, name=None):
         """Put the selected recordings in a folder of the Library (the files stay where they are)."""
@@ -446,6 +450,7 @@ class HistoryPanel(QWidget):
         self.open_btn.setEnabled(bool(one and one.existing_output()))
         self.out_btn.setEnabled(bool(one and one.existing_output()))
         self.in_btn.setEnabled(bool(one and one.media_path.exists()))
+        self.actions.setVisible(one is not None)
 
     def _show_menu(self, pos):
         sel = self.selected()

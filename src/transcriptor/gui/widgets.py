@@ -10,6 +10,7 @@ from PySide6.QtCore import (
     QSize,
     Qt,
     QTimer,
+    QVariantAnimation,
     Signal,
 )
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QSplitterHandle,
     QStyledItemDelegate,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -41,7 +43,8 @@ def _color(spec: str) -> str:
 
 
 # Variants whose text turns bold when checked (see theme.build_qss).
-BOLD_WHEN_CHECKED = ("segment", "chip")
+BOLD_WHEN_CHECKED = ("segment", "chip", "pivot")
+GAP = 5                          # between a button's icon and its text
 
 
 class IconButton(QPushButton):
@@ -56,11 +59,12 @@ class IconButton(QPushButton):
         self._icon_name, self._color, self._size = icon, color, size
         if variant:
             self.setProperty("variant", variant)
+        if icon and not text and variant in ("ghost", "toggle"):
+            self.setProperty("square", "true")     # only a picture: no side padding, see build_qss
         if tooltip:
             self.setToolTip(tooltip)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.TabFocus)           # no focus ring after mouse clicks
-        self.setIconSize(QSize(size, size))
         theme.changed.connect(self.refresh_icon)
         self.refresh_icon()
 
@@ -89,13 +93,170 @@ class IconButton(QPushButton):
             self._color = color
         self.refresh_icon()
 
+    def setText(self, text):                      # noqa: N802 (Qt naming)
+        had = bool(self.text())
+        super().setText(text)
+        if had != bool(text):
+            self.refresh_icon()
+
     def refresh_icon(self):
         if not self._icon_name:
             return
+        gap = GAP if self.text() else 0
         ic = QIcon()
-        ic.addPixmap(icons.pixmap(self._icon_name, _color(self._color), self._size), QIcon.Normal)
-        ic.addPixmap(icons.pixmap(self._icon_name, theme.t.text_disabled, self._size), QIcon.Disabled)
+        for color, mode in ((_color(self._color), QIcon.Normal), (theme.t.text_disabled, QIcon.Disabled)):
+            ic.addPixmap(icons.pixmap_beside_text(self._icon_name, color, self._size, gap), mode)
+        self.setIconSize(QSize(self._size + gap, self._size))
         self.setIcon(ic)
+
+
+class QuickChoice(IconButton):
+    """A setting shown by its value; a click opens the other choices. *fill*(menu) adds them."""
+
+    def __init__(self, icon, title, fill, parent=None):
+        super().__init__("", icon, variant="quick", color="text3", size=16, parent=parent)
+        self._title, self._fill = title, fill
+        self.clicked.connect(self._open)
+
+    def show_value(self, text: str, long: str = ""):
+        self.setText(text)
+        self.setToolTip(f"{self._title}: {long or text}")
+        self.setAccessibleName(f"{self._title}: {long or text}")
+
+    def build_menu(self) -> "Menu":
+        menu = Menu(self)
+        head = menu.addAction(self._title)
+        head.setEnabled(False)
+        self._fill(menu)
+        return menu
+
+    def _open(self):
+        menu = self.build_menu()
+        menu.exec(self.mapToGlobal(QPoint(0, self.height() + 4)))
+        menu.deleteLater()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        color = theme.t.text3 if self.isEnabled() else theme.t.text_disabled
+        p.drawPixmap(self.width() - 20, (self.height() - 12) // 2, icons.pixmap("chevron-down", color, 12, 2.2))
+
+
+class NavButton(QAbstractButton):
+    """One place in the bar on the left: an icon above its name."""
+
+    def __init__(self, text, icon, tooltip="", color="", parent=None):
+        """color: for an action rather than a place, e.g. "danger" for Record."""
+        super().__init__(parent)
+        self.setText(text)
+        self._icon, self._color = icon, color
+        self._dot = False
+        self.setCheckable(not color)
+        self.setToolTip(tooltip)
+        self.setAccessibleName(text)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover)
+        self.setFixedSize(76, 60)
+        theme.changed.connect(self.update)
+
+    def set_dot(self, on: bool):
+        """A dot by the icon: something is going on there."""
+        if on != self._dot:
+            self._dot = on
+            self.update()
+
+    def paintEvent(self, _):
+        t = theme.t
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        box = QRectF(self.rect()).adjusted(4, 2, -4, -2)
+        on = self.isChecked()
+        p.setPen(Qt.NoPen)
+        if on or self.underMouse():
+            p.setBrush(t.accent_soft if on else t.row_hover)
+            p.drawRoundedRect(box, 10, 10)
+        if on:
+            p.setBrush(QColor(t.accent))
+            p.drawRoundedRect(QRectF(0, box.center().y() - 10, 3, 20), 1.5, 1.5)
+        color = getattr(t, self._color) if self._color else t.accent if on else t.text2
+        if not self.isEnabled():
+            color = t.text_disabled
+        x, y = int(self.width() / 2 - 11), 10
+        p.drawPixmap(x, y, icons.pixmap(self._icon, color, 22, 1.7))
+        if self._dot:
+            p.setBrush(QColor(getattr(t, self._color or "accent")))
+            p.setPen(QPen(QColor(t.window), 2))
+            p.drawEllipse(QRectF(x + 16, y - 3, 10, 10))
+        f = self.font()
+        f.setPixelSize(12)
+        f.setWeight(QFont.DemiBold if on else QFont.Normal)
+        p.setFont(f)
+        p.setPen(QColor(t.text if on else t.text2))
+        p.drawText(QRectF(0, 35, self.width(), 18), Qt.AlignCenter, self.text())
+        if self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(t.accent_ring, 2))
+            p.drawRoundedRect(box, 10, 10)
+
+
+class Pivot(QWidget):
+    """Tabs over a page: plain names, with a line that slides under the open one."""
+
+    changed = Signal(str)
+
+    def __init__(self, options, parent=None):
+        """options: list of (value, label, icon_name)."""
+        super().__init__(parent)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        self._buttons = {}
+        self._line = QRectF()
+        for value, text, icon in options:
+            b = IconButton(text, icon, variant="pivot", color="text3", size=16)
+            b.setCheckable(True)
+            b.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+            b.clicked.connect(lambda _=False, v=value: self.set_value(v, emit=True))
+            lay.addWidget(b)
+            self._buttons[value] = b
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(160)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(self._slide)
+        theme.changed.connect(self.update)
+
+    def _slide(self, rect):
+        self._line = QRectF(rect)
+        self.update()
+
+    def _target(self) -> QRectF:
+        b = self._buttons.get(self.value())
+        return QRectF(b.x() + 10, self.height() - 3, b.width() - 20, 3) if b else QRectF()
+
+    def set_value(self, value, emit=False):
+        for v, b in self._buttons.items():
+            b.setChecked(v == value)
+            b.set_icon_name(b._icon_name, "accent" if v == value else "text3")
+        if self.isVisible() and not self._line.isNull():
+            self._anim.stop()
+            self._anim.setStartValue(self._line)
+            self._anim.setEndValue(self._target())
+            self._anim.start()
+        if emit:
+            self.changed.emit(value)
+
+    def value(self):
+        return next((v for v, b in self._buttons.items() if b.isChecked()), None)
+
+    def paintEvent(self, _):
+        if self._anim.state() != QVariantAnimation.Running:
+            self._line = self._target()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(theme.t.accent))
+        p.drawRoundedRect(self._line, 1.5, 1.5)
 
 
 class Menu(QMenu):
@@ -197,7 +358,8 @@ class ToggleSwitch(QAbstractButton):
 
 
 class Segmented(QWidget):
-    """A row of mutually exclusive buttons (e.g. System / Light / Dark).
+    """A row of mutually exclusive buttons (e.g. System / Light / Dark) on one track; a raised
+    tile slides to the chosen one.
 
     The buttons share the row equally whatever their size hints say: on Windows the style
     asks for far more width than the short labels need, which used to push the whole
@@ -209,25 +371,61 @@ class Segmented(QWidget):
         """options: list of (value, label, icon_name)."""
         super().__init__(parent)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6 if len(options) < 4 else 4)
+        lay.setContentsMargins(3, 3, 3, 3)
+        lay.setSpacing(2)
         self._buttons = {}
-        for value, label, icon in options:
-            b = IconButton(label, icon, variant="segment", color="text2", size=16)
+        self._tile = QRectF()
+        for value, text, icon in options:
+            b = IconButton(text, icon, variant="segment", color="text2", size=16)
             b.setCheckable(True)
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             b.clicked.connect(lambda _=False, v=value: self.set_value(v, emit=True))
             lay.addWidget(b, 1)
             self._buttons[value] = b
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(150)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(self._slide)
+        theme.changed.connect(self.update)
+
+    def _slide(self, rect):
+        self._tile = QRectF(rect)
+        self.update()
+
+    def _target(self) -> QRectF:
+        b = self._buttons.get(self.value())
+        return QRectF(b.geometry()) if b else QRectF()
 
     def set_value(self, value, emit=False):
         for v, b in self._buttons.items():
             b.setChecked(v == value)
+        self._anim.stop()
+        if self.isVisible() and not self._tile.isNull() and not self._target().isNull():
+            self._anim.setStartValue(self._tile)
+            self._anim.setEndValue(self._target())
+            self._anim.start()
+        self.update()
         if emit:
             self.changed.emit(value)
 
     def value(self):
         return next((v for v, b in self._buttons.items() if b.isChecked()), None)
+
+    def paintEvent(self, _):
+        t = theme.t
+        if self._anim.state() != QVariantAnimation.Running:
+            self._tile = self._target()
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(t.sunken))
+        p.drawRoundedRect(QRectF(self.rect()), 9, 9)
+        if self._tile.isNull():
+            return
+        p.setOpacity(1.0 if self.isEnabled() else 0.5)
+        p.setPen(QPen(QColor(t.control_border), 1))
+        p.setBrush(QColor(t.raised))
+        p.drawRoundedRect(self._tile.adjusted(0.5, 0.5, -0.5, -0.5), 6.5, 6.5)
 
 
 class FlowLayout(QLayout):
@@ -381,6 +579,168 @@ class Divider(QFrame):
         super().__init__(parent)
         self.setObjectName("Divider")
         self.setFixedHeight(1)
+
+
+class Halo(QWidget):
+    """A picture on a soft round tile, for pages with nothing on them yet."""
+
+    def __init__(self, icon: str, size=54, parent=None):
+        super().__init__(parent)
+        self._icon = icon
+        self.setFixedSize(size, size)
+        theme.changed.connect(self.update)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(theme.t.accent_soft)
+        p.drawEllipse(self.rect())
+        px = self.width() * 24 // 54
+        at = (self.width() - px) // 2
+        p.drawPixmap(at, at, icons.pixmap(self._icon, theme.t.accent, px, 1.7))
+
+
+class SettingRow(QFrame):
+    """One setting: its name and a line about it, with the control beside or underneath.
+
+    It is on show when it applies (setVisible) and when it matches the search."""
+
+    def __init__(self, title="", desc="", control=None, below=(), words=""):
+        """title and desc: text, or a label that already exists. below: widgets under them."""
+        super().__init__()
+        self.setObjectName("SettingRow")
+        self._wanted = self._matches = True
+        self._words = words
+        col = QVBoxLayout(self)
+        col.setContentsMargins(18, 13, 18, 14)
+        col.setSpacing(9)
+        self._title = label(title) if isinstance(title, str) else title
+        self._desc = label(desc, "caption", wrap=True) if isinstance(desc, str) else desc
+        if title or desc or control is not None:
+            row = QHBoxLayout()
+            row.setSpacing(18)
+            text = QVBoxLayout()
+            text.setSpacing(3)
+            for part, given in ((self._title, title), (self._desc, desc)):
+                if given:
+                    text.addWidget(part)
+            row.addLayout(text, 1)
+            if control is not None:
+                if isinstance(control, (QComboBox, Segmented)):
+                    control.setFixedWidth(236 if isinstance(control, QComboBox) else 300)
+                row.addWidget(control, 0, Qt.AlignVCenter)
+            col.addLayout(row)
+        for w in below:
+            col.addWidget(w) if isinstance(w, QWidget) else col.addLayout(w)
+
+    def setVisible(self, on):                     # noqa: N802 (Qt naming)
+        self._wanted = on
+        super().setVisible(on and self._matches)
+
+    def match(self, words: list) -> bool:
+        """Leave the row out unless it has every one of *words*."""
+        have = self.text()
+        self._matches = all(w in have for w in words)
+        super().setVisible(self._wanted and self._matches)
+        return self._wanted and self._matches
+
+    def text(self) -> str:
+        parts = [self._words]
+        for w in self.findChildren(QWidget):
+            if isinstance(w, (QLabel, QPushButton)):
+                parts.append(w.text())
+        return " ".join(parts).casefold()
+
+
+class SettingGroup(QWidget):
+    """Settings that belong together: a small heading over a card with one row each."""
+
+    def __init__(self, title="", rows=()):
+        super().__init__()
+        col = QVBoxLayout(self)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(8)
+        self.title = label(title, "label")
+        self.title.setContentsMargins(4, 0, 0, 0)
+        if title:
+            col.addWidget(self.title)
+        self.card = _RowCard()
+        inner = QVBoxLayout(self.card)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(0)
+        self.rows = list(rows)
+        for row in self.rows:
+            inner.addWidget(row)
+        self.card.rows = self.rows
+        col.addWidget(self.card)
+
+    def match(self, words: list) -> bool:
+        if words and all(w in self.title.text().casefold() for w in words):
+            words = []                                # the whole group is what was looked for
+        found = [row.match(words) for row in self.rows]
+        self.setVisible(any(found))
+        return any(found)
+
+
+class _RowCard(QFrame):
+    """The card of a SettingGroup, with a hairline between the rows on show."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("SettingGroup")
+        self.rows = []
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        p.setPen(QPen(QColor(theme.t.divider), 1))
+        for row in [r for r in self.rows if not r.isHidden()][1:]:
+            p.drawLine(18, row.y(), self.width() - 18, row.y())
+
+
+class PageFade(QWidget):
+    """Softens a change of page: the old one, as a picture, fades away over the new one."""
+
+    def __init__(self, target: QWidget):
+        super().__init__(target)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._picture, self._left = None, 0.0
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(160)
+        self._anim.setStartValue(1.0)
+        self._anim.setEndValue(0.0)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(self._step)
+        self._anim.finished.connect(self._done)
+        self.hide()
+
+    def cover(self):
+        """Call before the change."""
+        target = self.parentWidget()
+        if not target.isVisible():
+            return
+        self._anim.stop()
+        self.hide()
+        self._picture, self._left = target.grab(), 1.0
+        self.setGeometry(target.rect())
+        self.show()
+        self.raise_()
+        self._anim.start()
+
+    def _step(self, left):
+        self._left = left
+        self.update()
+
+    def _done(self):
+        self.hide()
+        self._picture = None
+
+    def paintEvent(self, _):
+        if self._picture is not None:
+            p = QPainter(self)
+            p.setOpacity(self._left)
+            p.drawPixmap(0, 0, self._picture)
 
 
 def label(text="", role="", wrap=False, parent=None) -> QLabel:

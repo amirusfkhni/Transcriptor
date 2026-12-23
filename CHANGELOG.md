@@ -3,9 +3,18 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.11.0] - 2026-12-23
+
+### Added
+- **A new look.** A bar on the left leads to *Transcribe*, *Library*, *Ask*, *Record* and *Settings*, with calmer
+  colours, clearer text and more room for what you are reading.
+- **A start page**: drop files, record, paste a video link or add a folder, and go back to your latest transcripts.
+- **Quality, language, formats and folder beside Start**, to change for the next run without opening Settings.
+- **Settings on a full page**, in sections, with a search box that finds any setting by what it does.
 
 ### Improved
+- The Library shows its folder list and buttons only when they are useful, and *Ask* has the whole window.
+- Summaries and answers are easier to read, with smaller headings and more space between lines.
 - **Speaker labels**: when two people talk within one line, the line is split where the voice changes, so each keeps
   their own words.
 
@@ -374,6 +383,7 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.11.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.11.0
 [1.10.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.10.0
 [1.9.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.9.0
 [1.8.3]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.3

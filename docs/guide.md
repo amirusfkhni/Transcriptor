@@ -27,7 +27,9 @@
 
 ## Adding recordings
 
-- Click **Add files** or press `Ctrl+O`. The arrow next to it adds a whole folder (`Ctrl+Shift+O`), a folder with
+- On the start page, click **Choose files** or drop them there. **Record**, **Video link** and **Folder** are below, and
+  your latest transcripts under those.
+- With files in the queue, click **Add files** or press `Ctrl+O`. The arrow next to it adds a whole folder (`Ctrl+Shift+O`), a folder with
   all its subfolders (`Ctrl+Shift+S`) or a [video link](#video-links) (`Ctrl+L`).
 - Drag files, folders or a link from your browser onto the window.
 - In File Explorer, right-click recordings and choose *Send to → Transcriptor* or *Open with → Transcriptor*.
@@ -41,7 +43,7 @@ from the beginning, show it in File Explorer.
 
 ## Recording
 
-Press **Record** at the top (`Ctrl+Shift+R`) and choose what you are recording:
+Press **Record** at the bottom left (`Ctrl+Shift+R`) and choose what you are recording:
 
 | Choice | What it records |
 | --- | --- |
@@ -65,9 +67,13 @@ to the queue the next time you open Transcriptor.
 
 ## Settings
 
-Open Settings with the button at the top right (`Ctrl+,`). It also shows your current choice at a glance.
+The choices you change most are beside **Start**: quality, spoken language, formats and where transcripts are saved.
 
-**Saved settings** at the top switch everything in one click. Set things up for a kind of recording (say, Persian
+Everything else is in **Settings**, at the bottom left (`Ctrl+,`), in sections: Transcription, Accuracy, Files,
+Assistant, General, Appearance and About. Not sure where something is? Type a word in **Search settings**, such as
+*noise* or *folder*, and only the settings about it are shown.
+
+**Saved settings**, under Transcription, switch everything in one click. Set things up for a kind of recording (say, Persian
 lectures saved as SRT and Word, with speaker labels), press **Save as…** and give it a name such as "Lectures".
 Pick it from the list next time; the bin deletes it.
 
@@ -75,7 +81,7 @@ Pick it from the list next time; the bin deletes it.
 | --- | --- |
 | **Quality** | *Fast*, *Balanced* (recommended) or *Best*. See [quality and models](#quality-and-models). *Custom* lets you pick the model and the speed yourself. |
 | **Spoken language** | *Auto-detect*, or the language of your recordings for slightly better results on short or noisy clips. |
-| **Result** | *Same language*, or speech in any language written in *English*. |
+| **Write the text** | In the *Same language*, or *In English* from speech in any language. |
 | **Names and terms** | Words Whisper may not know, such as people, places and jargon, so they come out spelled right. When you correct a name in a transcript and save, it joins this list by itself (turn off **Learn from my corrections** to stop that). |
 | **Remove made-up text** | Leaves out lines Whisper invents over silence or music, like "Thanks for watching", and stops it repeating itself. On by default. |
 | **Reduce background noise** | Turns down a steady hum, fan, hiss or room noise before transcribing. Leave it off for clear recordings: Whisper copes with some noise by itself. |
@@ -105,7 +111,7 @@ Transcription settings are locked while a batch runs. Press Stop to change them.
 With *Custom* you can also choose Tiny (75 MB), Base (145 MB) or Medium (1.5 GB), and how hard it searches for the
 best wording (*Fastest*, *Balanced* or *Accurate*).
 
-Turbo can't translate, so when *Result* is set to *English*, the Large model is used instead.
+Turbo can't translate, so when *Write the text* is set to *In English*, the Large model is used instead.
 
 **Models made for one language.** For Japanese, Hebrew, Swedish and Persian there are models trained further for
 that language, which are noticeably more accurate for it. Set *Spoken language* to one of them and its model is used
@@ -140,7 +146,7 @@ companies' own apps. Other apps use an *API key*, which is billed separately (or
 daily allowance). Claude isn't offered for transcribing because it can't listen to audio; it can still write
 summaries and translations in the Assistant.
 
-To start, open *Settings*, choose **Transcribe with → Online account**, pick the service, and paste your API key
+To start, open *Settings*, choose **Transcribe on → Online account**, pick the service, and paste your API key
 (*Get a key* opens the right page). The first time you choose a service, Transcriptor tells you what will happen
 and asks before anything is uploaded. Keys are kept in Windows Credential Manager, the same place as the
 Assistant's, never in the settings file.
@@ -187,7 +193,7 @@ By default a transcript gets the recording's name: `Interview.mp3` → `Intervie
 - **For one file:** right-click it in the queue and choose **Rename output…**. Before it is transcribed this sets
   the name it will be saved under; once it is done it renames the transcript on disk.
 
-The folder button next to Start says where transcripts go (*Next to originals* by default). Click it to choose
+The folder choice beside Start says where transcripts go (*Next to originals* by default). Click it to choose
 another folder, pick one you used recently, or open the output folder.
 
 ## Reading and correcting a transcript
@@ -199,7 +205,8 @@ There are three ways to open a finished file's transcript next to its recording:
   file or select it). Press it again to pause.
 - **Click the file** in the Queue or Library to open it without playing.
 
-**Back to live** (or `Esc`) returns to the file being transcribed.
+**Back to live** (or `Esc`) returns to the file being transcribed. When nothing is running it is just an arrow, which
+closes the transcript.
 
 **Listen along.** Click any word and the recording plays from that exact word. The line being played is shaded,
 the word being said is highlighted, and the list follows along. Click a line's time to play it from its start. If
@@ -372,7 +379,7 @@ ASS, LRC, JSON, TSV, oTranscribe, text or Word) and saves it as any of the forma
 
 ## Library
 
-The **Library** tab (`Ctrl+H`) lists everything you have transcribed, newest first and grouped by day.
+**Library**, on the left (`Ctrl+H`), lists everything you have transcribed, newest first and grouped by day.
 
 - **Search** finds files by name, and also by what was said: type three letters or more and every transcript is
   searched, with the words around the match shown under the file. Open it and Find takes you straight to them.
@@ -386,13 +393,13 @@ remove or clear them, or when the app closes. Removing them from the Library nev
 
 ### Folders
 
-Right-click one or more recordings and choose **Folder…** to put them in a course or a project. The list above the
-recordings then shows just that folder. Folders exist only in the Library: your files stay where they are.
+Right-click one or more recordings and choose **Folder…** to put them in a course or a project. A list above the
+recordings then lets you show just that folder. Folders exist only in the Library: your files stay where they are.
 
 ### Ask your Library
 
-Press **Ask your Library** and type a question, such as *What did we decide about the budget?* You get a short answer
-from all your recordings (or one folder), and under it the places it comes from. Click one to open that transcript and
+Click **Ask** on the left and type a question, such as *What did we decide about the budget?* You get a short answer
+from all your recordings (or one folder: choose it in the Library and press **Ask this folder**), and under it the places it comes from. Click one to open that transcript and
 play that exact moment; **Back to answers** brings you back.
 
 - **Ask** writes an answer with the assistant you chose in Settings. On this computer, nothing leaves it; with your
@@ -415,7 +422,7 @@ so check the moments they point to.
 | `Ctrl+Enter` | Start / Stop |
 | `Ctrl+↑` / `Ctrl+↓` | Move the selected files up / down |
 | `Delete` | Remove the selected files |
-| `Ctrl+H` | Switch between Queue and Library |
+| `Ctrl+H` | Switch between Transcribe and Library |
 | `Ctrl+F`, `F3` / `Shift+F3` | Find in the transcript, next / previous match |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` (or `Ctrl`+wheel) | Larger / smaller / default transcript text |
 | `Ctrl+,` | Settings |

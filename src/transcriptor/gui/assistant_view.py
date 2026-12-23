@@ -8,7 +8,7 @@ import traceback
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -28,7 +28,8 @@ from PySide6.QtWidgets import (
 from .. import assistant as A
 from .. import core
 from ..i18n import tr
-from .widgets import ComboBox, IconButton, ToggleSwitch, label
+from .theme import theme
+from .widgets import ComboBox, Halo, IconButton, ToggleSwitch, label
 
 RTL = {"ar", "fa", "he", "ur", "ps", "sd", "yi"}
 _TIME = re.compile(r"\[(\d{1,2}(?::\d\d){1,2})\]")
@@ -119,6 +120,33 @@ class Job(QObject):
             self.done.emit(result)
 
 
+def tidy(document, size: float):
+    """Markdown comes out with huge headings, deep bullets and lines too close; calm it down."""
+    document.setIndentWidth(20)
+    block = document.begin()
+    while block.isValid():
+        level = block.blockFormat().headingLevel()
+        cursor = QTextCursor(block)
+        fmt = block.blockFormat()
+        fmt.setLineHeight(130, QTextBlockFormat.ProportionalHeight.value)
+        if level:
+            fmt.setTopMargin(20 if block.previous().isValid() else 0)
+            fmt.setBottomMargin(6)
+        else:
+            fmt.setTopMargin(0)
+            fmt.setBottomMargin(5 if block.textList() else 8)
+        cursor.setBlockFormat(fmt)
+        if level:
+            cursor.select(QTextCursor.BlockUnderCursor)
+            char = QTextCharFormat()
+            f = QFont(theme.font_family)
+            f.setPixelSize(round(size * (1.15 if level <= 2 else 1.05)))
+            f.setWeight(QFont.DemiBold)
+            char.setFont(f)
+            cursor.mergeCharFormat(char)
+        block = block.next()
+
+
 class _Page(QWidget):
     """What both tabs share: the empty state, the busy line and the error line."""
     seek = Signal(float)
@@ -178,17 +206,19 @@ class _Page(QWidget):
         box.addWidget(widget)
         return box
 
-    def _empty_state(self, title, text, button, icon):
+    def _empty_state(self, title, text, button, icon, picture="sparkle"):
         page = QWidget()
         outer = QHBoxLayout(page)
         outer.setContentsMargins(24, 24, 24, 24)
         inner = QWidget()
-        inner.setMaximumWidth(480)
+        inner.setMaximumWidth(520)
         outer.addWidget(inner)
         col = QVBoxLayout(inner)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(8)
         col.addStretch(2)
+        col.addWidget(Halo(picture), 0, Qt.AlignHCenter)
+        col.addSpacing(6)
         head = label(title, "heading")
         head.setAlignment(Qt.AlignHCenter)
         col.addWidget(head)
@@ -322,10 +352,10 @@ class SummaryPage(_Page):
         self.redo = IconButton(tr("Update"), "restart", variant="ghost", color="text2", size=15,
                                tooltip=tr("Make the summary again"))
         self.redo.clicked.connect(self.summarise)
-        self.copy = IconButton(tr("Copy"), "copy", variant="ghost", color="text2", size=15,
+        self.copy = IconButton("", "copy", variant="ghost", color="text2", size=16,
                                tooltip=tr("Copy the summary"))
         self.copy.clicked.connect(self.copy_text)
-        self.export = IconButton(tr("Save"), "download", variant="ghost", color="text2", size=15,
+        self.export = IconButton("", "download", variant="ghost", color="text2", size=16,
                                  tooltip=tr("Save the summary as a file"))
         self.export.clicked.connect(self.save_as)
         for b in (self.redo, self.copy, self.export):
@@ -418,7 +448,7 @@ class SummaryPage(_Page):
         at_end = bar.value() >= bar.maximum() - 4
         keep = bar.value()
         self.view.setMarkdown(linked("\n\n".join(parts)))
-        self._style_headings()
+        tidy(self.view.document(), 14)
         bar.setValue(bar.maximum() if (self.working and at_end) else keep)
         made = ""
         if s:
@@ -437,27 +467,6 @@ class SummaryPage(_Page):
             self.redo.setText(tr("Summarise"))
             self.redo.show()
         self.head.setVisible(has)
-
-    def _style_headings(self):
-        """Markdown headings come out huge; make them a calm step above the text."""
-        from PySide6.QtGui import QTextCursor
-        doc = self.view.document()
-        size = self.view.font().pointSizeF()
-        block = doc.begin()
-        while block.isValid():
-            level = block.blockFormat().headingLevel()
-            if level:
-                cursor = QTextCursor(block)
-                fmt = block.blockFormat()
-                fmt.setTopMargin(16 if block.previous().isValid() else 0)
-                fmt.setBottomMargin(4)
-                cursor.setBlockFormat(fmt)
-                cursor.select(QTextCursor.BlockUnderCursor)
-                char = cursor.charFormat()
-                char.setFontPointSize(size * (1.18 if level <= 2 else 1.05))
-                char.setFontWeight(600)
-                cursor.mergeCharFormat(char)
-            block = block.next()
 
     def _busy_changed(self, busy):
         self.ask_btn.setEnabled(not busy)
@@ -592,7 +601,7 @@ class TranslationPage(_Page):
         self.go = IconButton(tr("Translate"), "globe", variant="primary", color="on_accent", size=15)
         self.go.clicked.connect(self.translate)
         head.addWidget(self.go)
-        self.redo = IconButton(tr("Redo"), "restart", variant="ghost", color="text2", size=15,
+        self.redo = IconButton("", "restart", variant="ghost", color="text2", size=16,
                                tooltip=tr("Translate again"))
         self.redo.clicked.connect(self.translate)
         head.addWidget(self.redo)
@@ -603,10 +612,10 @@ class TranslationPage(_Page):
         self.both_label = label(tr("Original"), "muted")
         head.addWidget(self.both_label)
         head.addWidget(self.both_switch)
-        self.copy = IconButton(tr("Copy"), "copy", variant="ghost", color="text2", size=15,
+        self.copy = IconButton("", "copy", variant="ghost", color="text2", size=16,
                                tooltip=tr("Copy the translation"))
         self.copy.clicked.connect(self.copy_text)
-        self.export = IconButton(tr("Save"), "download", variant="ghost", color="text2", size=15,
+        self.export = IconButton("", "download", variant="ghost", color="text2", size=16,
                                  tooltip=tr("Save the translation as subtitles, text or a document"))
         self.export.clicked.connect(self.save_as)
         head.addWidget(self.copy)
@@ -623,7 +632,7 @@ class TranslationPage(_Page):
         self.stack = QStackedWidget()
         self.empty = self._empty_state(
             tr("Translate this transcript"),
-            tr("Every line is translated and keeps its time, so you can listen along, and save the translation as subtitles or a document."), tr("Translate"), "globe")
+            tr("Every line is translated and keeps its time, so you can listen along, and save the translation as subtitles or a document."), tr("Translate"), "globe", "globe")
         self.empty_go.hide()                      # the header has the button
         self.stack.addWidget(self.empty)
         self.table = QTableWidget(0, 3)

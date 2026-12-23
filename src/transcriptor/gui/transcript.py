@@ -6,11 +6,13 @@ from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontMetricsF,
     QPainter,
     QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
+    QTextOption,
 )
 from PySide6.QtWidgets import QTextEdit
 
@@ -25,6 +27,7 @@ _RTL = re.compile(r"[֐-ࣿיִ-﷿ﹰ-﻿]")   # Hebrew / Arabic / Persian
 class TranscriptView(QTextEdit):
     zoomed = Signal(int)                       # new text size in pixels (Ctrl+wheel / Ctrl+plus)
     line_clicked = Signal(object, float)       # a finished recording's line: (recording, its start)
+    filled = Signal()                          # the first line arrived, or everything was cleared
     MIN_PX, MAX_PX = 11, 28
 
     def __init__(self, parent=None):
@@ -37,10 +40,16 @@ class TranscriptView(QTextEdit):
         self.font_px = 15
         self.show_times = True
         self.empty_hint = tr("Add files, then press Start")
+        self.choosing = False                  # nothing open yet, beside the Library's list
         self._query = ""
         self.playable: set = set()             # recordings whose lines open for listening when clicked
         self.viewport().setMouseTracking(True)
         theme.changed.connect(self.rerender)
+
+    def set_choosing(self, on: bool):
+        if on != self.choosing:
+            self.choosing = on
+            self.viewport().update()
 
     # -- view options ------------------------------------------------------ #
     def set_view(self, font_px: int, show_times: bool):
@@ -134,6 +143,7 @@ class TranscriptView(QTextEdit):
     def clear_all(self):
         self._live.clear()
         self.clear()
+        self.filled.emit()
 
     def show_live(self):
         """Back from a finished transcript: the log, scrolled to its newest lines."""
@@ -184,12 +194,15 @@ class TranscriptView(QTextEdit):
 
     # -- rendering ---------------------------------------------------------- #
     def _add(self, entry):
+        first = len(self._live) == 0 or entry[0] == "seg" and not any(e[0] == "seg" for e in self._live)
         self._live.append(entry)
         bar = self.verticalScrollBar()
         stick = bar.value() >= bar.maximum() - 6
         self._render(entry, first=len(self._live) == 1)
         if stick:
             bar.setValue(bar.maximum())
+        if first:
+            self.filled.emit()
 
     def rerender(self):
         bar = self.verticalScrollBar()
@@ -213,6 +226,16 @@ class TranscriptView(QTextEdit):
         block.setAlignment(Qt.AlignLeading)
         block.setLayoutDirection(Qt.RightToLeft if rtl else Qt.LeftToRight)
 
+        stamp = ""
+        if kind in ("seg", "draft") and self.show_times and entry[1] >= 0:
+            stamp = core.format_clock(entry[1])
+            f = QFont(theme.font_family)
+            f.setPixelSize(max(11, self.font_px - 2))
+            room = QFontMetricsF(f).horizontalAdvance("00:00" if entry[1] < 3600 else "0:00:00") + 14
+            block.setTabPositions([QTextOption.Tab(room, QTextOption.LeftTab)])
+            block.setLeftMargin(0 if rtl else room)            # wrapped lines stay under the text, not the time
+            block.setRightMargin(room if rtl else 0)
+            block.setTextIndent(-room)
         cursor = QTextCursor(self.document())
         cursor.movePosition(QTextCursor.End)
         if first:
@@ -232,9 +255,8 @@ class TranscriptView(QTextEdit):
         px = self.font_px
         small = max(11, px - 2)
         if kind in ("seg", "draft"):
-            if self.show_times and entry[1] >= 0:
-                put(core.format_clock(entry[1]), t.text3, small)
-                put("   ", t.text3, small)
+            if stamp:
+                put(stamp + "\t", t.text3, small)
             put(entry[2], t.text if kind == "seg" else t.text3, px)
         elif kind == "file":
             put(entry[1], t.text2, small, QFont.DemiBold)
@@ -251,17 +273,18 @@ class TranscriptView(QTextEdit):
         p = QPainter(self.viewport())
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.viewport().width(), self.viewport().height()
-        p.drawPixmap(int(w / 2 - 20), int(h / 2 - 58), icons.pixmap("file-audio", t.text3, 40, 1.4))
+        p.drawPixmap(int(w / 2 - 20), int(h / 2 - 58), icons.pixmap("library" if self.choosing else "file-audio", t.text3, 40, 1.4))
         f = self.font()
         f.setPixelSize(15)
         f.setWeight(QFont.DemiBold)
         p.setFont(f)
         p.setPen(QColor(t.text2))
-        p.drawText(QRectF(0, h / 2 - 8, w, 26), Qt.AlignCenter, tr("Your transcript will appear here"))
+        p.drawText(QRectF(0, h / 2 - 8, w, 26), Qt.AlignCenter, tr("Choose a recording to read it") if self.choosing
+                   else tr("Your transcript will appear here"))
         f.setPixelSize(13)
         f.setWeight(QFont.Normal)
         p.setFont(f)
         p.setPen(QColor(t.text3))
         p.drawText(QRectF(24, h / 2 + 18, w - 48, 44), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
-                   self.empty_hint)
+                   tr("Listen along, correct it, summarise it, translate it") if self.choosing else self.empty_hint)
         p.end()

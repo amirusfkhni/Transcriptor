@@ -61,7 +61,7 @@ def test_gui_cannot_move_above_running_item(window, media_dir):
 def test_gui_theme_switch_applies(window):
     from transcriptor.gui.theme import theme
     theme.set_mode("dark")
-    assert theme.dark and theme.t.window == "#202020"
+    assert theme.dark and theme.t.window == "#1B1C1F"
     theme.set_mode("light")
     assert not theme.dark
 

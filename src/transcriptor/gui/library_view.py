@@ -4,12 +4,12 @@ import re
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QStackedWidget, QTextBrowser
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QStackedWidget, QTextBrowser, QWidget
 
 from .. import assistant as A
 from .. import core, history, library
 from ..i18n import tr
-from .assistant_view import _Page, describe
+from .assistant_view import _Page, describe, tidy
 from .widgets import ComboBox, IconButton, label
 
 _CITED = re.compile(r"\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]")
@@ -36,8 +36,19 @@ class LibraryPage(_Page):
         self.empty = self._empty_state(
             tr("Ask your Library"),
             tr("Ask a question and get an answer from all your recordings, with links that play the exact moment. "
-               "It searches by meaning, so the words don't have to match, not even the language."), "", "search")
+               "It searches by meaning, so the words don't have to match, not even the language."), "", "search", "chat")
         self.empty_go.hide()
+        self.examples = QWidget()                      # one click puts one in the box, to finish or to ask
+        ex = QHBoxLayout(self.examples)
+        ex.setContentsMargins(12, 0, 12, 14)
+        ex.setSpacing(8)
+        ex.addStretch()
+        for text in (tr("What did we decide about…"), tr("Who said that…"), tr("When did we talk about…"),
+                     tr("Explain what the lecture says about…")):
+            b = IconButton(text, variant="chip")
+            b.clicked.connect(lambda _=False, t=text: self._begin_with(t))
+            ex.addWidget(b)
+        ex.addStretch()
         self.stack.addWidget(self.empty)
         self.view = QTextBrowser()
         self.view.setObjectName("AssistantText")
@@ -48,6 +59,7 @@ class LibraryPage(_Page):
         self.view.document().setDefaultStyleSheet("a { text-decoration: none; font-weight: 600; }")
         self.stack.addWidget(self.view)
         self.col.addWidget(self.stack, 1)
+        self.col.addWidget(self.examples)
 
         row = QHBoxLayout()
         row.setContentsMargins(12, 6, 12, 2)
@@ -100,6 +112,10 @@ class LibraryPage(_Page):
         self.note.setText(text + search)
         self._render()
 
+    def _begin_with(self, text: str):
+        self.question.setText(text.rstrip("…") + " ")
+        self.question.setFocus()
+
     def _busy_changed(self, busy):
         for b in (self.ask_btn, self.find_btn):
             b.setEnabled(not busy)
@@ -110,6 +126,7 @@ class LibraryPage(_Page):
 
     def _render(self):
         self.stack.setCurrentWidget(self.view if self.talk else self.empty)
+        self.examples.setVisible(not self.talk)
         out = []
         for n, t in enumerate(self.talk):
             out.append(f"### {_plain(t['q'])}")
@@ -130,6 +147,7 @@ class LibraryPage(_Page):
         bar = self.view.verticalScrollBar()
         keep = bar.value()
         self.view.setMarkdown("\n\n".join(out))
+        tidy(self.view.document(), 14)
         self._space_out()
         bar.setValue(keep)
 
@@ -142,7 +160,7 @@ class LibraryPage(_Page):
             fmt.setTopMargin(18 if level and block.previous().isValid() else 0)
             source = re.match(r"\d+ · ", block.text())           # its quote belongs right under it
             fmt.setBottomMargin(6 if level else 1 if source else 10)
-            fmt.setLineHeight(118, 1)                          # QTextBlockFormat.ProportionalHeight
+            fmt.setLineHeight(130, 1)                          # QTextBlockFormat.ProportionalHeight
             QTextCursor(block).setBlockFormat(fmt)
             block = block.next()
 

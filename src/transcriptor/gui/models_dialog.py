@@ -103,7 +103,7 @@ class ModelRow(QFrame):
 
         self.use_btn = IconButton(tr("Use"), "check", size=15, color="text", tooltip=tr("Make this the model to use"))
         self.use_btn.clicked.connect(lambda: dialog.use(name))
-        self.get_btn = IconButton(tr("Download"), "download", variant="primary", color="on_accent", size=15)
+        self.get_btn = IconButton(tr("Download"), "download", color="accent", size=15)
         self.get_btn.clicked.connect(lambda: dialog.download(name))
         self.cancel_btn = IconButton(tr("Cancel"), "close", size=15, color="text")
         self.cancel_btn.clicked.connect(lambda: dialog.downloads.cancel(name))

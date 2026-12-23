@@ -174,7 +174,7 @@ def test_asking_from_the_window_and_jumping_to_the_moment(shelf, monkeypatch):
     window.live_btn.click()
     assert window.body.currentWidget() is page and "goes down" in page.view.toPlainText()
     window.live_btn.click()
-    assert window.body.currentWidget() is window.transcript and window.copy_btn.isVisibleTo(window)
+    assert window.body.currentWidget() is window.transcript and not window.queue_card.isHidden()
 
 
 def test_find_sends_nothing_and_works_without_the_download(shelf, monkeypatch):

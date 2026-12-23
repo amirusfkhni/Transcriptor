@@ -55,6 +55,7 @@ Nothing is uploaded, unless you choose to use your own online account.
 
 <div align="center">
 <img src="docs/screenshot-summary.png" width="425" alt="A summary with key points, decisions and clickable chapters"> <img src="docs/screenshot-translation.png" width="425" alt="A Spanish interview translated into English, side by side">
+<img src="docs/screenshot-start.png" width="425" alt="The start page: drop files, record, paste a link or open a recent transcript"> <img src="docs/screenshot-settings.png" width="425" alt="Settings in sections, with a search box, in the dark theme">
 <img src="docs/screenshot-export.png" width="280" alt="The Export window with every format"> <img src="docs/screenshot-dark.png" width="425" alt="The queue while transcribing, in the dark theme">
 </div>
 
@@ -74,14 +75,14 @@ To update, run the new installer: your settings, Library and downloaded models a
 
 ## Getting started
 
-1. **Add recordings:** click **Add files**, drag files or folders onto the window, or paste a video link with `Ctrl+L`.
+1. **Add recordings:** click **Choose files**, drag files or folders onto the window, or paste a video link with `Ctrl+L`.
 2. **Press Start.** The first time, the speech model is downloaded (1.6 GB for the recommended *Balanced* quality).
 3. **Read along** as the text appears. Finished transcripts are saved next to each recording, or in the folder you
-   choose with the button next to Start.
+   choose beside Start.
 4. **Open a transcript from the Library** to check it: click any word to hear it, and double-click a line to correct it.
 
-Everything else is in **Settings** (the button at the top right): quality, language, output formats, file names,
-speaker labels, a watched folder, and the look of the app.
+Quality, language and formats are right beside Start. Everything else is in **Settings** (at the bottom left), with a
+search box to find any setting: file names, speaker labels, a watched folder, the look of the app.
 
 ## Help
 

@@ -82,13 +82,29 @@ _ICONS = {
     "redo":        (_STROKE, '<path d="M15 14l4.5-4.5L15 5"/><path d="M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3"/>'),
     "sparkle":     (_STROKE, '<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/>'
                              '<path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/>'),
+    "gear":        (_STROKE, '<circle cx="12" cy="12" r="3.1"/><path d="M19.1 14.6a1.5 1.5 0 0 0 .3 1.7l.1.1a1.8 1.8 0 0 1-2.6 '
+                             '2.600l-.1-.1a1.5 1.5 0 0 0-2.5 1.100v.2a1.8 1.8 0 0 1-3.7 0v-.1a1.5 1.5 0 0 0-2.6-1.100l-.1.1a1.8 '
+                             '1.8 0 1 1-2.6-2.600l.1-.1a1.5 1.5 0 0 0-1.1-2.500h-.2a1.8 1.8 0 0 1 0-3.700h.1a1.5 1.5 0 0 0 1.1-2.600l'
+                             '-.1-.1a1.8 1.8 0 1 1 2.6-2.600l.1.1a1.5 1.5 0 0 0 2.5-1.100v-.2a1.8 1.8 0 0 1 3.7 0v.1a1.5 1.5 0 0 0 '
+                             '2.6 1.100l.1-.1a1.8 1.8 0 1 1 2.6 2.600l-.1.1a1.5 1.5 0 0 0 1.1 2.500h.2a1.8 1.8 0 0 1 0 3.700h-.1a1.5 '
+                             '1.5 0 0 0-1.4.9z"/>'),
+    "library":     (_STROKE, '<rect x="3.5" y="4" width="4.5" height="16" rx="1.2"/><rect x="8" y="4" width="4.5" height="16" rx="1.2"/>'
+                             '<path d="M14.9 5.600l2.7-.7a1 1 0 0 1 1.2.7l3 12.500a1 1 0 0 1-.7 1.200l-2.7.7a1 1 0 0 1-1.2-.7l-3-12.500a1 1 0 0 1 .7-1.200z"/>'),
+    "chat":        (_STROKE, '<path d="M5.5 4.500h13a2 2 0 0 1 2 2v8.500a2 2 0 0 1-2 2H12l-4.5 3.800V17h-2a2 2 0 0 1-2-2V6.500a2 2 0 0 1 2-2z"/>'
+                             '<path d="M8 9h8M8 12.500h5"/>'),
+    "wave":        (_STROKE, '<path d="M4 10.500v3M8 7.500v9M12 4.500v15M16 8v8M20 10.500v3"/>'),
+    "video":       (_STROKE, '<rect x="3" y="6" width="12.5" height="12" rx="2.2"/><path d="M15.5 10.500l5-2.800v8.600l-5-2.8"/>'),
+    "target":      (_STROKE, '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>'),
+    "palette":     (_STROKE, '<path d="M12 3.500a8.5 8.5 0 0 0 0 17c1.3 0 1.9-.9 1.9-1.8 0-1.3-1-1.6-1-2.7 0-.9.7-1.5 1.7-1.500h2.200a3.7 3.7 0 0 0 '
+                             '3.7-3.700c0-4-3.8-7.3-8.5-7.300z"/><circle cx="8" cy="11" r=".9"/><circle cx="11" cy="7.5" r=".9"/><circle cx="15.5" cy="8.5" r=".9"/>'),
+    "arrow-left":  (_STROKE, '<path d="M19 12H5M11 5.5L4.5 12l6.5 6.5"/>'),
     "bug":         (_STROKE, '<rect x="7" y="8" width="10" height="12" rx="5"/><path d="M9 8a3 3 0 0 1 6 0M12 12v8'
                              'M3.5 13H7M17 13h3.5M4.5 8.5L7 10M19.5 8.5L17 10M4.5 18.5L7 17M19.5 18.5L17 17"/>'),
     "chevron-up":  (_STROKE, '<path d="M6 14.5l6-6 6 6"/>'),
-    "github":      (_STROKE, '<path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.2a2.8 2.8 0 0 0-.8-2.2c2.700-.3 5.500-1.300 '
-                             '5.500-6a4.600 4.600 0 0 0-1.300-3.200 4.300 4.300 0 0 0-.1-3.200s-1-.3-3.300 1.300a11.300 11.300 0 0 0-6 '
-                             '0C6.700 4.300 5.700 4.600 5.700 4.600a4.300 4.300 0 0 0-.1 3.200A4.600 4.600 0 0 0 4.300 11c0 4.600 2.800 '
-                             '5.600 5.500 6a2.800 2.800 0 0 0-.8 2.200V21"/>'),
+    "github":      (_STROKE, '<path d="M9 19c-4 1.3-4-2-6-2.5m12 4.5v-3.2a2.8 2.8 0 0 0-.8-2.2c2.7-.3 5.5-1.3 '
+                             '5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.200s-1-.3-3.3 1.300a11.3 11.3 0 0 0-6 '
+                             '0C6.7 4.3 5.7 4.6 5.7 4.600a4.3 4.3 0 0 0-.1 3.200A4.6 4.6 0 0 0 4.3 11c0 4.6 2.8 '
+                             '5.6 5.5 6a2.8 2.8 0 0 0-.8 2.200V21"/>'),
 }
 
 # The app logo: gradient tile, waveform above three lines of text.
@@ -144,6 +160,21 @@ def pixmap(name: str, color: str, size: int = 18, stroke: float = 1.8) -> QPixma
     key = ("px", name, color, size, stroke)
     if key not in _cache:
         _cache[key] = _render(svg(name, color, stroke), size)
+    return _cache[key]
+
+
+def pixmap_beside_text(name: str, color: str, size: int, gap: int) -> QPixmap:
+    """The icon with *gap* empty pixels after it: button styles put the text right against it."""
+    key = ("gap", name, color, size, gap)
+    if key not in _cache:
+        dpr = _dpr()
+        wide = QPixmap(int((size + gap) * dpr), int(size * dpr))
+        wide.setDevicePixelRatio(dpr)
+        wide.fill(Qt.transparent)
+        p = QPainter(wide)
+        p.drawPixmap(0, 0, pixmap(name, color, size))
+        p.end()
+        _cache[key] = wide
     return _cache[key]
 
 

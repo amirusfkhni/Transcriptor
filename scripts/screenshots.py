@@ -64,6 +64,7 @@ def build(app, mode: str) -> MainWindow:
     win.status_label.setText(f"Transcribing 2 of 6  ·  {FILES[1]}")
     win.stats_label.setText("26%   ·   about 6m 12s left")
     win.bar.setValue(260)
+    win._arrange()
     return win
 
 
@@ -222,6 +223,14 @@ def main():
     app = create_app([])
     out = ROOT / "docs"
     out.mkdir(exist_ok=True)
+    theme.start(app, "light", "#0067C0")
+    app.setFont(QFont(theme.font_family, 10))
+    win = MainWindow(config.AppConfig(theme="light", accent="#0067C0", formats=["txt", "srt"]))
+    win.resize(1120, 780)
+    win.show()
+    pump(app, 700)
+    snap(win, out / "screenshot-start.png")
+    win.close()
     for mode in ("light", "dark"):
         win = build(app, mode)
         pump(app, 700)
@@ -260,7 +269,7 @@ def main():
             snap(win, out / "screenshot-dark.png")
             win.runner._thread = None
             win.settings_panel.set_locked(False)
-            win.open_settings()
+            win.open_settings("accuracy")
             pump(app, 700)
             snap(win, out / "screenshot-settings.png")
         win.runner._thread = None

@@ -62,7 +62,7 @@ from .assistant_view import SummaryPage, TranslationPage
 from .edit_dialogs import SpeakersDialog, SubtitleCheckDialog, TimesDialog, clock
 from .player import RATES, AudioPlayer
 from .theme import theme
-from .widgets import ComboBox, IconButton, Menu, Segmented, label
+from .widgets import ComboBox, Divider, IconButton, Menu, Pivot, label
 
 PAD_X, PAD_Y = 10, 7                 # room around each line's text
 RESUME_REWIND = 1.0                  # Play after a pause goes back this far, to catch the last words
@@ -846,10 +846,9 @@ class ReviewView(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         tabs = QHBoxLayout()
-        tabs.setContentsMargins(12, 0, 12, 4)
-        self.tabs = Segmented([("transcript", tr("Transcript"), "text-size"), ("summary", tr("Summary"), "sparkle"),
-                               ("translation", tr("Translation"), "globe")])
-        self.tabs.setFixedWidth(400)
+        tabs.setContentsMargins(10, 0, 12, 0)
+        self.tabs = Pivot([("transcript", tr("Transcript"), ""), ("summary", tr("Summary"), ""),
+                               ("translation", tr("Translation"), "")])
         self.tabs.set_value("transcript")
         self.tabs.changed.connect(self.show_tab)
         tabs.addWidget(self.tabs)
@@ -864,6 +863,8 @@ class ReviewView(QWidget):
         for b in (self.undo_btn, self.redo_btn, self.tools_btn):
             tabs.addWidget(b)
         outer.addLayout(tabs)
+        outer.addWidget(Divider())
+        outer.addSpacing(6)
         self.pages = QStackedWidget()
         outer.addWidget(self.pages, 1)
         self.cfg = None
