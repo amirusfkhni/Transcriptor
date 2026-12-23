@@ -4,6 +4,8 @@
     installer.png   the disk image as the Finder shows it
     app.png         the app, started from that disk image
     *.png           pages of the interface, drawn with the Mac's own fonts
+
+With --sound it only plays a tone and stops the build if the app's sound helper records silence.
 """
 
 import json
@@ -38,7 +40,8 @@ def run(*cmd, timeout=60):
         return -1, repr(exc)
 
 
-def sound(app: Path):
+def sound(app: Path) -> float | None:
+    """How loud a played tone came through, 0 to 1; None where macOS doesn't allow recording it."""
     from transcriptor import macos, recording
     os.environ["TRANSCRIPTOR_SOUND_HELPER"] = str(app / "Contents" / "Frameworks" / "transcriptor-sound")
     say(f"helper: {macos.sound_helper()}")
@@ -51,15 +54,18 @@ def sound(app: Path):
         w.writeframes(b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * 440 * i / 48000)))
                                for i in range(48000 * 6)))
     player = subprocess.Popen(["afplay", str(tone)])
+    loudest = 0.0 if macos.sound_access() else None
     try:
         started = time.time()
         with recording.open_source(recording.SYSTEM) as source:
             say(f"computer sound: opened in {time.time() - started:.1f} s")
             loud = [float(abs(source.record(4800)).max()) for _ in range(30)]
-            say(f"computer sound: 3 s in {time.time() - started:.1f} s, loudest {max(loud):.3f}")
+            loudest = max(loud)
+            say(f"computer sound: 3 s in {time.time() - started:.1f} s, loudest {loudest:.3f}")
     except Exception as exc:
         say(f"computer sound: {exc!r}")
     player.kill()
+    return loudest
 
 
 def installed(dmg: Path):
@@ -130,6 +136,11 @@ def pages():
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     say(run("sw_vers")[1].replace("\n", "  "))
+    if "--sound" in sys.argv:
+        loudest = sound(ROOT / "dist" / "Transcriptor.app")
+        if loudest is not None and loudest < .05:
+            raise SystemExit("The Mac's own sound was recorded as silence")
+        return
     sound(ROOT / "dist" / "Transcriptor.app")
     installed(next((ROOT / "dist").glob("Transcriptor-*.dmg")))
     pages()

@@ -228,6 +228,9 @@ jobs:
           echo "TRANSCRIPTOR_CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Test, build, smoke-test and self-test
         run: scripts/build-macos.sh --self-test
+      - name: The computer's sound is really recorded
+        timeout-minutes: 3
+        run: python scripts/mac-check.py --sound
       - name: Try the app from its disk image, with pictures
         continue-on-error: true            # needs a screen and permissions a build machine may not give
         timeout-minutes: 10
