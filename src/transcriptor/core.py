@@ -1421,7 +1421,8 @@ def download_model(name: str, models_dir: Path | None = None,
 
 def hub_files(repo: str, names) -> List[Tuple[str, int | None, str | None]]:
     """(file name, size, SHA-256 or None) of the named files of a hub repository."""
-    with _open(f"{_hub()}/api/models/{repo}/tree/main") as r:
+    deep = "?recursive=true" if any("/" in n for n in names) else ""
+    with _open(f"{_hub()}/api/models/{repo}/tree/main{deep}") as r:
         listing = {e.get("path"): e for e in json.loads(r.read().decode("utf-8")) if e.get("type") == "file"}
     out = []
     for name in names:
@@ -1462,6 +1463,7 @@ def download_files(repo: str, names, target: Path, progress: Callable[[int, int]
 
         for name, size, sha in files:
             path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists() and size and path.stat().st_size == size:
                 on_bytes(size)
                 continue

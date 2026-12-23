@@ -30,6 +30,7 @@ class Entry:
     task: str = "transcribe"
     session: str = ""                             # which run of the app made it
     tags: list = field(default_factory=list)      # the user's own labels, e.g. "lectures"
+    folder: str = ""                              # a course or project it belongs to
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     @property
@@ -112,12 +113,21 @@ def update(entry: Entry) -> None:
     _write([entry if e.id == entry.id else e for e in load()])
 
 
+def update_many(entries) -> None:
+    changed = {e.id: e for e in entries}
+    _write([changed.get(e.id, e) for e in load()])
+
+
 def clear() -> None:
     _write([])
 
 
 def all_tags(entries) -> List[str]:
     return sorted({t for e in entries for t in (e.tags or [])}, key=str.casefold)
+
+
+def all_folders(entries) -> List[str]:
+    return sorted({e.folder for e in entries if e.folder}, key=str.casefold)
 
 
 def clean_tags(text: str) -> List[str]:

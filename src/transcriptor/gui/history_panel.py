@@ -4,7 +4,18 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QPointF, QRectF, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import (
+    QAbstractListModel,
+    QModelIndex,
+    QPoint,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -18,14 +29,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core, history, i18n
+from .. import core, history, i18n, library
 from ..i18n import tr
 from . import icons, winfx
 from .queue import LISTEN_ROOM, ListenMixin, Mirror, listen_rect, paint_listen
 from .report_dialog import tell_problem
 from .settings_panel import FORMAT_SHORT, LANGUAGE_BY_CODE
 from .theme import theme
-from .widgets import IconButton, Menu
+from .widgets import ComboBox, IconButton, Menu
 
 ROW_ROLE = Qt.UserRole
 
@@ -73,6 +84,7 @@ class HistoryModel(QAbstractListModel):
         self.entries: list = []
         self.rows: list = []
         self.query = ""
+        self.folder = ""                   # show only this folder ("" = everything)
         self.hidden: set = set()           # entry ids to leave out (still shown in the queue)
         self.snippets: dict = {}           # entry id -> where the search words are in its transcript
 
@@ -105,6 +117,11 @@ class HistoryModel(QAbstractListModel):
         self.query = text.strip().lower()
         self._rebuild()
 
+    def set_folder(self, name: str):
+        if name != self.folder:
+            self.folder = name
+            self._rebuild()
+
     def _matches(self, e) -> bool:
         """By name, by tag (#tag), or by what was said (three letters or more)."""
         q = self.query
@@ -130,7 +147,8 @@ class HistoryModel(QAbstractListModel):
 
     def visible_entries(self):
         self.snippets = {}
-        return [e for e in self.entries if e.id not in self.hidden and self._matches(e)]
+        return [e for e in self.entries if e.id not in self.hidden and (not self.folder or e.folder == self.folder)
+                and self._matches(e)]
 
     def content_query(self) -> str:
         """The words searched for inside transcripts, without #tags."""
@@ -226,6 +244,8 @@ class HistoryDelegate(QStyledItemDelegate):
         if e.tags:
             sub = "  ".join(f"#{t}" for t in e.tags) + "  ·  " + sub
         model = index.model()
+        if e.folder and not getattr(model, "folder", ""):
+            sub = f"{e.folder}  ·  " + sub
         if not missing and getattr(model, "snippets", {}).get(e.id):
             sub = model.snippets[e.id]
         room = right - left - (LISTEN_ROOM if listen else 0)
@@ -314,6 +334,7 @@ class HistoryPanel(QWidget):
     requeue = Signal(list)                 # media paths to transcribe again
     message = Signal(str, str)             # toast text, kind
     renamed = Signal(object, list)         # recording, its transcript files under their new names
+    ask_library = Signal(str)              # ask a question to the folder on show ("" = everything)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -323,6 +344,18 @@ class HistoryPanel(QWidget):
         self.model = HistoryModel(self)
         self.view = HistoryView()
         self.view.setModel(self.model)
+        top = QHBoxLayout()
+        top.setContentsMargins(14, 2, 14, 4)
+        top.setSpacing(6)
+        self.folders = ComboBox()
+        self.folders.setToolTip(tr("Folders for a course or a project. Right-click a recording to put it in one."))
+        self.folders.currentIndexChanged.connect(self._on_folder)
+        top.addWidget(self.folders, 1)
+        self.ask_btn = IconButton(tr("Ask your Library"), "sparkle", size=15, color="accent",
+                                  tooltip=tr("Ask a question to all your recordings at once"))
+        self.ask_btn.clicked.connect(lambda: self.ask_library.emit(self.model.folder))
+        top.addWidget(self.ask_btn)
+        col.addLayout(top)
         col.addWidget(self.view, 1)
 
         bar = QHBoxLayout()
@@ -348,6 +381,7 @@ class HistoryPanel(QWidget):
         self.menu.addSeparator()
         self.act_again = self.menu.add(tr("Transcribe again"), self.transcribe_again, "restart")
         self.act_rename = self.menu.add(tr("Rename transcript…"), lambda: self.rename_selected(), "text-size")
+        self.menu.add(tr("Folder…"), lambda: self.move_selected(), "folder")
         self.menu.add(tr("Tags…"), self.tag_selected, "flag")
         self.menu.add(tr("Remove from history"), self.remove_selected, "trash", tr("Del"))
 
@@ -356,7 +390,50 @@ class HistoryPanel(QWidget):
         self.view.deleteRequested.connect(self.remove_selected)
         self.view.selectionModel().selectionChanged.connect(lambda *_: self._update_buttons())
         self.model.modelReset.connect(self._update_buttons)
+        self.model.modelReset.connect(self._fill_folders)
         self._update_buttons()
+
+    # -- folders -------------------------------------------------------------------- #
+    def _fill_folders(self):
+        names = history.all_folders(self.model.entries)
+        if [self.folders.itemData(i) for i in range(self.folders.count())] == ["", *names]:
+            return
+        self.folders.blockSignals(True)
+        self.folders.clear()
+        self.folders.addItem(tr("All recordings"), "")
+        for name in names:
+            self.folders.addItem(name, name)
+        at = self.folders.findData(self.model.folder)
+        self.folders.setCurrentIndex(max(at, 0))
+        self.folders.blockSignals(False)
+        if at < 0:                                          # its last recording moved out: show everything
+            QTimer.singleShot(0, self, self._on_folder)
+
+    def _on_folder(self, *_):
+        self.model.set_folder(self.folders.currentData() or "")
+
+    def move_selected(self, name=None):
+        """Put the selected recordings in a folder of the Library (the files stay where they are)."""
+        sel = self.selected()
+        if not sel:
+            return
+        if name is None:
+            known = history.all_folders(self.model.entries)
+            current = sel[0].folder if len({e.folder for e in sel}) == 1 else ""
+            choices = ["", *known]
+            name, ok = QInputDialog.getItem(
+                self, tr("Folder"), tr("Choose a folder or type a new name. Leave it empty for no folder.\n"
+                                       "Your files stay where they are."), choices,
+                choices.index(current) if current in choices else 0, True)
+            if not ok:
+                return
+        name = " ".join(name.split())[:60]
+        name = next((f for f in history.all_folders(self.model.entries) if f.casefold() == name.casefold()), name)
+        for e in sel:
+            e.folder = name
+        history.update_many(sel)
+        self.model.reload()
+        self.message.emit(tr("Moved to {name}").format(name=name) if name else tr("Taken out of its folder"), "ok")
 
     # -- selection ------------------------------------------------------------------ #
     def selected(self):
@@ -453,6 +530,7 @@ class HistoryPanel(QWidget):
         sel = self.selected()
         if sel:
             history.remove(e.id for e in sel)
+            library.forget(sel)
             self.model.reload()
 
     def clear(self):
@@ -461,5 +539,6 @@ class HistoryPanel(QWidget):
         if QMessageBox.question(self, tr("Clear history"),
                                 tr("Remove every file from the history?\nYour transcripts are not deleted.")) \
                 == QMessageBox.Yes:
+            library.forget(self.model.entries)
             history.clear()
             self.model.reload()

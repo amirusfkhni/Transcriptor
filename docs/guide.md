@@ -381,6 +381,26 @@ The **Library** tab (`Ctrl+H`) lists everything you have transcribed, newest fir
 Finished files stay in the queue while the app is open, and move to the Library once they leave it: when you
 remove or clear them, or when the app closes. Removing them from the Library never deletes transcripts.
 
+### Folders
+
+Right-click one or more recordings and choose **Folder…** to put them in a course or a project. The list above the
+recordings then shows just that folder. Folders exist only in the Library: your files stay where they are.
+
+### Ask your Library
+
+Press **Ask your Library** and type a question, such as *What did we decide about the budget?* You get a short answer
+from all your recordings (or one folder), and under it the places it comes from. Click one to open that transcript and
+play that exact moment; **Back to answers** brings you back.
+
+- **Ask** writes an answer with the assistant you chose in Settings. On this computer, nothing leaves it; with your
+  own AI account, the passages found are sent to that company.
+- **Find** only shows the matching moments. Nothing is sent anywhere.
+
+It searches by meaning as well as by words, and across languages: *When is the exam?* finds *L'esame sarà il venti
+giugno*. This uses a small model on your computer (135 MB, downloaded with the first question). The first question also
+takes longer because your transcripts are read once; after that, only new and corrected ones are. Answers can be wrong,
+so check the moments they point to.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |

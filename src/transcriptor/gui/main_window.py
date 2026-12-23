@@ -33,6 +33,7 @@ from . import icons, winfx
 from .assistant_view import Helper
 from .export_dialog import ExportDialog, Source
 from .history_panel import HistoryPanel
+from .library_view import LibraryPage
 from .link_dialog import LinkDialog, LinkFetcher
 from .models_dialog import Downloads, ModelsDialog
 from .online_panel import OnlinePanel
@@ -302,6 +303,7 @@ class MainWindow(QMainWindow):
         queue_page.setLayout(col)
         self.history = HistoryPanel()
         self.history.requeue.connect(self._requeue)
+        self.history.ask_library.connect(self.open_library)
         self.history.message.connect(lambda text, kind: self.toast.show_message(text, kind))
         self.history.renamed.connect(self._on_outputs_renamed)
         self.history.view.selectionModel().selectionChanged.connect(lambda *_: self._on_history_selection())
@@ -337,7 +339,7 @@ class MainWindow(QMainWindow):
         head.addWidget(self.file_label, 1)
         self.live_btn = IconButton(tr("Back to live"), "arrow-up", variant="link", color="accent", size=14,
                                    tooltip=tr("Show the live transcript again  (Esc)"))
-        self.live_btn.clicked.connect(self.show_live)
+        self.live_btn.clicked.connect(self._leave_view)
         self.live_btn.hide()
         head.addWidget(self.live_btn)
         self.find_btn = IconButton("", "search", variant="ghost", tooltip=tr("Find in the transcript  (Ctrl+F)"),
@@ -385,6 +387,12 @@ class MainWindow(QMainWindow):
         self.body = QStackedWidget()
         self.body.addWidget(self.transcript)
         self.body.addWidget(self.review)
+        self.library = LibraryPage()
+        self.library.moment.connect(self._open_moment)
+        self.library.open_settings.connect(self.open_settings)
+        self.library.report.connect(self.report_problem)
+        self.body.addWidget(self.library)
+        self._from_library = False                     # the transcript on show was opened from an answer
         col.addWidget(self.body, 1)
         self.online_panel = OnlinePanel()
         self.online_panel.advanced.connect(self._on_online_advanced)
@@ -663,6 +671,8 @@ class MainWindow(QMainWindow):
         self.open_find() if self.find_bar.isHidden() else self.close_find()
 
     def open_find(self):
+        if self.body.currentWidget() is self.library:
+            return
         self.find_bar.show()
         self.find_edit.setFocus()
         self.find_edit.selectAll()
@@ -871,6 +881,40 @@ class MainWindow(QMainWindow):
         """Is a finished transcript on show (rather than the live one)?"""
         return self.body.currentWidget() is self.review
 
+    def open_library(self, folder: str | None = None):
+        """Ask a question to every recording at once, in place of the transcript."""
+        if not self.show_live():
+            return
+        self.body.setCurrentWidget(self.library)
+        self.online_panel.hide()
+        self.view_title.setText(tr("Ask your Library"))
+        self.file_label.setText("")
+        for w in self._head_tools:
+            w.hide()
+        self.find_bar.hide()
+        self.live_btn.setText(tr("Back to live") if self.runner.is_running() else tr("Close"))
+        self.live_btn.show()
+        self.library.open(self.cfg, folder)
+
+    def _open_moment(self, entry, start: float):
+        """A link in an answer: open that recording's transcript and play from there."""
+        self.history.view.clearSelection()             # so choosing the same row later opens it again
+        self._listen(entry.media, entry.outputs, start)
+        if self.reviewing and self.shown and self.shown[0] == entry.media_path:
+            self._from_library = True
+            self.live_btn.setText(tr("Back to answers"))
+
+    def _show_head_tools(self):
+        if self.body.currentWidget() is self.library:        # which hid them
+            for w in self._head_tools:
+                w.show()
+
+    def _leave_view(self):
+        if self.reviewing and self._from_library:
+            self.open_library()
+        else:
+            self.show_live()
+
     def show_transcript_of(self, media, outputs) -> bool:
         """Show a finished file's transcript, with its recording to listen along and correct."""
         if self.shown and self.shown[0] == Path(media) and self.reviewing:
@@ -881,6 +925,8 @@ class MainWindow(QMainWindow):
             self.toast.show_message(tr("That transcript was moved or deleted"), "error")
             return False
         self.shown = (Path(media), list(outputs))
+        self._from_library = False
+        self._show_head_tools()
         self.review.set_view(self.cfg.font_size, self.cfg.show_times)
         self.review.set_rate(self.cfg.playback_rate)
         self.body.setCurrentWidget(self.review)
@@ -899,7 +945,9 @@ class MainWindow(QMainWindow):
         if self.reviewing and not self.review.confirm_leave():
             return False
         self.shown = None
+        self._from_library = False
         self.review.close()
+        self._show_head_tools()
         self.body.setCurrentWidget(self.transcript)
         self.online_panel.setVisible(self.online_panel.active)
         self.transcript.show_live()
@@ -1670,7 +1718,7 @@ class MainWindow(QMainWindow):
         self.queue.set_spinning(False)
         if not self.reviewing:
             self.file_label.setText("")
-        else:
+        elif not self._from_library:
             self.live_btn.setText(tr("Close"))
         self.setWindowTitle(APP_NAME)
         self._update_overall()
@@ -2024,6 +2072,7 @@ class MainWindow(QMainWindow):
                 e.ignore()
                 return
             self.runner.stop()
+        self.library.stop()
         self.recording.abandon()
         self.links.cancel_all()
         self.helper.stop()

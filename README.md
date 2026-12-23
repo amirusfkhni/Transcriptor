@@ -27,6 +27,8 @@ Nothing is uploaded, unless you choose to use your own online account.
 - **Record lectures, meetings and calls.** Press **Record** and watch the text appear as people speak. In an online
   call it records your microphone and the computer's sound, and tells *You* from *Others*. Everything stays on your
   computer, and a recording survives even if the app or the computer crashes.
+- **Ask your whole Library.** One question to all your recordings, answered with links that play the exact moment. It
+  searches by meaning, even across languages, and folders keep each course or project together.
 - **Text, Word, PDF and subtitles.** Readable paragraphs, a Word or PDF document, SRT or WebVTT subtitles that are
   easy to read, timestamps or JSON. Pick as many as you like.
 - **Who said what.** Optional speaker labels mark each person as Speaker 1, Speaker 2…

@@ -3,9 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.10.0] - 2026-12-23
 
 ### Added
+- **Ask your Library**: one question to all your recordings, answered with links that play the exact moment. *Find*
+  shows the matching moments without a written answer.
+- **Search by meaning**, also across languages: ask in English and find what was said in an Italian lecture. It runs
+  on your computer (a 135 MB download, the first time).
+- **Folders** in the Library for a course or a project; ask a question to just one of them. Files stay where they are.
 - **Learns the names you correct.** Fix a name, an acronym or a technical term in a transcript, save, and it joins
   *Names and terms*, so the next recording gets it right. Turn it off with *Learn from my corrections* in Settings.
 
@@ -363,6 +368,7 @@ First public release.
 - Transcription now uses faster-whisper (int8 on CPU), several times faster than the reference Whisper implementation.
 - "Skip silence" is off by default so that no speech is dropped.
 
+[1.10.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.10.0
 [1.9.0]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.9.0
 [1.8.3]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.3
 [1.8.2]: https://github.com/amirusfkhni/Transcriptor/releases/tag/v1.8.2
