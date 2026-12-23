@@ -3,6 +3,35 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.12.0] - 2026-12-23
+
+### Added
+- **Corrections survive a crash.** What you typed and hadn't saved is back the next time you open the transcript.
+- **The Record window shows that you are heard**: a level bar for the chosen microphone, before you start.
+- **Export for MAXQDA, ATLAS.ti and f4**: an interview with its speakers and times, ready to code.
+- **Speakers in their own colours**, and a wider column when their names are long.
+- **Delete a line** from its right-click menu; undo brings it back.
+- `F1` shows every shortcut; `Ctrl+V` adds copied files or a copied video link.
+- A finished file says so, with an **Open** button; clicking the Windows notification opens it too.
+
+### Improved
+- **Recordings are sturdier.** A microphone or headphones that stop answering are picked up again, the computer's sound
+  is followed when it moves to other headphones, marks are written as you go, and a slow disk no longer costs sound.
+- **Saving never stops halfway.** If Word or another program holds one of the files, the others are saved and the app
+  names the one that wasn't. A transcript changed in another program is kept beside yours instead of overwritten.
+- **Downloads carry on where they stopped** after a weak connection, and are checked when they arrive.
+- Finished files are in the Library at once, and *Start* leaves files that are already done alone.
+- Opening Transcriptor a second time brings the open window forward instead of starting another one.
+- Persian and Arabic lines sit on the right-hand side, and lines stay a comfortable length in a wide window.
+- **Keyboard and screen readers**: a clear ring shows where the keyboard is, everything can be reached with it, buttons
+  have names, colours have enough contrast, and animations stop when Windows is set to show none.
+- Long transcripts are edited faster.
+
+### Fixed
+- Undo after saving, and emptying a line, no longer lose track of what was changed.
+- Uninstalling can remove the saved API keys, and says exactly what it deletes.
+- The licences of everything the download contains now come with it.
+
 ## [1.11.0] - 2026-12-23
 
 ### Added

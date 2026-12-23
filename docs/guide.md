@@ -51,7 +51,10 @@ Press **Record** at the bottom left (`Ctrl+Shift+R`) and choose what you are rec
 | **Online call** | Your microphone and what comes out of the computer (Zoom, Teams, Meet). The transcript tells *You* from *Others*; headphones give the best result |
 | **Computer sound** | Only what the computer plays: a webinar, a video, a call you just listen to |
 
+Say something before you start: the bar under the microphone moves when you are heard.
 Tell everyone they are being recorded: in many places the law requires it.
+
+The screen stays on while it records, so Windows doesn't put the computer to sleep. Closing a laptop's lid still can.
 
 While it records, the text appears as people speak: grey while a sentence is still going on, black once it is
 settled. This is a quick preview made on your computer with a small model (145 MB, downloaded once). **Mark**
