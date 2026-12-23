@@ -135,6 +135,26 @@ def test_the_sound_is_kept_when_it_cannot_be_made_smaller(tmp_path, monkeypatch)
     assert out.name == "x.wav" and out.read_bytes() == b"RIFF"
 
 
+def test_the_sound_library_is_loaded_before_windows_sound_is_set_up(monkeypatch):
+    """The library sets COM up while it loads and gives up if someone already did."""
+    import builtins
+    import ctypes
+    import sys
+    order, real = [], builtins.__import__
+
+    def watched(name, *a, **k):
+        if name == "soundcard":
+            order.append("library")
+            return SimpleNamespace()
+        return real(name, *a, **k)
+    ole32 = SimpleNamespace(CoInitializeEx=lambda *a: order.append("windows"))
+    monkeypatch.setattr(builtins, "__import__", watched)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(ole32=ole32), raising=False)
+    monkeypatch.setattr(sys, "platform", "win32")
+    recording._soundcard()
+    assert order == ["library", "windows"]
+
+
 def finished(media, speakers=None):
     out = core.output_path(media, None, "txt")
     segs = [(0.0, 2.0, "Shall we begin?"), (2.0, 4.0, "Yes, go ahead."), (4.0, 6.0, "Great.")]
