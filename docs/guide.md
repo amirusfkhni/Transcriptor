@@ -288,7 +288,7 @@ Choose in *Settings → Assistant*:
 
 - **On this computer** (the default). Nothing leaves your computer. The first summary downloads a language model,
   once: **Better** (2.4 GB, clearer summaries, needs about 4 GB of free memory) or **Standard** (1.1 GB, quicker
-  and lighter). Translation uses its own 640 MB model, downloaded the first time you translate. A summary of a
+  and lighter, but it more often mixes up details such as which amount was agreed in the end). Translation uses its own 640 MB model, downloaded the first time you translate. A summary of a
   one-hour lecture takes a few minutes on a typical laptop. Summaries in languages other than English are written
   in English and then translated, which gives more reliable results with these small models.
 - **My AI account.** Uses your own account with **Claude**, **ChatGPT**, **Google Gemini**, **Ollama** or
@@ -355,8 +355,9 @@ Press **Stop** at any time. The file that was running shows *Paused at 12:34*, a
 
 - It also works after closing the app or restarting the computer: add the same file again and it is recognised.
 - Every line is written to disk the moment it is recognised, so a crash or power cut loses nothing finished.
-- Progress is kept next to the transcript as `<name>.resume.jsonl` and a readable `<name>.partial.*`. Both are
-  removed when the file finishes.
+- Progress is kept next to the transcript as `<file name>.resume.jsonl` (for example `talk.mp3.resume.jsonl`) and a
+  readable `<name>.partial.*`. Both are removed when the file finishes.
+- It goes on in the language and task it began with. To use other settings, restart it.
 - Changed your mind? Right-click the file and choose **Restart from the beginning**.
 
 ## Exporting and converting
@@ -491,6 +492,9 @@ transcripts are never touched.
 - **A model download fails.** Check your internet connection and any firewall or proxy. A dropped connection is
   retried automatically, and an interrupted download continues where it stopped, so just press Start again. Every
   file is checked when it arrives, and a damaged model is repaired the next time it is used.
+- **A note says part of the recording was missing or damaged.** The file has a broken spot, often from a copy or a
+  recording that was interrupted. Everything else is transcribed and the times still match; if you have another copy of
+  the recording, try that one.
 - **A video link doesn't work.** Open it in your browser to check it plays without signing in. If it does, try again
   later: the link helper updates itself once a day.
 - **The transcript has odd repeated lines or text during music.** Make sure *Remove made-up text* is on. For

@@ -43,7 +43,7 @@ def server(monkeypatch):
 
 def audio(monkeypatch, seconds):
     noise = (np.random.default_rng(1).standard_normal(RATE * seconds) * 0.05).astype(np.float32)
-    monkeypatch.setattr(core, "decode_audio", lambda media, sampling_rate=RATE: noise)
+    monkeypatch.setattr(core, "decode_audio", lambda media, sampling_rate=RATE, report=None: noise)
 
 
 def engine(service, server, **kw):

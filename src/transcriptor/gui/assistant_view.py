@@ -63,6 +63,7 @@ def translator_note(cfg) -> str:
 
 def linked(markdown: str) -> str:
     """[m:ss] times become links that play the recording from there."""
+    markdown = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", markdown)
     return _TIME.sub(lambda m: f"[{m.group(1)}](t:{_seconds(m.group(1)):.0f})", markdown)
 
 
@@ -147,6 +148,14 @@ def tidy(document, size: float):
         block = block.next()
 
 
+class Reader(QTextBrowser):
+    """Shows what a model wrote. It never fetches anything: a picture in the text would make the
+    computer ask for a file or an address the model chose."""
+
+    def loadResource(self, _kind, _url):           # noqa: N802 (Qt naming)
+        return None
+
+
 class _Page(QWidget):
     """What both tabs share: the empty state, the busy line and the error line."""
     seek = Signal(float)
@@ -158,7 +167,7 @@ class _Page(QWidget):
         super().__init__(parent)
         self.cfg = None
         self.media: Path | None = None
-        self.segments, self.speakers, self.language = [], None, None
+        self.segments, self.speakers, self.language, self.names = [], None, None, {}
         self.results: dict = {}
         self.job: Job | None = None
         self._details = ""
@@ -240,13 +249,13 @@ class _Page(QWidget):
         return page
 
     # -- what it works on ----------------------------------------------------------- #
-    def set_source(self, cfg, media, segments, speakers, language):
+    def set_source(self, cfg, media, segments, speakers, language, names=None):
         """The transcript on show (call again after it was corrected)."""
         changed = media != self.media
         if changed:
             self.stop()
         self.cfg, self.media = cfg, Path(media) if media else None
-        self.segments, self.speakers, self.language = segments, speakers, language
+        self.segments, self.speakers, self.language, self.names = segments, speakers, language, names or {}
         if changed:
             self.results = A.load_results(self.media) if self.media else {}
             self._hide_problem()
@@ -262,10 +271,6 @@ class _Page(QWidget):
     @property
     def fingerprint(self) -> str:
         return A.fingerprint(self.segments)
-
-    def _save(self):
-        if self.media:
-            A.save_results(self.media, self.results)
 
     # -- running ------------------------------------------------------------------- #
     def _start(self, work, on_done, on_text=None, on_line=None):
@@ -381,7 +386,7 @@ class SummaryPage(_Page):
         self.write_in.currentIndexChanged.connect(self._on_write_in)
         self.empty_controls.insertWidget(1, self.write_in)
         self.stack.addWidget(self.empty)
-        self.view = QTextBrowser()
+        self.view = Reader()
         self.view.setObjectName("AssistantText")
         self.view.setOpenLinks(False)
         self.view.anchorClicked.connect(self._on_link)
@@ -481,19 +486,18 @@ class SummaryPage(_Page):
     def summarise(self):
         if not self.segments or self.cfg is None:
             return
-        segments, speakers = list(self.segments), self.speakers
+        segments, speakers, names, media = list(self.segments), self.speakers, dict(self.names), self.media
         lang, source = self.cfg.summary_language or None, self.language
         self.stream, self.asking = "", ""
 
         def work(job):
             writer = self._writer(job)
             text = A.summarise(writer, segments, speakers, lang, source, job.progress.emit, job.text.emit,
-                               job.cancel)
+                               job.cancel, names)
             return {"text": text, **A.stamp(writer, A.fingerprint(segments)), "language": lang or ""}
 
         def done(result):
-            self.results["summary"] = result
-            self._save()
+            self.results = A.update_results(media, lambda d: d.update(summary=result))
             self._render()
 
         self._start(work, done, on_text=self._on_text)
@@ -504,17 +508,17 @@ class SummaryPage(_Page):
         if not question or not self.segments or self.cfg is None or self.working:
             return
         segments, speakers, history = list(self.segments), self.speakers, list(self.qa)
+        names, media = dict(self.names), self.media
         self.asking, self.stream = question, ""
         self.question.clear()
 
         def work(job):
             writer = self._writer(job)
             job.progress.emit(tr("Reading the transcript…"), -1)
-            return A.answer(writer, segments, question, history, speakers, job.text.emit, job.cancel)
+            return A.answer(writer, segments, question, history, speakers, job.text.emit, job.cancel, names)
 
         def done(text):
-            self.results.setdefault("qa", []).append([question, text])
-            self._save()
+            self.results = A.update_results(media, lambda d: A.keep_answer(d, question, text))
 
         self._start(work, done, on_text=self._on_text)
         self._render()
@@ -522,8 +526,6 @@ class SummaryPage(_Page):
         bar.setValue(bar.maximum())
 
     def _on_text(self, piece):
-        if self.sender() is not self.job:
-            return
         if not self.stream:
             self.busy_text.setText(tr("Writing…") if not self.asking else tr("Answering…"))
             self.busy_bar.setRange(0, 0)
@@ -765,7 +767,7 @@ class TranslationPage(_Page):
         groups = A.sentences(self.segments)               # whole sentences translate far better than pieces
         self.units = A.join_sentences(self.segments, groups)
         texts = [t for _, _, t in self.units]
-        source, target, segments = self.language or "", self.code, list(self.segments)
+        source, target, segments, media = self.language or "", self.code, list(self.segments), self.media
         if not source:
             self._on_failed_now(tr("The recording's language isn't known, so it can't be translated. Transcribe it again with its language chosen in Settings."))
             return
@@ -778,15 +780,14 @@ class TranslationPage(_Page):
             return {"lines": lines, "groups": [list(g) for g in groups], **A.stamp(writer, A.fingerprint(segments))}
 
         def done(result):
-            self.results.setdefault("translations", {})[target] = result
-            self._save()
+            self.results = A.update_results(media, lambda d: A.keep_translation(d, target, result))
             self._show_stored()
 
         self._start(work, done, on_line=self._on_line)
         self._fill()
 
     def _on_line(self, row, text):
-        if self.sender() is not self.job or row >= self.table.rowCount():
+        if row >= self.table.rowCount():
             return
         self._set_line(row, text)
         self._fit_rows([row])
@@ -889,7 +890,7 @@ class Helper(QObject):
             self._next()
             return
         segments, speakers = found.segments, (found.speakers if any(found.speakers or []) else None)
-        source = found.meta.get("language") or None
+        source, names = found.meta.get("language") or None, core.speaker_names(found.meta)
         cfg = self.cfg
 
         def work(job):
@@ -899,9 +900,9 @@ class Helper(QObject):
                 writer = A.writer_for(cfg, job.progress.emit, job.cancel)
                 job.progress.emit(tr("Summarising {name}…").format(name=media.name), -1)
                 text = A.summarise(writer, segments, speakers, cfg.summary_language or None, source,
-                                   cancel=job.cancel)
-                results["summary"] = {"text": text, **A.stamp(writer, fp), "language": cfg.summary_language}
-                A.save_results(media, results)
+                                   cancel=job.cancel, names=names)
+                made = {"text": text, **A.stamp(writer, fp), "language": cfg.summary_language}
+                A.update_results(media, lambda d: d.update(summary=made))
                 self.result.emit(media)
             if target and source and target != source and \
                     (results.get("translations", {}).get(target) or {}).get("source") != fp:
@@ -910,9 +911,8 @@ class Helper(QObject):
                 groups = A.sentences(segments)
                 texts = [t for _, _, t in A.join_sentences(segments, groups)]
                 lines = A.translate(texts, source, target, writer, cancel=job.cancel)
-                results.setdefault("translations", {})[target] = {"lines": lines, "groups": [list(g) for g in groups],
-                                                                  **A.stamp(writer, fp)}
-                A.save_results(media, results)
+                translated = {"lines": lines, "groups": [list(g) for g in groups], **A.stamp(writer, fp)}
+                A.update_results(media, lambda d: A.keep_translation(d, target, translated))
                 self.result.emit(media)
 
         job = Job(work, self)

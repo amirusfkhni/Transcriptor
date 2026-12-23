@@ -73,7 +73,7 @@ def test_a_summary_follows_the_chosen_language():
 
 def test_local_summaries_in_other_languages_are_written_in_english_then_translated(monkeypatch):
     local = Scripted("## Summary\nThe class reads **chapter four**.\n\n## Chapters\n- [2:10] Homework")
-    local.__class__ = type("FakeLocal", (Scripted, A.LocalWriter), {})
+    local.__class__ = type("FakeLocal", (Scripted, A.LocalWriter), {"count": lambda self, t: A.tokens(t)})
     seen = {}
 
     def fake_translate(lines, source, target, writer=None, progress=None, cancel=None, on_line=None):
@@ -217,7 +217,7 @@ class _Stream:
 
 def test_claude_streams_and_falls_back_on_a_refusal():
     pytest.importorskip("anthropic")
-    writer = A.ClaudeWriter("sk-test", "claude-opus-5-5")
+    writer = A.ClaudeWriter("sk-test", "claude-opus-5-6")
     calls = []
 
     def beta_stream(**kw):
@@ -228,7 +228,7 @@ def test_claude_streams_and_falls_back_on_a_refusal():
     assert writer.chat("sys", [{"role": "user", "content": "x"}], pieces.append) == "Summary."
     assert pieces == ["Sum", "mary."]
     assert calls[0]["fallbacks"] == "default" and calls[0]["betas"] == ["server-side-fallback-2026-07-01"]
-    assert calls[0]["model"] == "claude-opus-5-5" and calls[0]["system"] == "sys"
+    assert calls[0]["model"] == "claude-opus-5-6" and calls[0]["system"] == "sys"
 
     writer.client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
         stream=lambda **kw: _Stream([], stop="refusal"))))

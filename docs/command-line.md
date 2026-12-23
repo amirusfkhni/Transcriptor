@@ -53,3 +53,4 @@ transcriptor-cli                                        # no arguments: a short 
 | `--download MODEL` | Download a model now. |
 
 Stopping with `Ctrl+C` keeps what was finished; running the same command again continues where it stopped.
+The command ends with exit code 0 when every file worked and 1 when any failed, so scripts can tell.

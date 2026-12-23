@@ -29,6 +29,17 @@ def config_dir() -> Path:
     return folder
 
 
+def _fits(value, default) -> bool:
+    """Is *value* of the kind this setting holds? (A file edited by hand can hold anything.)"""
+    if default is None or value is None:
+        return default is None
+    if isinstance(default, bool) or isinstance(value, bool):
+        return isinstance(value, bool) and isinstance(default, bool)
+    if isinstance(default, (int, float)):
+        return isinstance(value, (int, float))
+    return isinstance(value, type(default))
+
+
 @dataclass
 class AppConfig:
     is_new = False                    # no settings file yet: the first run (not saved)
@@ -103,7 +114,7 @@ class AppConfig:
         cfg = cls()
         path = config_dir() / "settings.json"
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             cfg.is_new = not path.exists()
             return cfg
@@ -116,7 +127,7 @@ class AppConfig:
             raw.setdefault("quality", "accurate")
         known = {f.name for f in fields(cls)}
         for key, value in raw.items():
-            if key in known:
+            if key in known and _fits(value, getattr(cfg, key)):
                 setattr(cfg, key, value)
         cfg._validate()
         return cfg

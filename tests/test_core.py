@@ -187,7 +187,7 @@ def test_run_batch_cancel_running_file_keeps_partial(media_dir, fake_engine):
 
     core.run_batch(core.Settings(), jobs, emit, threading.Event(), fake_engine())
     assert "file_cancelled" in events and (media_dir / "b.txt").exists()
-    assert core.partial_path(core.output_path(a, None, "txt")).exists()
+    assert core.progress_path(a, None, "txt").exists()
 
 
 def test_run_batch_stop_keeps_partial_and_halts(media_dir, fake_engine):
@@ -218,6 +218,23 @@ def test_guard_drops_credits_signoffs_and_loops():
     lines = [g.clean("Let's begin.") for _ in range(5)]
     assert lines == ["Let's begin.", "Let's begin.", "", "", ""]  # a line twice is fine, not five times
     assert g.clean("Next topic.") == "Next topic."
+
+
+def test_real_speech_is_not_taken_for_made_up_text():
+    g = core.Guard()
+    assert g.clean("This lecture was transcribed by Maria last week.", 0.0, -0.1)
+    assert [g.clean("Yes.") for _ in range(4)] == ["Yes."] * 4
+    assert core.collapse_loops("5 5 5 5 1 2") == "5 5 5 5 1 2"
+
+
+def test_japanese_subtitles_fit_and_names_count():
+    text = "今日は皆さんにとても大切なお話をしたいと思います、最後まで聞いていただければうれしいです。"
+    top, bottom = core.wrap_cue(text).split("\n")
+    assert top.endswith("、") and bottom
+    segs = [(0, 4, "We will now look at the figures for the last quarter, which are good."), (3.5, 5, "Great.")]
+    srt = core.render(segs, "srt", {"speaker_names": {"1": "Alexandra Papadopoulos"}}, None, [1, 2])
+    assert max(map(len, srt.splitlines())) <= 46 and "Alexandra Papadopoulos: We" in srt.replace("\n", " ")
+    assert "00:00:03,500 --> " in srt and "--> 00:00:04,000" not in srt      # one at a time
 
 
 def test_repeated_phrases_collapse():

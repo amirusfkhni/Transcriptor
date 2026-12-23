@@ -25,9 +25,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - Persian and Arabic lines sit on the right-hand side, and lines stay a comfortable length in a wide window.
 - **Keyboard and screen readers**: a clear ring shows where the keyboard is, everything can be reached with it, buttons
   have names, colours have enough contrast, and animations stop when Windows is set to show none.
-- Long transcripts are edited faster.
+- Long transcripts are edited faster, and questions to a Library of thousands of recordings are answered sooner.
+- **Summaries you can rely on more**: speakers appear under the names you gave them, a decision that was changed later is
+  given as it ended, open questions are marked as open, and every time in a summary is checked against the transcript.
+- **Stop** answers at once while the assistant works, and its memory is freed when you transcribe or leave it alone.
+- Several recordings with the same name can go to one folder: each keeps its own transcript.
 
 ### Fixed
+- **A damaged spot in a recording no longer ends the transcript there.** The rest is transcribed, the gap is kept in the
+  times, and a note says how much was missing.
+- **Translations on this computer no longer leave out sentences.**
+- A summary, an answer and a translation made at the same time no longer replace one another, and a result always goes to
+  the recording it was made for.
+- Pressing *Stop* and asking again straight away could close the app.
+- Very long recordings no longer overflow the assistant, and an answer that was cut off is never kept as if complete.
+- A stopped file continues in the language and task it began with.
+- A busy or damaged Library list is never overwritten.
+- Sentences repeated on purpose, and numbers read aloud, are no longer removed as made-up text.
+- Subtitles never overlap, fit the screen in Chinese and Japanese, and leave room for the speaker's name. Videos filmed
+  with the phone upright stay upright when subtitles are drawn on them.
+- Newer ChatGPT models work with the assistant, and messages about missing credit say so.
+- Problem reports leave out file names with spaces when you ask for that, and never contain an API key.
 - Undo after saving, and emptying a line, no longer lose track of what was changed.
 - Uninstalling can remove the saved API keys, and says exactly what it deletes.
 - The licences of everything the download contains now come with it.

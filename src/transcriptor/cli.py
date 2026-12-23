@@ -224,6 +224,9 @@ def download(name, models_dir):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):              # an old console, or a file, may not know every letter
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = build_parser().parse_args(argv)
     if args.models:
         return list_models(args.models_dir)
@@ -258,11 +261,13 @@ def main(argv=None):
     if args.summary or args.translate_to:
         settings.keep_review = True
     stop = threading.Event()
-    console, finished = Console(args.quiet), []
+    console, finished, failed = Console(args.quiet), [], []
 
     def emit(kind, **d):
         if kind == "file_done":
             finished.append((d["media"], d.get("paths") or [d["path"]]))
+        elif kind in ("file_error", "fatal", "online_failed"):
+            failed.append(kind)
         console(kind, **d)
     try:
         core.run_batch(settings, core.JobQueue(files), emit, stop)
@@ -272,7 +277,7 @@ def main(argv=None):
         stop.set()
         print("\nInterrupted.")
         return 130
-    return 0
+    return 1 if failed else 0
 
 
 def assist(media, paths, args, formats):
@@ -289,7 +294,8 @@ def assist(media, paths, args, formats):
     try:
         if args.summary:
             writer = assistant.LocalWriter(args.summary_model, show)
-            text = assistant.summarise(writer, found.segments, found.speakers or None, None, language, show)
+            text = assistant.summarise(writer, found.segments, found.speakers or None, None, language, show,
+                                       names=core.speaker_names(found.meta))
             out = Path(paths[0]).with_name(f"{core.output_stem(media, args.name)} summary.md")
             out.write_text(text + "\n", encoding="utf-8")
             print(f"\r  saved {out}\033[K" if sys.stdout.isatty() else f"  saved {out}")

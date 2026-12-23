@@ -961,7 +961,7 @@ class SettingsPanel(QFrame):
         self.ai_local.setVisible(local)
         self.ai_account.setVisible(not local)
         mb = assistant.LOCAL_MODELS[c.local_model][2]
-        about = {"standard": tr("Quicker and lighter; good for short, clear recordings."),
+        about = {"standard": tr("Quicker and lighter, but it can mix up who decided what: check its summaries."),
                  "better": tr("Clearer summaries and better answers; needs about 4 GB of free memory.")}
         state = tr("on this computer") if assistant.local_ready(c.local_model) else \
             tr("{human_mb}, downloaded the first time").format(human_mb = human_mb(mb))

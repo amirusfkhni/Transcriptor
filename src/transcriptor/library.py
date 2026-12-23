@@ -36,6 +36,14 @@ class Passage:
     lines: list                          # (start, text) of each line in it
     text: str
     speakers: list = field(default_factory=list)
+    _said: tuple = field(default=None, repr=False, compare=False)
+
+    @property
+    def said(self) -> Counter:
+        """How often each word is in it, its recording's name included (counted once, then kept)."""
+        if self._said is None or self._said[0] != self.entry.media:
+            self._said = (self.entry.media, Counter(words(self.text) + words(Path(self.entry.media).stem)))
+        return self._said[1]
 
     @property
     def start(self) -> float:
@@ -115,13 +123,17 @@ def collect(entries, cancel=None) -> List[Passage]:
 # --------------------------------------------------------------------------- #
 # By words
 # --------------------------------------------------------------------------- #
-def _count(word: str, said: Counter) -> float:
-    """How often *word* is said. "budgets" also finds "budget" and the other way round: a shared
-    beginning counts a little less."""
+def _forms(word: str, said) -> dict:
+    """The forms of *word* among the words *said*, and what each counts for. "budgets" also finds
+    "budget" and the other way round: a shared beginning counts a little less."""
     if len(word) <= 4:
-        return said[word]
+        return {word: 1.0}
     stem = word[:max(4, len(word) - 2)]
-    return said[word] + 0.6 * sum(n for t, n in said.items() if t != word and t.startswith(stem))
+    return {word: 1.0, **{t: 0.6 for t in said if t != word and t.startswith(stem)}}
+
+
+def _count(forms: dict, said: Counter) -> float:
+    return sum(weight * said[t] for t, weight in forms.items() if t in said)
 
 
 def by_words(passages: List[Passage], question: str) -> List[float]:
@@ -129,19 +141,21 @@ def by_words(passages: List[Passage], question: str) -> List[float]:
     wanted = [w for w in dict.fromkeys(words(question)) if w not in _COMMON]
     if not wanted:
         return [0.0] * len(passages)
-    docs = [Counter(words(p.text) + words(Path(p.entry.media).stem)) for p in passages]
-    average = sum(sum(d.values()) for d in docs) / max(len(docs), 1) or 1
+    docs = [p.said for p in passages]
+    lengths = [sum(d.values()) for d in docs]
+    average = sum(lengths) / max(len(docs), 1) or 1
+    vocabulary = set().union(*docs)
     scores = [0.0] * len(docs)
     for w in wanted:
-        counts = [_count(w, d) for d in docs]
+        forms = _forms(w, vocabulary)
+        counts = [_count(forms, d) for d in docs]
         df = sum(1 for c in counts if c)
         if not df:
             continue
         idf = math.log(1 + (len(docs) - df + 0.5) / (df + 0.5))
         for i, c in enumerate(counts):
             if c:
-                length = sum(docs[i].values())
-                scores[i] += idf * c * 2.2 / (c + 1.2 * (0.25 + 0.75 * length / average))
+                scores[i] += idf * c * 2.2 / (c + 1.2 * (0.25 + 0.75 * lengths[i] / average))
     return scores
 
 
@@ -285,7 +299,7 @@ def find(passages: List[Passage], question: str, meaning=None, most: int = 8, pr
 def _hit(p: Passage, question: str, score: float, meaning, asked) -> Hit:
     """Points at the line of the passage that matches best, and quotes from there."""
     wanted = {w for w in words(question) if w not in _COMMON}
-    points = [float(sum(min(_count(w, said), 1) for w in wanted)) for said in (Counter(words(t)) for _, t in p.lines)]
+    points = [float(sum(min(_count(_forms(w, said), said), 1) for w in wanted)) for said in (Counter(words(t)) for _, t in p.lines)]
     if meaning is not None and len(p.lines) > 1:
         points = [a * 0.03 + float(b) for a, b in zip(points, meaning.vectors([t for _, t in p.lines]) @ asked,
                                                       strict=True)]

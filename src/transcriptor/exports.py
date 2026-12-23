@@ -103,8 +103,7 @@ def qda(rows) -> str:
 
 
 def _lrc(seconds: float) -> str:
-    m, s = divmod(max(seconds, 0), 60)
-    return f"{int(m):02d}:{s:05.2f}"
+    return core.format_timestamp(seconds)
 
 
 def markdown(rows, title, meta) -> str:
@@ -167,7 +166,7 @@ def eaf(rows, media, meta) -> str:
         tier = who or "Transcript"
         tiers.setdefault(tier, []).append(
             f'<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a{i + 1}" TIME_SLOT_REF1="{a}" '
-            f'TIME_SLOT_REF2="{b}"><ANNOTATION_VALUE>{html.escape(t)}</ANNOTATION_VALUE>'
+            f'TIME_SLOT_REF2="{b}"><ANNOTATION_VALUE>{html.escape(core.printable(t))}</ANNOTATION_VALUE>'
             f'</ALIGNABLE_ANNOTATION></ANNOTATION>')
     del anns
     url = media.resolve().as_uri() if media else ""

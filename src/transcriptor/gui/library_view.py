@@ -4,12 +4,12 @@ import re
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QTextCursor
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QStackedWidget, QTextBrowser, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QStackedWidget, QWidget
 
 from .. import assistant as A
 from .. import core, history, library
 from ..i18n import tr
-from .assistant_view import _Page, describe, tidy
+from .assistant_view import Reader, _Page, describe, tidy
 from .widgets import ComboBox, IconButton, label
 
 _CITED = re.compile(r"\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\]")
@@ -50,7 +50,7 @@ class LibraryPage(_Page):
             ex.addWidget(b)
         ex.addStretch()
         self.stack.addWidget(self.empty)
-        self.view = QTextBrowser()
+        self.view = Reader()
         self.view.setObjectName("AssistantText")
         self.view.setOpenLinks(False)
         self.view.anchorClicked.connect(self._on_link)
@@ -203,7 +203,9 @@ class LibraryPage(_Page):
                 raise
             except Exception as exc:                          # no internet yet: words still work
                 meaning, trouble = None, str(exc) or type(exc).__name__
-            hits = library.find(passages, question, meaning, progress=job.progress.emit, cancel=job.cancel)
+            # "And who said that?" says little on its own: search with the question before it too
+            asked = f"{earlier[-1][0]} {question}" if earlier and len(question.split()) <= 6 else question
+            hits = library.find(passages, asked, meaning, progress=job.progress.emit, cancel=job.cancel)
             self._found.emit(job, hits)
             text = ""
             if ai and hits:
@@ -233,8 +235,6 @@ class LibraryPage(_Page):
             self._show_last()
 
     def _on_text(self, piece):
-        if self.sender() is not self.job:
-            return
         self.talk[-1]["a"] += piece
         if not self._render_soon.isActive():
             self._render_soon.start()

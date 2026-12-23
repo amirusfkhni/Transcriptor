@@ -15,6 +15,8 @@ from html import escape as html_escape
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from . import core
+
 # Languages written from right to left (Whisper's codes).
 RTL_LANGUAGES = frozenset({"ar", "fa", "he", "ur", "ps", "yi", "sd"})
 _RTL_CHARS = re.compile(r"[֐-ࣿיִ-﷿ﹰ-﻿]")
@@ -93,7 +95,7 @@ def _w_paragraph(text: str, style: str | None, rtl: bool, lang: str | None) -> s
     rpr = "<w:rtl/>" if rtl else ""
     if lang:
         rpr += f'<w:lang w:bidi="{lang}"/>' if rtl else f'<w:lang w:val="{lang}"/>'
-    lines = text.split("\n")
+    lines = core.printable(text).split("\n")
     runs = '<w:br/>'.join(f'<w:t xml:space="preserve">{escape(line)}</w:t>' for line in lines)
     return f"<w:p><w:pPr>{ppr}</w:pPr><w:r><w:rPr>{rpr}</w:rPr>{runs}</w:r></w:p>"
 

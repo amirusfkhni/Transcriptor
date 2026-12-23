@@ -1171,7 +1171,8 @@ class ReviewView(QWidget):
         if self.model is None or self.cfg is None:
             return
         for page in (self.summary, self.translation):
-            page.set_source(self.cfg, self.media, self.model.segments(), self.model.speakers(), self.language)
+            page.set_source(self.cfg, self.media, self.model.segments(), self.model.speakers(), self.language,
+                            dict(self.model.names))
 
     def show_tab(self, name: str):
         self.commit_typing()

@@ -5,6 +5,7 @@ disk, so the record survives even if the app is killed. One JSON object per line
 torn by a crash is simply skipped.
 """
 
+import contextlib
 import json
 import os
 import time
@@ -60,8 +61,12 @@ def add(entry: Entry) -> Entry:
     if not entry.finished:
         entry.finished = time.time()
     try:
+        torn = False
+        with contextlib.suppress(OSError), open(path(), "rb") as f:      # a crash cut the last line?
+            f.seek(-1, os.SEEK_END)
+            torn = f.read(1) != b"\n"
         with open(path(), "a", encoding="utf-8") as f:
-            f.write(json.dumps(asdict(entry), ensure_ascii=False) + "\n")
+            f.write(("\n" if torn else "") + json.dumps(asdict(entry), ensure_ascii=False) + "\n")
             f.flush()
             os.fsync(f.fileno())
     except OSError:
@@ -72,9 +77,24 @@ def add(entry: Entry) -> Entry:
 def load() -> List[Entry]:
     """All entries, newest first."""
     try:
-        lines = path().read_text(encoding="utf-8").splitlines()
+        return _read()
     except OSError:
         return []
+
+
+def _read() -> List[Entry]:
+    """All entries, newest first. Raises OSError if the list exists but can't be read just now
+    (a virus scanner or a backup holds it): that is not the same as an empty list."""
+    for wait in (0.05, 0.2, 0.5, None):
+        try:
+            lines = path().read_text(encoding="utf-8", errors="replace").split("\n")
+            break
+        except FileNotFoundError:
+            return []
+        except OSError:
+            if wait is None:
+                raise
+            time.sleep(wait)
     known = set(Entry.__dataclass_fields__)
     entries = []
     for line in lines:
@@ -103,19 +123,25 @@ def _write(entries: List[Entry]) -> None:
         pass
 
 
+def _change(how) -> None:
+    """Rewrite the list with *how*(entries). If it can't be read, nothing is written over it."""
+    with contextlib.suppress(OSError):
+        _write(how(_read()))
+
+
 def remove(ids) -> None:
     ids = set(ids)
-    _write([e for e in load() if e.id not in ids])
+    _change(lambda entries: [e for e in entries if e.id not in ids])
 
 
 def update(entry: Entry) -> None:
     """Save changes to an existing entry (for example after its transcript was renamed)."""
-    _write([entry if e.id == entry.id else e for e in load()])
+    _change(lambda entries: [entry if e.id == entry.id else e for e in entries])
 
 
 def update_many(entries) -> None:
     changed = {e.id: e for e in entries}
-    _write([changed.get(e.id, e) for e in load()])
+    _change(lambda entries: [changed.get(e.id, e) for e in entries])
 
 
 def clear() -> None:

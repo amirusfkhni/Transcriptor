@@ -520,7 +520,7 @@ def test_long_recordings_are_transcribed_in_parts(monkeypatch):
     rate = core.SAMPLE_RATE
     audio = np.full(rate * 25 * 60, 0.3, dtype=np.float32)      # 25 minutes of steady sound
     audio[rate * 603: rate * 603 + rate // 2] = 0                  # a pause 3 s after the 10-minute mark
-    monkeypatch.setattr(core, "decode_audio", lambda media: audio)
+    monkeypatch.setattr(core, "decode_audio", lambda media, report=None: audio)
     eng = core.Engine()
     eng._model = Model()
     segments, info = eng.transcribe(core.Path("lecture.m4a"), None, False, words=True)

@@ -112,6 +112,7 @@ def fetch_subtitles(url: str, folder: Path, language: str | None = None,
     """The subtitles the video's makers added (not automatic ones), as WebVTT, in *language* when it
     has them, otherwise in the video's own language or the first there is. None if it has none."""
     folder.mkdir(parents=True, exist_ok=True)
+    before = {p: p.stat().st_mtime_ns for p in folder.glob("*.vtt")}
     langs = f"{language},{language}-.*" if language else "all,-live_chat"
     try:
         _run(url, folder, ["--skip-download", "--write-subs", "--sub-format", "vtt/best", "--sub-langs", langs,
@@ -121,7 +122,8 @@ def fetch_subtitles(url: str, folder: Path, language: str | None = None,
         return None
     found = sorted(folder.glob("*.vtt"), key=lambda p: p.stat().st_mtime, reverse=True)
     vid = _video_id(url)
-    found = [p for p in found if not vid or f"[{vid}]" in p.name] or found
+    # only this video's: just written, or fetched earlier under its own number; never another video's
+    found = [p for p in found if (f"[{vid}]" in p.name if vid else p.stat().st_mtime_ns != before.get(p))]
     if not found:
         return None
     if language:

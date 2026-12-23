@@ -31,14 +31,14 @@ def get(service: str) -> str:
     kr = _keyring()
     if kr is not None:
         try:
-            return kr.get_password(APP_NAME, service) or ""
+            return (kr.get_password(APP_NAME, service) or "").strip()
         except Exception:
             pass
     return _memory.get(service, "")
 
 
 def put(service: str, key: str) -> None:
-    key = key.strip()
+    key = "".join(c for c in key if "!" <= c <= "~")       # pasting can bring spaces and line ends along
     _memory[service] = key
     kr = _keyring()
     if kr is None:

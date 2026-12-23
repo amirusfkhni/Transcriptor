@@ -47,7 +47,7 @@ def _caption(text: str, width: int, height: int, size_pct: float):
     from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter
 
     font = QFont("Segoe UI")
-    font.setPixelSize(max(14, int(height * size_pct)))
+    font.setPixelSize(max(14, int(min(width, height) * size_pct)))
     font.setWeight(QFont.DemiBold)
     fm = QFontMetrics(font)
     box_w = int(width * 0.9)
@@ -73,6 +73,14 @@ def _caption(text: str, width: int, height: int, size_pct: float):
     return arr[:, :img.width() * 4].reshape(img.height(), img.width(), 4).copy()
 
 
+def _quarter_turns(media: Path) -> int:
+    """How many quarter turns (anticlockwise) players give this video's picture."""
+    import av
+    with av.open(str(media)) as c:
+        frame = next(c.decode(video=0), None)
+        return round((getattr(frame, "rotation", 0) or 0) / 90) % 4
+
+
 def burn(media: Path, cues, out: Path, progress: Callable[[float], None] | None = None,
          cancel: threading.Event | None = None, size_pct: float = 0.055, audio: Path | None = None) -> Path:
     """Write *media* with *cues* [(start, end, text)] drawn on it into *out* (.mp4). The sound comes
@@ -93,7 +101,11 @@ def burn(media: Path, cues, out: Path, progress: Callable[[float], None] | None 
         vin = src.streams.video[0]
         vin.thread_type = "AUTO"
         ain = snd.streams.audio[0] if snd.streams.audio else None
+        turns = _quarter_turns(media)                          # a phone held upright: shown turned
         width, height = vin.codec_context.width // 2 * 2, vin.codec_context.height // 2 * 2
+        full = (width, height)
+        if turns % 2:
+            width, height = height, width
         duration = float(src.duration / 1e6) if src.duration else max((e for _s, e, _t in cues), default=1.0)
         starts = [s for s, _e, _t in cues]
         images: dict = {}
@@ -125,6 +137,10 @@ def burn(media: Path, cues, out: Path, progress: Callable[[float], None] | None 
                     for packet in aout.encode(f):
                         dst.mux(packet)
 
+        def upright(frame):
+            rgb = frame.to_ndarray(format="rgb24", width=full[0], height=full[1])
+            return np.ascontiguousarray(np.rot90(rgb, turns)) if turns else rgb
+
         last, end = -1.0, 0.0
         for frame in src.decode(vin):
             if cancel is not None and cancel.is_set():
@@ -134,7 +150,7 @@ def burn(media: Path, cues, out: Path, progress: Callable[[float], None] | None 
             sound_until(t)
             i = bisect.bisect_right(starts, t) - 1
             if 0 <= i < len(cues) and t < cues[i][1]:
-                rgb = frame.to_ndarray(format="rgb24", width=width, height=height)
+                rgb = upright(frame)
                 if i not in images:
                     images[i] = _caption(cues[i][2], width, height, size_pct)
                 cap = images[i]
@@ -146,6 +162,8 @@ def burn(media: Path, cues, out: Path, progress: Callable[[float], None] | None 
                 alpha = cap[:h, :w, 3:4].astype(np.float32) / 255.0
                 rgb[y:y + h, x:x + w] = (region * (1 - alpha) + cap[:h, :w, :3] * alpha).astype(np.uint8)
                 new = av.VideoFrame.from_ndarray(rgb, format="rgb24").reformat(format="yuv420p")
+            elif turns:
+                new = av.VideoFrame.from_ndarray(upright(frame), format="rgb24").reformat(format="yuv420p")
             else:
                 new = frame.reformat(width=width, height=height, format="yuv420p")
             new.pts, new.time_base = frame.pts, frame.time_base

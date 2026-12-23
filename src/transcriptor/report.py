@@ -79,11 +79,22 @@ def settings_of(cfg) -> dict:
     return {k: getattr(cfg, k) for k in SETTINGS if hasattr(cfg, k)}
 
 
-_PATH = re.compile(r"(?:[A-Za-z]:\\|\\\\|/(?:home|Users|mnt|media|tmp)/)[^\s\"'<>|]*")
+# A path, up to its last extension (names hold spaces), or to the end of its line when there is none.
+_PATH = re.compile(r"(?:\b[A-Za-z]:[\\/]|\\\\[^\s\\]|~[\\/]|file:/+|/(?:home|Users|mnt|media|tmp|Volumes)/)"
+                   r"(?:[^\n\r\"'<>|*?“”]*\.\w{1,5}(?!\w)|[^\n\r\"'<>|*?“”]*)")
+_KEYS = re.compile(r"\b(?:sk|gsk|pk|rk|xai|key)[-_][\w-]{8,}|\bAIza[\w-]{10,}|(?i:(?<=bearer ))[^\s\"']+")
+
+
+def _no_path(m) -> str:
+    code = re.search(r"([\w.]+\.py)$", m.group(0))             # the app's own files say nothing about the user
+    return f"<path>/{code.group(1)}" if code else "<path>"
 
 
 def scrub(text: str, names=(), keep_names: bool = True) -> str:
     """Hide the user's name in paths and, unless *keep_names*, every file name and path."""
+    text = _KEYS.sub("<key>", text)
+    if not keep_names:                                       # before anything else changes how paths look
+        text = _PATH.sub(_no_path, text)
     home = str(Path.home())
     if home and len(home) > 3:
         text = text.replace(home, "~")
@@ -93,7 +104,6 @@ def scrub(text: str, names=(), keep_names: bool = True) -> str:
     if not keep_names:
         for name in sorted({n for n in names if n and len(n) > 2}, key=len, reverse=True):
             text = text.replace(name, "<file>")
-        text = _PATH.sub("<path>", text)
     return text
 
 

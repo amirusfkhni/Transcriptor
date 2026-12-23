@@ -19,7 +19,7 @@ RATE = core.SAMPLE_RATE
 def quiet_audio(monkeypatch):
     """Every file decodes to 30 s of near silence (the test files aren't real audio)."""
     audio = (np.random.default_rng(1).standard_normal(RATE * 30) * 0.001).astype(np.float32)
-    monkeypatch.setattr(core, "decode_audio", lambda media, sampling_rate=RATE: audio)
+    monkeypatch.setattr(core, "decode_audio", lambda media, sampling_rate=RATE, report=None: audio)
     return audio
 
 
@@ -318,7 +318,7 @@ def test_each_file_can_use_its_own_engine(media_dir, quiet_audio, fake_engine):
 
 def test_failure_keeps_the_progress_and_offers_this_computer(media_dir, monkeypatch):
     audio = np.zeros(RATE * 1300, dtype=np.float32)                  # long: three parts
-    monkeypatch.setattr(core, "decode_audio", lambda media, sampling_rate=RATE: audio)
+    monkeypatch.setattr(core, "decode_audio", lambda media, sampling_rate=RATE, report=None: audio)
     client = FakeClient(fail={2: online.OnlineError("Your OpenAI account has no credit left.", "credit")})
     media = media_dir / "a.mp3"
     events = run(core.Settings(online="openai"), [media, media_dir / "b.wav"],

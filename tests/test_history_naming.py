@@ -245,3 +245,23 @@ def test_transcribe_again_from_history_queues_it(window, media_dir):
     window._requeue([media])
     assert window.model.items[0].path == media and media in window.redo
     assert window.cfg.to_core().redo == set()          # only the running batch gets it
+
+
+def test_a_list_that_cannot_be_read_is_never_overwritten(monkeypatch):
+    history.clear()
+    one = history.add(history.Entry(media="a.mp3"))
+    history.add(history.Entry(media="b.mp3"))
+    with open(history.path(), "ab") as f:
+        f.write('{"media": "پ'.encode()[:-1])                          # a crash in the middle of a letter
+    history.add(history.Entry(media="c.mp3"))
+    assert {e.media for e in history.load()} == {"a.mp3", "b.mp3", "c.mp3"}
+    real = history.Path.read_text
+
+    def locked(self, *a, **k):
+        if self.name == "history.jsonl":
+            raise PermissionError("in use")
+        return real(self, *a, **k)
+    monkeypatch.setattr(history.Path, "read_text", locked)
+    history.remove([one.id])
+    monkeypatch.setattr(history.Path, "read_text", real)
+    assert len(history.load()) == 3

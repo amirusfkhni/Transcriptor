@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, core, exports, history, links, live, online, recording, terms, video
+from .. import APP_NAME, assistant, core, exports, history, links, live, online, recording, terms, video
 from ..config import AppConfig
 from ..i18n import tr
 from . import icons, winfx
@@ -1915,7 +1915,9 @@ class MainWindow(QMainWindow):
         settings = self.cfg.to_core()
         settings.custom_names = self.custom_names           # renames made while it runs still apply
         settings.engines = self.file_engines                # so do per-file engine choices
+        assistant.unload()                       # its gigabytes are better spent on the transcription
         settings.redo = self.redo
+        settings.owners = {p: e.media_path for e in history.load() for p in e.output_paths}
         self.runner.start(settings, self.jobs)
         self._arrange()
 

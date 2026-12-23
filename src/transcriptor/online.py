@@ -250,11 +250,16 @@ def gemini_segments(doc: dict, offset: float, length: float) -> List[SimpleNames
         try:
             s, e = float(item.get("start", 0)), float(item.get("end", 0))
         except (TypeError, ValueError):
-            s = e = 0.0
+            s = e = -1.0
         rows.append([s, e, text])
     if not rows:
         return []
-    usable = all(0 <= r[0] <= length + 2 for r in rows) and any(r[0] > 0 or r[1] > 0 for r in rows)
+    good = [0 <= r[0] <= length + 2 for r in rows]
+    usable = sum(good) >= 0.8 * len(rows) and any(r[0] > 0 or r[1] > 0 for r in rows)
+    if usable:                                     # one bad time doesn't spoil the others
+        for i, r in enumerate(rows):
+            if not good[i]:
+                r[0] = r[1] = min(rows[i - 1][1], length) if i else 0.0
     if not usable:
         total = sum(len(r[2]) for r in rows) or 1
         at = 0.0
@@ -335,6 +340,7 @@ def _multipart(fields: list, file_name: str, data: bytes, mime: str) -> tuple[by
 
 def _problem(service: str, exc: Exception) -> OnlineError:
     """A failed request → a message people understand, and what kind of problem it is."""
+    from http.client import HTTPException
     from urllib.error import HTTPError, URLError
     name = name_of(service)
     if isinstance(exc, OnlineError):
@@ -369,7 +375,7 @@ def _problem(service: str, exc: Exception) -> OnlineError:
             return OnlineError(f"{name} found a part of the recording too large." + said, "other")
         return OnlineError(f"{name} reported a problem ({exc.code})." + said,
                            "server" if exc.code >= 500 else "other")
-    if isinstance(exc, (URLError, TimeoutError, ConnectionError, OSError)):
+    if isinstance(exc, (URLError, TimeoutError, ConnectionError, OSError, HTTPException)):
         return OnlineError(f"Couldn't reach {name}. Check your internet connection, "
                            "or transcribe on this computer.", "network")
     return OnlineError(f"{name}: {exc}", "other")
@@ -404,6 +410,14 @@ def pick_model(available: List[str], wanted: str = "") -> str | None:
         stable = not re.search(r"preview|exp", m)
         return (same, alias, stable, _version(m), -len(m))
     return max(usable, key=score)
+
+
+def _asked_to_wait(exc) -> float:
+    """The seconds a busy service asked to be left alone (Retry-After), up to two minutes."""
+    try:
+        return min(float(exc.headers.get("Retry-After") or 0), 120.0)
+    except (AttributeError, TypeError, ValueError):
+        return 0.0
 
 
 def _transient(err: OnlineError) -> bool:
@@ -712,6 +726,7 @@ class OnlineEngine:
                 err = _problem(self.service, exc)
                 if wait is None or not _transient(err):
                     raise err from exc
+                wait = max(wait, _asked_to_wait(exc))
                 self._report(where, "waiting", seconds=wait, reason=err.kind)
                 for _ in range(int(wait * 10)):
                     if self._stopped():
@@ -725,7 +740,8 @@ class OnlineEngine:
         """Returns (lazy segment iterator, info), like core.Engine.transcribe. Parts are sent one at a
         time as the segments are read, and on_progress hears about every step."""
         self._report({}, "reading")
-        audio = core.decode_audio(media)
+        self.damage = {}
+        audio = core.decode_audio(media, report=self.damage)
         self.last_audio = audio                     # for telling speakers apart afterwards
         if denoise:
             from .denoise import reduce_noise
@@ -774,7 +790,8 @@ def key_for(service: str) -> str:
     import os
 
     from . import keys
-    return keys.get(service) or next((os.environ[v] for v in ENV_KEYS.get(service, ()) if os.environ.get(v)), "")
+    found = keys.get(service) or next((os.environ[v] for v in ENV_KEYS.get(service, ()) if os.environ.get(v)), "")
+    return "".join(c for c in found if "!" <= c <= "~")             # nothing a request can't carry
 
 
 def engine_for(service: str, model: str = "", key: str | None = None) -> OnlineEngine:

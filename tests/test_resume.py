@@ -44,7 +44,7 @@ def test_stop_then_resume_continues_from_the_exact_point(media_dir, fake_engine)
     final = core.output_path(media, None, "txt").read_text(encoding="utf-8").strip()
     assert final == ALL                                               # nothing lost, nothing repeated
     assert not core.resume_path(media, None).exists()                 # progress files cleaned up
-    assert not core.partial_path(core.output_path(media, None, "txt")).exists()
+    assert not core.progress_path(media, None, "txt").exists()
 
 
 def test_resume_can_change_output_format(media_dir, fake_engine):
@@ -120,7 +120,7 @@ def test_discard_resume_removes_everything(media_dir, fake_engine):
     run_until(media, fake_engine, stop_after=2)
     core.discard_resume(media)
     assert core.load_resume(media) is None
-    assert not core.partial_path(core.output_path(media, None, "txt")).exists()
+    assert not core.progress_path(media, None, "txt").exists()
 
 
 def test_resume_progress_follows_the_output_folder(media_dir, tmp_path_factory, fake_engine):
@@ -200,3 +200,102 @@ def test_word_timings_survive_a_stop_and_shape_the_subtitles(media_dir):
     srt = core.output_path(media, None, "srt").read_text(encoding="utf-8")
     assert "Amara" not in srt
     assert "00:00:08,000 --> " in srt and "\nLater on." in srt          # cue starts when the words do
+
+
+# -- progress is never lost, mixed up or finished in another language ------------------------ #
+def _stop_after(n, stop):
+    seen = []
+
+    def emit(kind, **d):
+        seen.append((kind, d))
+        if kind == "segment" and sum(k == "segment" for k, _ in seen) >= n:
+            stop.set()
+    return emit, seen
+
+
+def _run(files, engine, n=99, **settings):
+    stop = threading.Event()
+    emit, seen = _stop_after(n, stop)
+    core.run_batch(core.Settings(**settings), core.JobQueue(files), emit, stop, engine)
+    return seen
+
+
+def test_a_torn_line_hides_nothing_written_after_it(media_dir, fake_engine):
+    media, engine = media_dir / "a.mp3", fake_engine([(i, i + 1, f" متن {i}.") for i in range(8)], duration=8)
+    _run([media], engine, 3)
+    state = core.resume_path(media, None)
+    state.write_bytes(state.read_bytes()[:-9])                      # cut inside a Persian letter
+    assert len(core.load_resume(media).segments) == 2
+    _run([media], engine, 2)
+    assert len(core.load_resume(media).segments) == 4               # and not still 2
+    _run([media], engine)
+    assert core.output_path(media, None, "txt").read_text(encoding="utf-8").count("متن") == 8
+
+
+def test_it_ends_in_the_language_it_began_in(media_dir, fake_engine):
+    media, engine = media_dir / "a.mp3", fake_engine([(i, i + 1, f"Line {i}.") for i in range(6)], duration=6)
+    asked = []
+    whole = engine.transcribe
+    engine.transcribe = lambda m, language, vad, **o: (asked.append((language, o["task"])), whole(m, language, vad, **o))[1]
+    _run([media], engine, 2, language="fr")
+    seen = _run([media], engine, language="it", task="translate")
+    assert asked == [("fr", "transcribe"), ("fr", "transcribe")]
+    assert any(k == "file_note" and "Restart from the beginning" in d["text"] for k, d in seen)
+
+
+def test_recordings_with_the_same_name_keep_their_own(media_dir, tmp_path, fake_engine):
+    a, b = media_dir / "talk.mp3", media_dir / "talk.wav"
+    a.write_bytes(b"one")
+    b.write_bytes(b"two!")
+    seen = _run([a, b], fake_engine())
+    assert [k for k, _ in seen].count("file_done") == 2
+    assert (media_dir / "talk.txt").exists() and (media_dir / "talk (wav).txt").exists()
+    assert core.resume_path(a, None) != core.resume_path(b, None)
+    # two folders, one place for the transcripts
+    other = tmp_path / "other"
+    other.mkdir()
+    c = other / "talk.mp3"
+    c.write_bytes(b"three")
+    out = tmp_path / "out"
+    assert core.resume_path(a, out) != core.resume_path(c, out)
+    seen = _run([a, c], fake_engine(), out_dir=out)
+    assert sorted(p.name for p in out.glob("*.txt")) == ["talk (mp3).txt", "talk.txt"]
+    # the same recording again: its own transcript is there already
+    owners = {out / "talk.txt": a, out / "talk (mp3).txt": c}
+    seen = _run([a, c], fake_engine(), out_dir=out, owners=owners)
+    assert [k for k, _ in seen].count("file_skipped") == 2
+
+
+def test_progress_saved_by_an_older_version_is_found(media_dir, fake_engine):
+    media = media_dir / "a.mp3"
+    _run([media], fake_engine(), 1)
+    core.resume_path(media, None).rename(media_dir / "a.resume.jsonl")
+    assert core.load_resume(media).at == 3.0
+    (media_dir / "a.wav").write_bytes(b"another recording")
+    assert core.load_resume(media_dir / "a.wav") is None
+
+
+def test_the_sound_after_a_damaged_stretch_is_kept(tmp_path):
+    import av
+    import numpy as np
+    path = tmp_path / "x.mp3"
+    with av.open(str(path), "w") as c:
+        stream = c.add_stream("mp3", rate=16000, layout="mono")
+        t = np.arange(16000 * 60) / 16000
+        frame = av.AudioFrame.from_ndarray((np.sin(t * 2000) * 9000).astype(np.int16)[None], format="s16", layout="mono")
+        frame.sample_rate = 16000
+        fifo = av.AudioFifo()
+        fifo.write(frame)
+        resampler = av.AudioResampler(format=stream.codec_context.format or "s16p", layout="mono", rate=16000,
+                                      frame_size=stream.codec_context.frame_size or 576)
+        for f in resampler.resample(fifo.read()) + resampler.resample(None):
+            c.mux(stream.encode(f))
+        c.mux(stream.encode(None))
+    raw = bytearray(path.read_bytes())
+    whole = len(core.decode_audio(path))
+    at = len(raw) // 4
+    raw[at:at + 3000] = np.random.default_rng(1).integers(0, 256, 3000, dtype=np.uint8).tobytes()
+    path.write_bytes(raw)
+    audio = core.decode_audio(path)
+    assert abs(len(audio) - whole) < 16000 * 3
+    assert np.abs(audio[16000 * 50:16000 * 55]).max() > 0.1          # sound right up to the end

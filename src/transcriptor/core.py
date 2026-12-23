@@ -175,6 +175,7 @@ class Settings:
     online: str = ''                    # '' = on this computer, else an online.SERVICES key
     online_model: str = ''              # that service's model ('' = its default)
     engines: dict = field(default_factory=dict)         # media Path -> 'local' or a service, per file
+    owners: dict = field(default_factory=dict)          # transcript Path -> the recording it was made from
 
     def __post_init__(self):
         self.model = model_for(self.model, self.task)
@@ -333,10 +334,41 @@ def partial_path(out_path: Path) -> Path:
     return out_path.with_name(out_path.stem + '.partial' + out_path.suffix)
 
 
+def _progress_name(media: Path, out_dir: Path | None) -> str:
+    """The start of the names of *media*'s progress files: its whole name, so talk.mp3 and talk.wav
+    each keep their own, and its folder's mark when recordings of several folders end up in one."""
+    name = media.name
+    if len(name) > 150 or (out_dir is not None and _norm_path(out_dir) != _norm_path(media.parent)):
+        mark = hashlib.sha1(_norm_path(media).encode('utf-8', 'surrogatepass')).hexdigest()[:6]
+        name = f"{name[:150]}.{mark}"
+    return name
+
+
 def resume_path(media: Path, out_dir: Path | None) -> Path:
     """Sidecar that stores finished segments with timestamps so a stopped file can continue
     exactly where it left off. Format-independent: any output format can be rebuilt from it."""
-    return (out_dir or media.parent) / (media.stem + '.resume.jsonl')
+    return (out_dir or media.parent) / (_progress_name(media, out_dir) + '.resume.jsonl')
+
+
+def progress_path(media: Path, out_dir: Path | None, fmt: str) -> Path:
+    """The readable copy of a transcription that isn't finished yet."""
+    return partial_path((out_dir or media.parent) / (_progress_name(media, out_dir) + _FORMAT_SUFFIX[fmt]))
+
+
+def _adopt_old_progress(media: Path, out_dir: Path | None) -> None:
+    """Until 1.11 progress was kept as talk.resume.jsonl, whatever the recording's extension."""
+    old, new = (out_dir or media.parent) / (media.stem + '.resume.jsonl'), resume_path(media, out_dir)
+    try:
+        if new.exists() or not old.exists():
+            return
+        with open(old, encoding='utf-8', errors='replace') as f:
+            if json.loads(f.readline()).get('size') != media.stat().st_size:
+                return                                        # another recording's
+        os.replace(old, new)
+        for fmt in FORMAT_KEYS:
+            partial_path(output_path(media, out_dir, fmt)).unlink(missing_ok=True)
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 @dataclass
@@ -345,6 +377,9 @@ class Resume:
     segments: List[Segment]            # everything transcribed so far
     duration: float | None = None      # media length, if it was known
     words: list = field(default_factory=list)   # per segment: its words, or None
+    task: str = ''                     # how it was begun: 'transcribe' or 'translate' ...
+    chosen: str | None = None          # ... the language chosen in Settings (None = work it out) ...
+    language: str = ''                 # ... and the language it turned out to be
 
 
 def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume | None]:
@@ -354,8 +389,9 @@ def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume |
 
     Only the file size is compared, not the modified time: cloud-sync tools such as
     OneDrive rewrite timestamps without changing the recording."""
-    try:
-        lines = resume_path(media, out_dir).read_text(encoding='utf-8').splitlines()
+    _adopt_old_progress(media, out_dir)
+    try:                               # a crash can cut a line, even in the middle of a letter
+        lines = resume_path(media, out_dir).read_text(encoding='utf-8', errors='replace').split('\n')
     except OSError:
         return 'none', None
     try:
@@ -384,7 +420,8 @@ def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume |
             break                      # a line torn by a crash: keep everything before it
     if not segments:
         return 'empty', None
-    return 'ok', Resume(at=segments[-1][1], segments=segments, duration=head.get('duration'), words=words)
+    return 'ok', Resume(at=segments[-1][1], segments=segments, duration=head.get('duration'), words=words,
+                        task=head.get('task') or '', chosen=head.get('chosen'), language=head.get('language') or '')
 
 
 def load_resume(media: Path, out_dir: Path | None = None) -> Resume | None:
@@ -396,7 +433,7 @@ def discard_resume(media: Path, out_dir: Path | None = None) -> None:
     """Forget saved progress for *media* (used by "restart from the beginning")."""
     resume_path(media, out_dir).unlink(missing_ok=True)
     for fmt in FORMAT_KEYS:
-        partial_path(output_path(media, out_dir, fmt)).unlink(missing_ok=True)
+        progress_path(media, out_dir, fmt).unlink(missing_ok=True)
 
 
 def format_clock(seconds: float) -> str:
@@ -427,8 +464,8 @@ def format_timestamp(seconds: float, srt: bool = False, sep: str = ',') -> str:
         m, ms = divmod(ms, 60_000)
         s, ms = divmod(ms, 1000)
         return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms:03d}"
-    m, s = divmod(seconds, 60)
-    return f"{int(m):02d}:{s:05.2f}"
+    m, cs = divmod(int(round(max(seconds, 0) * 100)), 6000)
+    return f"{m:02d}:{cs // 100:02d}.{cs % 100:02d}"
 
 
 def _line(index: int, start: float, end: float, text: str, fmt: str) -> str:
@@ -521,8 +558,27 @@ def _timed_words(segments: List[Segment], words=None):
             t += step
 
 
+# Chinese and Japanese: written without spaces, each character as wide as two Latin letters.
+_WIDE = re.compile("[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uff60]")
+_NOT_FIRST = "、。，．！？!?)」』】…ーっゃゅょッャュョ"          # never at the start of a line
+
+
+def _width(text: str) -> int:
+    """How wide *text* is on screen, in Latin letters."""
+    return len(text) + len(_WIDE.findall(text))
+
+
+def _unspaced(text: str) -> bool:
+    return len(_WIDE.findall(text)) * 2 > len(text)
+
+
 def wrap_cue(text: str, width: int = SUB_LINE) -> str:
     """Break a cue into two balanced lines, preferably after punctuation."""
+    if _unspaced(text) and _width(text) > width:
+        cuts = [i for i in range(1, len(text)) if text[i] not in _NOT_FIRST] or [len(text) // 2]
+        i = min(cuts, key=lambda i: abs(_width(text[:i]) - _width(text[i:]))
+                - (12 if text[i - 1] in "、。，！？ " else 0))
+        return text[:i].rstrip() + "\n" + text[i:].lstrip()
     words = text.split(" ")
     if len(text) <= width or len(words) < 2:
         return text
@@ -547,7 +603,7 @@ def subtitle_cues(segments: List[Segment], words=None, width: int = SUB_LINE, li
         return "".join(w[2] for w in ws).strip()
 
     def fits(ws):
-        size = len(text_of(ws))      # a few slow words stay together however long they take
+        size = _width(text_of(ws))   # a few slow words stay together however long they take
         return size <= limit and (ws[-1][1] - ws[0][0] <= seconds or size <= width)
 
     def split(ws):
@@ -585,7 +641,7 @@ def subtitle_cues(segments: List[Segment], words=None, width: int = SUB_LINE, li
     for sentence in sentences:
         last = groups[-1] if groups else None
         both = last + sentence if whole else None
-        if both and sentence[0][0] - last[-1][1] <= 1.0 and len(text_of(both)) <= limit \
+        if both and sentence[0][0] - last[-1][1] <= 1.0 and _width(text_of(both)) <= limit \
                 and both[-1][1] - both[0][0] <= seconds:
             last.extend(sentence)                          # short sentences share a cue
             continue
@@ -639,15 +695,16 @@ def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=No
         if speakers:                       # cues never mix two speakers; each turn is named
             cues = []
             for who, segs, ws in _speaker_turns(segments, words, speakers):
-                turn = subtitle_cues(segs, ws if any(ws) else None)
-                for k, (s, e, t) in enumerate(turn):
-                    name = speaker_label(who, names)
-                    if name and fmt == 'vtt':
-                        t = f"<v {name}>{t}"
-                    elif name and k == 0:
-                        t = f"{name}: {t}"
-                    cues.append((s, e, t))
-            segments = cues
+                name = speaker_label(who, names)
+                if name and fmt == 'srt':          # said before the cues are cut, so they still fit
+                    first = [w for w in _timed_words([segs[0]], ws[:1])]
+                    if first:                      # never parted from the first word
+                        w = first[0]
+                        ws = [[(w[0], w[1], f" {name}: {w[2].strip()}")] + first[1:]] + ws[1:]
+                for s, e, t in subtitle_cues(segs, ws if any(ws) else None):
+                    cues.append((s, e, f"<v {name}>{t}" if name and fmt == 'vtt' else t))
+            segments = [(s, min(e, cues[i + 1][0]) if i + 1 < len(cues) and cues[i + 1][0] > s else e, t)
+                        for i, (s, e, t) in enumerate(cues)]
         else:
             segments = subtitle_cues(segments, words)
         if fmt == 'vtt' and not segments:
@@ -656,6 +713,12 @@ def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=No
         segments = [(s, e, f"{speaker_label(speakers[i], names)}: {t}" if speakers[i] else t)
                     for i, (s, e, t) in enumerate(segments)]
     return "".join(_line(i, s, e, t, fmt) for i, (s, e, t) in enumerate(segments, 1))
+
+
+def printable(text: str) -> str:
+    """Without the control characters that Word, ELAN and browsers refuse in a file (pasting from
+    Word brings some)."""
+    return re.sub("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", " ", text)
 
 
 def _parse_clock(text: str) -> float:
@@ -870,10 +933,10 @@ def save_transcript(paths, segments: List[Segment], words=None, meta: dict | Non
 # --------------------------------------------------------------------------- #
 # Whisper learned from subtitled videos, so over silence, music or noise it sometimes writes
 # their credits and sign-offs, or gets stuck repeating itself.
-_CREDITS = re.compile(
-    r"amara\.org|subtitles? (by|created by)|captions? by|transcri(bed|ption) by|"
+_CREDITS = re.compile(                    # as a line of their own: people do say "transcribed by" too
+    r".*amara\.org|\W*(subtitles? (by|created by)|captions? by|transcri(bed|ption) by|"
     r"sous-titr(es|age) (réalisés|par)|sottotitoli (creati|a cura)|subtítulos (realizados|por)|"
-    r"untertitel (im auftrag|von)|legendas pela comunidade|ترجمة نانسي", re.I)
+    r"untertitel (im auftrag|von)|legendas pela comunidade|ترجمة نانسي)", re.I)
 _SIGN_OFFS = re.compile(
     r"^(thanks? (you )?(so much |very much )?for watching|please (like and )?subscribe|"
     r"don't forget to (like|subscribe)|see you (in the )?next (time|video)|thank you\.?|thanks\.?|you|bye\.?|"
@@ -898,7 +961,7 @@ def collapse_loops(text: str, most: int = 3) -> str:
             unit, reps = keys[i:i + n], 1
             while keys[i + reps * n:i + (reps + 1) * n] == unit:
                 reps += 1
-            if reps > most:
+            if reps > most and not all(re.sub(r"\W", "", k).isdigit() for k in unit):   # numbers do repeat
                 step = reps * n
                 break
         out.extend(words[i:i + (n if step > 1 else 1)])
@@ -917,7 +980,7 @@ class Guard:
         text = text.strip()
         if not text:
             return ""
-        if len(text.split()) <= 15 and _CREDITS.search(text):
+        if len(text.split()) <= 15 and _CREDITS.match(text):
             return ""
         unsure = no_speech >= 0.4 or logprob < -1.0
         if unsure and _SIGN_OFFS.match(text):
@@ -926,7 +989,9 @@ class Guard:
         key = _norm(text)
         self._repeats = self._repeats + 1 if key and key == self._last else 0
         self._last = key
-        return "" if self._repeats >= 2 else text     # a line said twice is fine; a third time isn't
+        # a line said twice is fine, a third time isn't; "Yes." can be said a few times in a row
+        most = 5 if len(key.split()) == 1 and not unsure else 2
+        return "" if self._repeats >= most else text
 
 
 class TranscriptWriter:
@@ -941,7 +1006,7 @@ class TranscriptWriter:
     def __init__(self, out_path: Path, fmt: str, state_path: Path | None = None,
                  media: Path | None = None, duration: float | None = None,
                  resume: Resume | None = None, extra=(), meta: dict | None = None,
-                 partial: Path | None = None, review_media: Path | None = None):
+                 partial: Path | None = None, review_media: Path | None = None, chosen: str | None = None):
         """*extra*: further (path, format) pairs written by finish(); *meta* goes into JSON;
         *partial*: where the in-progress copy goes (default: next to *out_path*);
         *review_media*: keep a review copy of the timings for this recording."""
@@ -964,16 +1029,24 @@ class TranscriptWriter:
         self._f.flush()
         self._state = None
         if state_path is not None:
-            if resume:
-                self._state = open(state_path, 'a', encoding='utf-8')
-            else:
-                self._state = open(state_path, 'w', encoding='utf-8')
-                head = {'v': 1, 'duration': duration}
-                if media is not None:
-                    st = media.stat()
-                    head.update(size=st.st_size, mtime=st.st_mtime)
-                self._state.write(json.dumps(head) + '\n')
-                self._state.flush()
+            head = {'v': 1, 'duration': duration, 'task': self.meta.get('task'), 'chosen': chosen,
+                    'language': self.meta.get('language')}
+            if media is not None:
+                st = media.stat()
+                head.update(size=st.st_size, mtime=st.st_mtime)
+            # Written afresh, also when continuing: a line cut by a crash would hide all that follows it.
+            tmp = state_path.with_name(state_path.name + '.tmp')
+            with open(tmp, 'w', encoding='utf-8') as f:
+                f.write(json.dumps(head) + '\n')
+                for (start, end, text), ws in zip(self.segments, self.words, strict=True):
+                    f.write(self._row(start, end, text, ws))
+            os.replace(tmp, state_path)
+            self._state = open(state_path, 'a', encoding='utf-8')
+
+    @staticmethod
+    def _row(start, end, text, words) -> str:
+        row = [start, end, text] + ([[[round(w[0], 3), round(w[1], 3), *w[2:]] for w in words]] if words else [])
+        return json.dumps(row, ensure_ascii=False) + '\n'
 
     @property
     def last_end(self) -> float | None:
@@ -985,9 +1058,7 @@ class TranscriptWriter:
         self._f.write(_line(len(self.segments), start, end, text, self.stream_fmt))
         self._f.flush()
         if self._state is not None:
-            row = [start, end, text] + ([[[round(w[0], 3), round(w[1], 3), *w[2:]] for w in words]]
-                                        if words else [])
-            self._state.write(json.dumps(row, ensure_ascii=False) + '\n')
+            self._state.write(self._row(start, end, text, words))
             self._state.flush()
 
     def _close(self) -> None:
@@ -1003,14 +1074,26 @@ class TranscriptWriter:
         self._close()
         for path, fmt in [(self.out_path, self.fmt)] + self.extra:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + '.tmp')
             if fmt in DOCUMENT_FORMATS:
                 from . import documents
                 make = documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes
-                tmp.write_bytes(make(paragraphs(self.segments, speakers=self.speakers).split("\n\n"), self.meta))
+                data = make(paragraphs(self.segments, speakers=self.speakers).split("\n\n"), self.meta)
             else:
-                tmp.write_text(render(self.segments, fmt, self.meta, self.words, self.speakers), encoding='utf-8')
-            os.replace(tmp, path)
+                data = render(self.segments, fmt, self.meta, self.words, self.speakers).encode('utf-8')
+            tmp = path.with_name(path.name + '.tmp')
+            try:
+                with open(tmp, 'wb') as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())           # on the disk before the progress file goes
+                os.replace(tmp, path)
+            except OSError as exc:
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
+                if isinstance(exc, PermissionError):
+                    raise RuntimeError(f"“{path.name}” can't be written. If it is open in another program, close it "
+                                       "there and press Start: everything transcribed so far is kept.") from exc
+                raise
         if self.review_media is not None:
             write_review(self.review_media, self.segments, self.words, self.speakers, self.meta,
                          [self.out_path] + [p for p, _ in self.extra])
@@ -1545,8 +1628,11 @@ def auto_threads() -> int:
 SAMPLE_RATE = 16000
 
 
-def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE):
+def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE, report: dict | None = None):
     """Any audio or video file -> mono float32 samples at 16 kHz (what Whisper expects).
+
+    Every sound stays at its own time: where the file has none (a video whose sound starts late, a
+    damaged stretch) there is silence. *report* gets 'lost': the seconds damage has cost.
 
     Mirrors faster_whisper.decode_audio, which passes ``metadata_errors=`` to av.open():
     PyAV 15+ no longer accepts that argument, so every file failed with
@@ -1565,32 +1651,75 @@ def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE):
     except av.error.FFmpegError as exc:
         raise RuntimeError("Can't read this file. It may be damaged, or not an audio or video file. "
                            f"({exc})") from exc
-    resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=sampling_rate)
-    chunks = []
+    chunks, fifo, resampler, kind = [], None, None, None
+    at, bad, lost = 0.0, 0, 0.0                    # seconds written; damaged packets since; seconds they cost
+
+    def flush(end=False):
+        if fifo is not None and fifo.samples:
+            _resample_into(chunks, resampler, fifo.read())
+        if end and resampler is not None:
+            _resample_into(chunks, resampler, None)
+
     with container:
         if not container.streams.audio:
             raise RuntimeError("This file has no audio track.")
-        fifo = av.audio.fifo.AudioFifo()
-        frames = container.decode(audio=0)
+        stream = container.streams.audio[0]
+        begin = (container.start_time or 0) / 1e6
+        longest = container.duration / 1e6 + 1 if container.duration else 0
+        broken = 0
+        packets = container.demux(stream)
         while True:
             try:
-                frame = next(frames)
+                packet = next(packets)
+                broken = 0
             except StopIteration:
                 break
-            except av.error.InvalidDataError:      # a damaged frame: skip it, keep the rest
+            except av.error.EOFError:
+                break
+            except av.error.FFmpegError:           # damage between packets: read on after it
+                bad, broken = bad + 1, broken + 1
+                if broken > 200:
+                    break
+                packets = container.demux(stream)
                 continue
-            frame.pts = None
-            fifo.write(frame)
-            if fifo.samples >= 500_000:
-                _resample_into(chunks, resampler, fifo.read())
-        if fifo.samples:
-            _resample_into(chunks, resampler, fifo.read())
-        _resample_into(chunks, resampler, None)    # flush the resampler
-    del resampler
+            try:
+                frames = packet.decode()
+            except av.error.FFmpegError:           # a damaged packet: skip it, keep the rest
+                bad += 1
+                continue
+            for frame in frames:
+                gap = frame.time - begin - at if frame.time is not None else 0.0
+                if 0.2 < gap and at + gap <= longest:
+                    flush()
+                    chunks.append(np.zeros(int(gap * sampling_rate), dtype=np.int16))
+                    at += gap
+                    lost += gap if bad else 0.0
+                bad = 0
+                if kind != (frame.format.name, frame.layout.name, frame.sample_rate):
+                    flush(end=True)                # the first sound, or files of two kinds joined together
+                    kind = (frame.format.name, frame.layout.name, frame.sample_rate)
+                    fifo = av.audio.fifo.AudioFifo()
+                    resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=sampling_rate)
+                at += frame.samples / frame.sample_rate
+                frame.pts = None
+                fifo.write(frame)
+                if fifo.samples >= 500_000:
+                    flush()
+        flush(end=True)
+    if report is not None:
+        if longest and bad and longest - 1 - at > 0.5:
+            lost += longest - 1 - at               # nothing readable after the last damage
+        report['lost'] = lost
+    resampler = fifo = None
     gc.collect()                                   # PyAV resamplers hold memory until collected
-    if not chunks:
-        return np.zeros(0, dtype=np.float32)
-    return np.concatenate(chunks).astype(np.float32) / 32768.0
+    out = np.empty(sum(map(len, chunks)), dtype=np.float32)
+    n = 0
+    for i, chunk in enumerate(chunks):             # let go of each part as it is copied: hours of sound are big
+        out[n:n + len(chunk)] = chunk
+        n += len(chunk)
+        chunks[i] = None
+    out /= 32768.0
+    return out
 
 
 def _resample_into(chunks: list, resampler, frame) -> None:
@@ -1755,7 +1884,8 @@ class Engine:
         if prompt.strip():
             # Without the previous text, the prompt is only remembered as hotwords (every window).
             extra['hotwords' if guard else 'initial_prompt'] = prompt.strip()
-        self.last_audio = audio = decode_audio(media)    # kept for telling speakers apart afterwards
+        self.damage = {}
+        self.last_audio = audio = decode_audio(media, report=self.damage)   # kept for telling speakers apart
         if denoise:
             from .denoise import reduce_noise
             audio = reduce_noise(audio)
@@ -1944,6 +2074,21 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     shown_engine = [None]
     t0, ok, seen, started, loaded, stopped = time.time(), 0, 0, 0, False, False
 
+    claimed = {_norm_path(p): m for p, m in settings.owners.items()}     # transcript -> whose it is
+
+    def stem_of(media):
+        """Its transcript's name; another recording's transcript of that name is never taken for its own."""
+        stem = settings.stem_for(media)
+        names = [stem] + ([f"{stem} ({media.suffix[1:].lower()})"] if media.stem in stem and media.suffix else []) \
+            + [f"{stem} ({n})" for n in range(2, 1000)]
+        for name in names:
+            paths = [_norm_path(output_path(media, settings.out_dir, f, name)) for f in FORMAT_KEYS]
+            others = [claimed[p] for p in paths if p in claimed and _norm_path(claimed[p]) != _norm_path(media)]
+            if not any(m.exists() for m in others):
+                break
+        claimed.update((p, media) for p in paths)
+        return name
+
     last_step = [-1]
 
     def on_download(done, size):
@@ -1961,7 +2106,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
             break
         seen += 1
         total = seen + jobs.remaining()
-        stem = settings.stem_for(media)
+        stem = stem_of(media)
         wanted = [(output_path(media, settings.out_dir, f, stem), f) for f in settings.all_formats]
         redo = settings.overwrite or media in settings.redo
         todo = [(p, f) for p, f in wanted if redo or not p.exists()]
@@ -2021,39 +2166,58 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
         writer = None
         state = resume_path(media, settings.out_dir)
         for attempt in (1, 2):                         # a second try only after a GPU failure
-            status, resume = read_resume(media, settings.out_dir)
-            if status == 'stale':
-                emit('file_note', media=media, text="The file changed since it was paused, "
-                                                    "so it is starting from the beginning.")
-            if status in ('stale', 'empty'):
-                discard_resume(media, settings.out_dir)
-            writer, retry = None, False
-            opts = dict(beam_size=settings.beam_size, prompt=settings.prompt, task=settings.task,
+            writer, retry, resume, task, language = None, False, None, settings.task, settings.language
+            opts = dict(beam_size=settings.beam_size, prompt=settings.prompt,
                         **({'denoise': True} if settings.denoise else {}),
                         words=(settings.subtitles or settings.guard or settings.keep_review
                                or settings.speakers >= 0), guard=settings.guard)
             guard = Guard() if settings.guard else None
             try:
-                segments, info = engine.transcribe(media, settings.language, settings.vad,
+                status, resume = read_resume(media, settings.out_dir)
+                if status == 'stale':
+                    emit('file_note', media=media, text="The file changed since it was paused, "
+                                                        "so it is starting from the beginning.")
+                if resume and resume.task == 'translate' != task and model_for(settings.model, 'translate') \
+                        != settings.model:
+                    status, resume = 'changed', None
+                    emit('file_note', media=media, text="It was being translated when it was paused, which this "
+                                                        "model can't do, so it is starting from the beginning.")
+                if status in ('stale', 'empty', 'changed'):
+                    discard_resume(media, settings.out_dir)
+                if resume:                                # it ends as it began, never half in another language
+                    before = (task, language)
+                    task = resume.task or task
+                    language = resume.chosen or resume.language or language
+                    if task != before[0] or (before[1] and language != before[1]):
+                        emit('file_note', media=media, text="It continues with the language settings it was begun "
+                                                            "with. To use the new ones, choose Restart from the "
+                                                            "beginning.")
+                opts['task'] = task
+                segments, info = engine.transcribe(media, language, settings.vad,
                                                    start=resume.at if resume else 0.0, **opts)
                 if resume and resume.at > info.duration + 1:      # saved point is past the end
                     emit('file_note', media=media, text="Saved progress does not match this "
                                                         "recording, so it is starting over.")
                     discard_resume(media, settings.out_dir)
                     resume = None
-                    segments, info = engine.transcribe(media, settings.language, settings.vad, **opts)
+                    segments, info = engine.transcribe(media, language, settings.vad, **opts)
+                lost = (getattr(engine, 'damage', None) or {}).get('lost', 0)
+                if lost > 0.5:
+                    emit('file_note', media=media, text=f"The file is damaged: about {format_duration(max(lost, 1))} "
+                                                        "of it can't be read and is missing from the transcript.")
                 duration = max(info.duration, 0.001)
                 emit('info', language=info.language,
                      probability=info.language_probability, duration=info.duration)
                 meta = {'file': media.name, 'model': engine.loaded_model if service else settings.model,
-                        'task': settings.task,
+                        'task': task,
                         'language': info.language, 'duration': round(info.duration, 3)}
                 # The in-progress copy keeps the recording's own name, so Stop/Resume and
                 # "Restart from the beginning" find it whatever the transcript is called.
                 writer = TranscriptWriter(out, fmt, state, media, info.duration, resume,
                                           extra=todo[1:], meta=meta,
-                                          partial=partial_path(output_path(
-                                              media, settings.out_dir, fmt if fmt not in DOCUMENT_FORMATS else 'txt')),
+                                          partial=progress_path(
+                                              media, settings.out_dir, fmt if fmt not in DOCUMENT_FORMATS else 'txt'),
+                                          chosen=language if settings.language or (resume and resume.chosen) else None,
                                           review_media=media if settings.keep_review else None)
                 if resume:
                     emit('file_resume', media=media, at=resume.at, count=len(resume.segments),
@@ -2118,6 +2282,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                              resume_at=writer.last_end)
             if not retry:
                 break
+        if getattr(engine, 'last_audio', None) is not None:
+            engine.last_audio = None                       # hours of sound: hundreds of megabytes
         if stopped:
             break
 
