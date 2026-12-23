@@ -61,6 +61,39 @@ def create_app(argv=None):
     return app
 
 
+def file_opener(app):
+    """Listen for the files macOS asks the app to open (see FileOpener below)."""
+    from PySide6.QtCore import QEvent, QObject
+
+    class FileOpener(QObject):
+        """macOS hands the app the files to open as events, not on the command line: "Open With",
+        a double-click on a recording, or files dropped on the Dock icon. Until the window exists
+        they are kept for it; after that each one is added to the queue."""
+
+        def __init__(self, app):
+            super().__init__(app)
+            self.window = None
+            self._waiting = []
+            app.installEventFilter(self)
+
+        def take(self) -> list:
+            out, self._waiting = self._waiting, []
+            return out
+
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Type.FileOpen:
+                path = Path(event.file()) if event.file() else None
+                if path and path.exists():
+                    if self.window is None:
+                        self._waiting += core.find_media_in([path])
+                    else:
+                        self.window.opened_again([path])
+                return True
+            return super().eventFilter(obj, event)
+
+    return FileOpener(app)
+
+
 def install_crash_handler():
     """Log unexpected errors to the settings folder and tell the user."""
     from PySide6.QtWidgets import QApplication, QMessageBox
@@ -206,8 +239,8 @@ def self_test(argv) -> int:
                 messages=[{"role": "user", "content": "Hi"}]).prompt
             story = story if "<|im_start|>user\nHi" in chat else ""
             import anthropic  # noqa: F401
-            safe = keys.stored_safely() or sys.platform != "win32"
-            if safe and sys.platform == "win32":
+            safe = keys.stored_safely() or sys.platform not in ("win32", "darwin")
+            if safe and sys.platform in ("win32", "darwin"):
                 keys.put("self-test", "x")
                 safe = keys.get("self-test") == "x"
                 keys.put("self-test", "")
@@ -244,8 +277,8 @@ def self_test(argv) -> int:
             from .. import recording
             recording._on_thread(recording._soundcard)
             mics = recording.microphones()
-            records = True
-            lines.append(f"recording: ok ({len(mics)} microphones)")
+            records = recording.can_record_system() or not getattr(sys, "frozen", False)   # a Mac's helper
+            lines.append(f"recording: {'ok' if records else 'FAILED'} ({len(mics)} microphones)")
         except Exception as exc:                         # Linux without a sound server can't load it: not a fault
             records = sys.platform not in ("win32", "darwin")
             lines.append(f"recording: {'not available' if records else 'FAILED'} {exc!r}")
@@ -279,10 +312,11 @@ def main(argv=None) -> int:
     if "--version" in argv:
         print(f"{APP_NAME} {__version__}")
         return 0
-    if "--self-test" in argv:
-        return self_test(argv)
-    if "--smoke-test" in argv:
-        return smoke_test()
+    if "--self-test" in argv or "--smoke-test" in argv:
+        # Checks run by CI: if one hangs (say, on a dialog nobody can click), print where every
+        # thread is stuck and exit, rather than hold the build machine until it gives up.
+        faulthandler.dump_traceback_later(1200 if "--self-test" in argv else 240, exit=True)
+        return self_test(argv) if "--self-test" in argv else smoke_test()
     if "--forget-keys" in argv:                     # the uninstaller, when asked to remove everything
         from .. import assistant, keys, online
         for service in {**assistant.SERVICES, **online.SERVICES}:
@@ -305,11 +339,13 @@ def main(argv=None) -> int:
         return 0
     install_crash_handler()
     theme.start(app, cfg.theme, cfg.accent)
-    app.setFont(QFont(theme.font_family, 10))
+    app.setFont(QFont(theme.font_family, 13 if sys.platform == "darwin" else 10))   # a Mac point is smaller
 
     # "Open with Transcriptor", a drag onto the .exe or the "Send to" menu
-    files = core.find_media_in(given)
+    opener = file_opener(app)                         # the Mac way: files dropped on the Dock icon, Open With
+    files = list(core.find_media_in(given)) + opener.take()
     window = MainWindow(cfg, files)
+    opener.window = window
     window.showMaximized() if cfg.maximized else window.show()
     listener = single.Listener(app)
     listener.opened.connect(window.opened_again)

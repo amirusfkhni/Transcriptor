@@ -146,6 +146,13 @@ def _whole_lines(text: str) -> str:
     return (kept if "\n" in text.rstrip() else text.rstrip()) + "\n\n…"
 
 
+def apple_gpu() -> bool:
+    """A Mac with Apple Silicon, whose llama.cpp is built with Metal."""
+    import platform
+    import sys
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
 def cpu_can_run_local() -> bool:
     """The local assistant is built for AVX2 processors (Intel and AMD since about 2013)."""
     import platform
@@ -158,6 +165,14 @@ def cpu_can_run_local() -> bool:
             return True
     if platform.machine().lower() not in ("x86_64", "amd64"):
         return True
+    if sys.platform == "darwin":                  # an Intel Mac
+        import subprocess
+        try:
+            out = subprocess.run(["/usr/sbin/sysctl", "-n", "machdep.cpu.leaf7_features"],
+                                 capture_output=True, text=True, timeout=5).stdout
+            return "AVX2" in out.upper()
+        except (OSError, subprocess.SubprocessError):
+            return True
     try:
         with open("/proc/cpuinfo", encoding="utf-8") as f:
             return " avx2" in f.read()
@@ -195,8 +210,14 @@ class LocalWriter(Writer):
             _translator.clear()
             gc.collect()
             try:
-                llm = Llama(model_path=str(folder / file), n_ctx=LOCAL_CONTEXT, n_threads=core.auto_threads(),
-                            verbose=False)
+                options = dict(model_path=str(folder / file), n_ctx=LOCAL_CONTEXT, n_threads=core.auto_threads(),
+                               verbose=False)
+                try:                          # Apple Silicon: the whole model on the GPU, through Metal
+                    llm = Llama(**options, n_gpu_layers=-1) if apple_gpu() else Llama(**options)
+                except ValueError:
+                    if not apple_gpu():
+                        raise
+                    llm = Llama(**options)    # Metal refused (a virtual Mac, say): the processor will do
             except OSError as exc:            # 0xc000001d: an instruction this processor lacks
                 raise AssistantError(TOO_OLD) from exc
             except ValueError as exc:

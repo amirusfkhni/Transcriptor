@@ -19,7 +19,7 @@ from typing import Callable, List
 
 import numpy as np
 
-from . import APP_NAME
+from . import APP_NAME, macos
 
 RATE = 48000
 BLOCK = RATE // 10                        # a tenth of a second: the mixer's step, and one loudness value
@@ -55,8 +55,9 @@ def _soundcard():
 
 
 def can_record_system() -> bool:
-    """The computer's own sound can be recorded on Windows and Linux; macOS doesn't let apps do it."""
-    return sys.platform != "darwin"
+    """Whether this computer's own sound can be recorded. On a Mac it takes the small helper that the
+    downloadable app has inside, and the user's permission (macos.sound_access)."""
+    return sys.platform != "darwin" or macos.sound_helper() is not None
 
 
 def _on_thread(fn, seconds: float = 8.0):
@@ -103,6 +104,8 @@ def default_speaker() -> str:
 
 def open_source(kind: str, device: str = ""):
     """A context manager whose record(n) returns n frames, for the microphone or the computer's sound."""
+    if kind == SYSTEM and sys.platform == "darwin":
+        return macos.SystemSound()
     sc = _soundcard()
     if kind == SYSTEM:
         source = sc.get_microphone(str(sc.default_speaker().id), include_loopback=True)
@@ -184,7 +187,9 @@ class Recorder:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(RATE)
-        self._speaker = default_speaker() if SYSTEM in self.kinds and self.opener is open_source else ""
+        self._speaker = ""
+        if SYSTEM in self.kinds and self.opener is open_source and sys.platform != "darwin":
+            self._speaker = default_speaker()                 # (a Mac follows it by itself)
         opened = {k: threading.Event() for k in self.kinds}
         for k in self.kinds:
             self._begin_reading(k, opened[k])

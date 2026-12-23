@@ -1,7 +1,6 @@
 """The main window: layout, queue management and the run/stop workflow."""
 
 import contextlib
-import subprocess
 import sys
 import time
 import traceback
@@ -20,6 +19,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFileDialog,
     QFrame,
@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 
 from .. import APP_NAME, assistant, core, exports, history, links, live, online, recording, terms, video
 from ..config import AppConfig
-from ..i18n import tr
+from ..i18n import here, keys, tr
 from . import icons, winfx
 from .assistant_view import Helper
 from .export_dialog import ExportDialog, Source
@@ -79,6 +79,8 @@ from .widgets import (
 )
 from .worker import BatchRunner
 
+# Switching to the Library. On a Mac, Command-H hides the app, so it is Shift-Command-L there.
+
 DEFAULT_SPLIT = 0.4                    # the queue's share of the width (the transcript gets the rest)
 
 MEDIA_FILTER = (tr("Audio and video files (") + " ".join(f"*{e}" for e in sorted(core.SUPPORTED_EXTENSIONS))
@@ -114,6 +116,9 @@ class DropOverlay(QWidget):
         p.setPen(QColor(t.text))
         p.drawText(QRectF(box.left(), box.center().y() + 8, box.width(), 32), Qt.AlignCenter,
                    tr("Drop files or folders to add them"))
+
+
+MAC = sys.platform == "darwin"
 
 
 class MainWindow(QMainWindow):
@@ -692,7 +697,7 @@ class MainWindow(QMainWindow):
             act.setCheckable(True)
             self.engine_acts[key] = act
         self.act_engine = self.item_menu.addMenu(self.engine_menu)
-        self.item_menu.add(tr("Show in folder"), self.show_in_folder, "folder")
+        self.item_menu.add(here(tr("Show in folder"), tr("Show in Finder")), self.show_in_folder, "folder")
         self.item_menu.add(tr("Remove"), self.remove_selected, "trash", tr("Del"))
 
     def show_shortcuts(self):
@@ -700,32 +705,30 @@ class MainWindow(QMainWindow):
         ShortcutsDialog(self).exec()
 
     def _build_shortcuts(self):
-        def sc(keys, fn):
-            QShortcut(QKeySequence(keys), self, activated=fn)
-        sc("F1", self.show_shortcuts)
-        sc("Ctrl+V", self.paste)
-        sc("Ctrl+O", self.add_files)
-        sc("Ctrl+Shift+O", self.add_folder)
-        sc("Ctrl+Shift+S", self.add_folder_recursive)
-        sc("Ctrl+L", self.add_link)
-        sc("Ctrl+Shift+R", self.record)
-        sc("Ctrl+M", self.record_panel.mark)
-        sc("Ctrl+,", self.toggle_settings)
-        sc("Ctrl+Return", self._run_by_key)
-        sc("Ctrl+Enter", self._run_by_key)
-        sc("Ctrl+Up", lambda: self._move("up"))
-        sc("Ctrl+Down", lambda: self._move("down"))
-        sc("Escape", self._escape)
-        sc("Ctrl+F", self.open_find)
-        sc("Ctrl+R", self.open_replace)
-        sc("Ctrl+E", self.export_transcript)
-        sc("F3", lambda: self._find(next_match=True))
-        sc("Shift+F3", lambda: self._find(next_match=True, backwards=True))
-        for keys in ("Ctrl+=", "Ctrl++"):
-            sc(keys, lambda: self.transcript.zoom(1))
-        sc("Ctrl+-", lambda: self.transcript.zoom(-1))
-        sc("Ctrl+0", lambda: self.transcript.zoom(0))
-        sc("Ctrl+H", lambda: self._go(0 if self.history_tab.isChecked() else 1))
+        wanted = {
+            "F1": self.show_shortcuts, "Ctrl+V": self.paste, "Ctrl+O": self.add_files, "Ctrl+Shift+O": self.add_folder,
+            "Ctrl+Shift+S": self.add_folder_recursive, "Ctrl+L": self.add_link, "Ctrl+Shift+R": self.record,
+            "Ctrl+M": self.mark, "Ctrl+,": self.toggle_settings, "Ctrl+Return": self._run_by_key,
+            "Ctrl+Enter": self._run_by_key, "Ctrl+Up": lambda: self._move("up"),
+            "Ctrl+Down": lambda: self._move("down"), "Escape": self._escape, "Ctrl+F": self.open_find,
+            "Ctrl+R": self.open_replace, "Ctrl+E": self.export_transcript,
+            "F3": lambda: self._find(next_match=True),
+            "Shift+F3": lambda: self._find(next_match=True, backwards=True),
+            "Ctrl+=": lambda: self.transcript.zoom(1), "Ctrl++": lambda: self.transcript.zoom(1),
+            "Ctrl+-": lambda: self.transcript.zoom(-1), "Ctrl+0": lambda: self.transcript.zoom(0),
+            "Ctrl+H": lambda: self._go(0 if self.history_tab.isChecked() else 1)}
+        if MAC:
+            from .menubar import MenuBar
+            self.menu_bar = MenuBar(self, wanted)              # takes the ones it shows
+        for shortcut, fn in wanted.items():
+            QShortcut(QKeySequence(keys(shortcut)), self, activated=fn)
+
+    def mark(self):
+        """Flags this moment: of the recording being made, or of the transcript being played."""
+        if self.recording.recorder is not None:
+            self.record_panel.mark()
+        elif self.reviewing:
+            self.review.mark_moment()
 
     # ============================================================== theming == #
     def _on_theme(self):
@@ -1223,8 +1226,10 @@ class MainWindow(QMainWindow):
     def _on_record_failed(self, reason: str):
         self.record_btn.setEnabled(True)
         QMessageBox.warning(self, tr("Couldn't start recording"),
-                            tr("Check that a microphone is connected, and that Windows lets apps use it: Settings › "
-                               "Privacy & security › Microphone.") + f"\n\n({reason})")
+                            here(tr("Check that a microphone is connected, and that Windows lets apps use it: Settings › "
+                                    "Privacy & security › Microphone."),
+                                 tr("Check that a microphone is connected, and that macOS lets Transcriptor use it: "
+                                    "System Settings › Privacy & Security › Microphone.")) + f"\n\n({reason})")
 
     def _on_no_record_file(self, reason: str):
         self.record_btn.setEnabled(True)
@@ -1449,7 +1454,7 @@ class MainWindow(QMainWindow):
         return added
 
     def paste(self):
-        """Files copied in File Explorer, or the link of a video."""
+        """Files copied in File Explorer or the Finder, or the link of a video."""
         data = QGuiApplication.clipboard().mimeData()
         files = core.find_media_in([u.toLocalFile() for u in data.urls() if u.isLocalFile()])
         text = data.text().strip()
@@ -1582,11 +1587,7 @@ class MainWindow(QMainWindow):
         sel = self.queue.selected_items()
         if not sel:
             return
-        path = sel[0].path
-        if sys.platform == "win32":
-            subprocess.Popen(["explorer", "/select,", str(path)])
-        else:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+        winfx.reveal(sel[0].path)
 
     # -- queue / history pages -------------------------------------------------------- #
     def show_page(self, page: int):
@@ -2341,6 +2342,8 @@ class MainWindow(QMainWindow):
             already = self.reviewing and ready and self.shown[0] == ready[0].path
             self.toast.show_message(text, "ok", 9000, (tr("Open"), show) if ready and not already else None)
             return
+        if MAC:                                             # its Dock icon jumps once
+            QApplication.alert(self)
         tray = QSystemTrayIcon(icons.app_icon(), self)
         tray.show()
         tray.messageClicked.connect(show)

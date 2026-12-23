@@ -10,6 +10,7 @@ import contextlib
 import itertools
 import re
 import shutil
+import sys
 import traceback
 from pathlib import Path
 
@@ -58,13 +59,13 @@ from PySide6.QtWidgets import (
 )
 
 from .. import core, editing, terms
-from ..i18n import tr
+from ..i18n import keys, keys_label, tr
 from . import icons
 from .assistant_view import SummaryPage, TranslationPage
 from .edit_dialogs import SpeakersDialog, SubtitleCheckDialog, TimesDialog, clock
 from .player import RATES, AudioPlayer
 from .theme import speaker_color, theme
-from .widgets import ComboBox, Divider, IconButton, Menu, Pivot, label
+from .widgets import ComboBox, Divider, IconButton, Menu, Pivot, label, wheel_steps
 
 PAD_X, PAD_Y = 10, 7                 # room around each line's text
 RESUME_REWIND = 1.0                  # Play after a pause goes back this far, to catch the last words
@@ -889,7 +890,8 @@ class ReviewTable(QTableView):
 
     def wheelEvent(self, e):
         if e.modifiers() & Qt.ControlModifier:
-            self.zoom.emit(1 if e.angleDelta().y() > 0 else -1)
+            if steps := wheel_steps(self, e):
+                self.zoom.emit(steps)
             return
         self.scrolled_by_user.emit()
         super().wheelEvent(e)
@@ -1035,12 +1037,14 @@ class ReviewView(QWidget):
         col.addWidget(self.table, 1)
         outer.addWidget(self._build_player_bar())
 
-        for keys, action in (("Ctrl+Space", self.toggle_play), ("Alt+Left", lambda: self._skip(-5)),
+        actions = (("Ctrl+Space", self.toggle_play), ("Alt+Left", lambda: self._skip(-5)),
                              ("Alt+Right", lambda: self._skip(5)), ("Ctrl+S", self.save),
                              ("Ctrl+1", lambda: self.show_tab("transcript")), ("Ctrl+2", lambda: self.show_tab("summary")),
-                             ("Ctrl+3", lambda: self.show_tab("translation")), ("Ctrl+Z", self.undo),
-                             ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo), ("Ctrl+M", self.mark_moment)):
-            QShortcut(QKeySequence(keys), self, activated=action, context=Qt.WidgetWithChildrenShortcut)
+                             ("Ctrl+3", lambda: self.show_tab("translation")))
+        if sys.platform != "darwin":                         # there the menu bar has them
+            actions += (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo))
+        for shortcut, action in {keys(k): fn for k, fn in actions}.items():
+            QShortcut(QKeySequence(shortcut), self, activated=action, context=Qt.WidgetWithChildrenShortcut)
 
     def _build_player_bar(self):
         bar = QFrame()
@@ -1243,6 +1247,7 @@ class ReviewView(QWidget):
 
     def _hide_banner(self):
         self._banner_kind = ""
+        self.banner_text.setText("")             # nothing stale left behind for screen readers (or tests)
         self.banner.hide()
 
     def _banner_action(self):
@@ -1522,7 +1527,7 @@ class ReviewView(QWidget):
             return
         m = Menu(self)
         m.add(tr("Undo"), self.undo, "undo", tr("Ctrl+Z"), enabled=self.model.can_undo)
-        m.add(tr("Redo"), self.redo, "redo", tr("Ctrl+Y"), enabled=self.model.can_redo)
+        m.add(tr("Redo"), self.redo, "redo", keys_label("Ctrl+Y"), enabled=self.model.can_redo)
         m.addSeparator()
         m.add(tr("Find and replace…"), self.replace_requested.emit, "search", tr("Ctrl+R"))
         m.add(tr("Remove filler words…"), self.remove_fillers, "wand")

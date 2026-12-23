@@ -1,4 +1,5 @@
-"""Render the app logo into assets/icon.svg, assets/icon.png and a multi-size assets/icon.ico.
+"""Render the app logo into assets/icon.svg, assets/icon.png, a multi-size assets/icon.ico and the
+Mac app's assets/icon.icns.
 
     python scripts/make_icon.py
 """
@@ -18,12 +19,15 @@ from PySide6.QtSvg import QSvgRenderer  # noqa: E402
 from transcriptor.gui.icons import APP_LOGO_SVG  # noqa: E402
 
 
-def render(size: int) -> Image.Image:
+def render(size: int, scale: float = 1.0) -> Image.Image:
+    """The logo on a transparent square; *scale* < 1 leaves a margin around it."""
     image = QImage(size, size, QImage.Format_ARGB32)
     image.fill(Qt.transparent)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.Antialiasing)
-    QSvgRenderer(QByteArray(APP_LOGO_SVG.encode())).render(painter, QRectF(0, 0, size, size))
+    side = size * scale
+    QSvgRenderer(QByteArray(APP_LOGO_SVG.encode())).render(
+        painter, QRectF((size - side) / 2, (size - side) / 2, side, side))
     painter.end()
     buf = QBuffer()
     buf.open(QIODevice.WriteOnly)
@@ -39,6 +43,9 @@ def main():
     render(512).save(assets / "icon.png")
     sizes = [16, 24, 32, 48, 64, 128, 256]
     render(256).save(assets / "icon.ico", sizes=[(s, s) for s in sizes])
+    # macOS draws app icons on a grid where the rounded square is 824 of 1024 points wide; the
+    # logo's own square is 240 of 256, so scale it to match the other icons in the Dock.
+    render(1024, (824 / 1024) / (240 / 256)).save(assets / "icon.icns")
     print("wrote", ", ".join(p.name for p in sorted(assets.glob("icon.*"))))
 
 

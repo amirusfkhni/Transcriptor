@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] - 2026-12-23
+
+### Added
+- **Transcriptor for Mac.** A native app for macOS 14 Sonoma or later, for Apple Silicon and for Intel Macs, with
+  everything the Windows app does. Open the disk image and drag Transcriptor onto Applications.
+- **Records calls on a Mac too.** *Online call* and *Computer sound* record what the Mac plays, without extra software,
+  once you allow it in *System Settings → Privacy & Security*. Only the sound is recorded, never the screen.
+- **At home on the Mac**: a menu bar with every command, the shortcuts Mac users expect (⌘, ⇧, ⌥), recordings dropped on
+  the Dock icon or opened with *Open With*, the Finder, your accent colour, Reduce Motion, and API keys in the keychain.
+- The assistant on your computer runs on the graphics chip of Apple Silicon Macs.
+
+The Mac app isn't signed by Apple yet, so macOS asks you to allow it the first time: *System Settings → Privacy &
+Security → Open Anyway*.
+
 ## [1.12.0] - 2026-12-23
 
 ### Added

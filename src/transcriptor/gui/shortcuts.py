@@ -3,7 +3,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QVBoxLayout
 
-from ..i18n import tr
+from ..i18n import keys_label, tr
 from .widgets import IconButton, label
 
 GROUPS = [
@@ -40,7 +40,7 @@ class ShortcutsDialog(QDialog):
             grid.setVerticalSpacing(9)
             grid.addWidget(label(title, "label"), 0, 0, 1, 2)
             for row, (key, what) in enumerate(keys, 1):
-                grid.addWidget(label(key, "badge"), row, 0, Qt.AlignLeft | Qt.AlignVCenter)
+                grid.addWidget(label("  ".join(keys_label(k) for k in key.split("  ")), "badge"), row, 0, Qt.AlignLeft | Qt.AlignVCenter)
                 grid.addWidget(label(what, "muted"), row, 1)
             grid.setRowStretch(len(keys) + 1, 1)
             columns.addLayout(grid)

@@ -1,5 +1,6 @@
 """The file queue: model, painted row delegate and the list view."""
 
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List
@@ -495,7 +496,7 @@ class QueueView(ListenMixin, QListView):
         super().mouseMoveEvent(e)
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Delete:
+        if e.key() == Qt.Key_Delete or (sys.platform == "darwin" and e.key() == Qt.Key_Backspace):
             self.deleteRequested.emit()
         else:
             super().keyPressEvent(e)

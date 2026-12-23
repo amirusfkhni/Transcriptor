@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 import time
 
 from . import REPO_URL, __version__
@@ -24,6 +25,14 @@ def due(last_check: float, now: float | None = None) -> bool:
     return ENABLED and (now or time.time()) - (last_check or 0) >= DAY
 
 
+def _mac_file(data: dict) -> str:
+    """The address of the disk image for this kind of Mac ("" when the release has none)."""
+    import platform
+    kind = "apple-silicon" if platform.machine() == "arm64" else "intel"
+    return next((str(a.get("browser_download_url") or "") for a in data.get("assets") or []
+                 if str(a.get("name", "")).endswith(f"-mac-{kind}.dmg")), "")
+
+
 def latest(timeout: float = 10) -> tuple[str, str] | None:
     """(version, page) of the newest release, or None when it can't be told."""
     from urllib.request import Request, urlopen
@@ -34,6 +43,9 @@ def latest(timeout: float = 10) -> tuple[str, str] | None:
         with urlopen(req, timeout=timeout, context=_ssl_context()) as r:
             data = json.loads(r.read().decode("utf-8"))
         tag = str(data.get("tag_name") or "").lstrip("v")
+        if sys.platform == "darwin":                        # the right file; a release without one is no news here
+            page = _mac_file(data)
+            return (tag, page) if tag and page else None
         return (tag, str(data.get("html_url") or REPO_URL + "/releases/latest")) if tag else None
     except Exception:
         return None

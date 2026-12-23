@@ -20,6 +20,7 @@ from .. import core
 from ..i18n import tr
 from . import icons
 from .theme import theme
+from .widgets import wheel_steps
 
 _RTL = re.compile(r"[֐-ࣿיִ-﷿ﹰ-﻿]")   # Hebrew / Arabic / Persian
 
@@ -67,7 +68,8 @@ class TranscriptView(QTextEdit):
 
     def wheelEvent(self, e):
         if e.modifiers() & Qt.ControlModifier:
-            self.zoom(1 if e.angleDelta().y() > 0 else -1)
+            if steps := wheel_steps(self, e):         # (a step of 0 would mean the default size)
+                self.zoom(steps)
             e.accept()
         else:
             super().wheelEvent(e)

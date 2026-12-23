@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from .. import REPO_URL, __version__, assistant, core, i18n, keys, online, speakers, updates
 from ..config import AppConfig, config_dir
-from ..i18n import tr
+from ..i18n import here, tr
 from . import icons
 from .widgets import (
     AccentSwatches,
@@ -456,7 +456,8 @@ class SettingsPanel(QFrame):
         self.device = ComboBox()
         self.device.addItem(tr("Automatic"), "auto")
         self.device.addItem(tr("Processor (CPU)"), "cpu")
-        self.device.addItem(tr("Graphics card (NVIDIA)"), "cuda")
+        if sys.platform != "darwin":                          # no Mac has one
+            self.device.addItem(tr("Graphics card (NVIDIA)"), "cuda")
         self.device_hint = label("", "caption", wrap=True)
         device = SettingRow(tr("Run on"), self.device_hint, self.device, words="gpu cuda performance speed")
         self.threads = ComboBox()
@@ -469,7 +470,7 @@ class SettingsPanel(QFrame):
                              self.threads, words="performance speed")
         self.keep_awake = ToggleSwitch()
         awake = SettingRow(tr("Keep the computer awake"),
-                           tr("Don't let Windows sleep while files are being transcribed."), self.keep_awake)
+                           tr("Don't let the computer sleep while files are being transcribed."), self.keep_awake)
         self.notify = ToggleSwitch()
         notify = SettingRow(tr("Notify me when done"),
                             tr("Show a desktop notification when a batch finishes in the background."), self.notify)
@@ -489,10 +490,11 @@ class SettingsPanel(QFrame):
         accent = SettingRow(tr("Accent colour"), tr("Buttons, links and whatever is selected."), below=[self.accent],
                             words="color")
         self.text_size = Segmented(TEXT_SIZES)
-        size = SettingRow(tr("Transcript text size"), tr("Ctrl and the mouse wheel changes it too."),
+        size = SettingRow(tr("Transcript text size"), here(tr("Ctrl and the mouse wheel changes it too."),
+                                                                     tr("⌘ and the scroll wheel changes it too.")),
                           below=[self.text_size], words="font zoom")
         self.ui_language = ComboBox()
-        self.ui_language.addItem(tr("Same as Windows"), "")
+        self.ui_language.addItem(here(tr("Same as Windows"), tr("Same as macOS")), "")
         for code, (_english, own) in i18n.LANGUAGES.items():
             self.ui_language.addItem(own, code)
         self.ui_language.currentIndexChanged.connect(self._on_ui_language)
@@ -980,7 +982,8 @@ class SettingsPanel(QFrame):
         if needs_key and not keys.stored_safely():
             hint += tr(" The key is kept only until Transcriptor closes.")
         elif needs_key:
-            hint += tr(" The key is kept safely in Windows Credential Manager.")
+            hint += (tr(" The key is kept safely in your Mac's keychain.") if sys.platform == "darwin"
+                     else tr(" The key is kept safely in Windows Credential Manager."))
         self.ai_account_hint.setText(hint)
 
     def _open_key_page(self):
@@ -1058,7 +1061,9 @@ class SettingsPanel(QFrame):
             return
         if self._gpu is None:
             self._gpu = core.gpu_available()
-        if c.device == "cpu":
+        if sys.platform == "darwin":
+            text = tr("Transcribes on the Mac's own processor.")
+        elif c.device == "cpu":
             text = tr("Works on every computer.")
         elif self._gpu:
             text = tr("An NVIDIA graphics card was found; it is used if its CUDA libraries are installed.")

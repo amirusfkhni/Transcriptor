@@ -1,5 +1,6 @@
 """The History tab: every file transcribed, newest first, grouped by day."""
 
+import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -292,7 +293,7 @@ class HistoryView(ListenMixin, QListView):
         super().mouseMoveEvent(e)
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Delete:
+        if e.key() == Qt.Key_Delete or (sys.platform == "darwin" and e.key() == Qt.Key_Backspace):
             self.deleteRequested.emit()
         else:
             super().keyPressEvent(e)

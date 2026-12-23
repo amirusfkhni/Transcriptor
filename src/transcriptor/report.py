@@ -1,6 +1,6 @@
 """Problem reports: what went wrong, put together so the user can read it before sending.
 
-A report holds the error, the technical details, the app and Windows versions, the relevant
+A report holds the error, the technical details, the app and system versions, the relevant
 settings and the last lines of the log. Never recordings, transcripts, API keys or the words
 typed in "Names and terms". File names are included only if the user leaves them in.
 """
@@ -31,7 +31,8 @@ def endpoint() -> str:
 def system_info() -> dict:
     info = {"app": f"Transcriptor {__version__}" + (" (installed)" if getattr(sys, "frozen", False) else
                                                      " (from source)"),
-            "windows" if sys.platform == "win32" else "system": platform.platform(),
+            "windows" if sys.platform == "win32" else "macos" if sys.platform == "darwin" else "system":
+                platform.platform(),
             "python": platform.python_version(), "processor": platform.processor() or platform.machine(),
             "cores": os.cpu_count()}
     memory = _memory_gb()

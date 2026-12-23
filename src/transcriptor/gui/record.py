@@ -1,10 +1,11 @@
 """Recording from inside the app: what to record, the panel while it runs, and the threads behind it."""
 
+import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -16,8 +17,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core, live, recording
-from ..i18n import tr
+from .. import core, live, macos, recording
+from ..i18n import here, tr
 from .theme import theme
 from .widgets import ComboBox, IconButton, Segmented, label
 
@@ -97,11 +98,14 @@ class RecordSession(QObject):
 
 class RecordDialog(QDialog):
     _found = Signal(list)
+    _allowed = Signal(bool)                  # a Mac: may its own sound be recorded?
 
     def __init__(self, cfg, parent=None, live_ok: bool = True, opener=None):
         super().__init__(parent)
         self.cfg, self.no_mic, self.opener = cfg, False, opener
         self.listener: recording.Listener | None = None
+        self.no_access = ""
+        self.sound_ok = sys.platform != "darwin"
         self.folder = Path(cfg.record_dir) if cfg.record_dir else recording.default_folder()
         self.setWindowTitle(tr("Record"))
         self.setMinimumWidth(620)
@@ -115,6 +119,10 @@ class RecordDialog(QDialog):
         root.addWidget(self.what)
         self.hint = label("", "caption", wrap=True)
         root.addWidget(self.hint)
+        self.allow = IconButton(tr("Allow it…"), variant="link", color="accent")
+        self.allow.clicked.connect(self._ask_access)
+        self.allow.hide()
+        root.addWidget(self.allow, 0, Qt.AlignLeft)
         self.mic_box = QWidget()
         box = QVBoxLayout(self.mic_box)
         box.setContentsMargins(0, 4, 0, 0)
@@ -171,8 +179,37 @@ class RecordDialog(QDialog):
         self.mic.currentIndexChanged.connect(lambda *_: self._listen())
         self._timer = QTimer(self, interval=80)
         self._timer.timeout.connect(self._show_level)
+        self._allowed.connect(self._on_allowed)
+        self._access = QTimer(self, interval=2000)               # it can be allowed while this window is open
+        self._access.timeout.connect(self._check_access)
         self._refresh()
         threading.Thread(target=self._look, daemon=True).start()
+        if sys.platform == "darwin":
+            self._check_access()
+            self._access.start()
+
+    # -- a Mac's permissions ------------------------------------------------------- #
+    def _check_access(self, ask: bool = False):
+        def work():
+            try:
+                self._allowed.emit(macos.sound_access(ask))
+            except RuntimeError:                             # the window was closed meanwhile
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_allowed(self, yes: bool):
+        mic = self.no_access != "mic" and WHAT[self.what.value() or "room"][0] and macos.microphone_access() == "no"
+        if yes != self.sound_ok or mic:                      # macOS asked for the microphone, and the answer was no
+            self.sound_ok = yes
+            self._refresh()
+
+    def _ask_access(self):
+        """macOS asks once by itself; after that only System Settings can change the answer."""
+        if self.no_access == "mic":
+            QDesktopServices.openUrl(QUrl(macos.MICROPHONE_SETTINGS))
+            return
+        self._check_access(ask=True)
+        QDesktopServices.openUrl(QUrl(macos.SOUND_SETTINGS))
 
     def _listen(self):
         """Hears the chosen microphone while this window is open, to show that it works."""
@@ -193,6 +230,7 @@ class RecordDialog(QDialog):
 
     def done(self, result):
         self._timer.stop()
+        self._access.stop()
         if self.listener:
             self.listener.stop(wait=1.0)                     # let go of it before the recording opens it
             self.listener = None
@@ -222,12 +260,23 @@ class RecordDialog(QDialog):
                            "You from Others. Headphones give the best result."),
                 "computer": tr("Records only what the computer plays: a webinar, a video, a call you just listen "
                                "to.")}[what]
-        if not recording.can_record_system() and what != "room":
-            text = tr("macOS doesn't let apps record the computer's own sound.")
+        self.no_access = ""
+        if what != "room" and not recording.can_record_system():
+            text = tr("This copy of Transcriptor can't record the Mac's own sound. The downloadable app can.")
+        elif WHAT[what][0] and macos.microphone_access() == "no":
+            self.no_access = "mic"
+            text = tr("macOS doesn't let Transcriptor use the microphone yet. Turn Transcriptor on in System Settings › "
+                      "Privacy & Security › Microphone, then open Transcriptor again.")
+        elif what != "room" and not self.sound_ok:
+            self.no_access = "sound"
+            text = tr("macOS needs your permission to record the Mac's own sound: turn Transcriptor on in System "
+                      "Settings › Privacy & Security › Screen & System Audio Recording. Only the sound is recorded, "
+                      "never the screen.")
         elif self.no_mic and WHAT[what][0]:
-            text = tr("No microphone was found. Connect one, or let apps use it: Windows Settings › Privacy & security › "
-                      "Microphone.")
-        self.go.setEnabled(what == "room" or recording.can_record_system())
+            text = here(tr("No microphone was found. Connect one, or let apps use it: Windows Settings › Privacy & "
+                           "security › Microphone."), tr("No microphone was found. Connect one and open this window again."))
+        self.go.setEnabled((what == "room" or recording.can_record_system()) and not self.no_access)
+        self.allow.setVisible(bool(self.no_access))
         self.hint.setText(text)
         self.mic_box.setVisible(WHAT[what][0])
         self.where.setText(tr("Kept in {folder}").format(folder=self.folder))

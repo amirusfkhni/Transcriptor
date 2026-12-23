@@ -33,13 +33,15 @@
   all its subfolders (`Ctrl+Shift+S`) or a [video link](#video-links) (`Ctrl+L`).
 - Drag files, folders or a link from your browser onto the window.
 - In File Explorer, right-click recordings and choose *Send to → Transcriptor* or *Open with → Transcriptor*.
+  On a Mac, drop them on Transcriptor in the Dock, or Control-click them in the Finder and choose
+  *Open With → Transcriptor*.
 
 Supported: MP3, WAV, M4A, FLAC, OGG, OPUS, AAC, WMA, AIFF, AMR and video files (MP4, MKV, MOV, WEBM, AVI, WMV and
 more). No extra software is needed.
 
 The queue is live: add, remove and drag files into a new order while it works. The next file is always taken from
 the list as it is at that moment. Right-click a file for more: run it next or last, rename its transcript, restart it
-from the beginning, show it in File Explorer.
+from the beginning, show it in File Explorer (the Finder on a Mac).
 
 ## Recording
 
@@ -54,7 +56,13 @@ Press **Record** at the bottom left (`Ctrl+Shift+R`) and choose what you are rec
 Say something before you start: the bar under the microphone moves when you are heard.
 Tell everyone they are being recorded: in many places the law requires it.
 
-The screen stays on while it records, so Windows doesn't put the computer to sleep. Closing a laptop's lid still can.
+The screen stays on while it records, so the computer doesn't go to sleep. Closing a laptop's lid still can.
+
+**On a Mac**, macOS asks for your permission. The first time you record, allow the microphone. For *Online call* and
+*Computer sound*, click **Allow it…** in the Record window and turn Transcriptor on under *System Settings → Privacy &
+Security → Screen & System Audio Recording*, then open Transcriptor again if macOS asks for it. macOS counts the
+computer's sound as part of the screen; Transcriptor keeps only the sound. After an update macOS may ask again: if
+Transcriptor is already in that list but can't record, remove it with **−** and allow it once more.
 
 While it records, the text appears as people speak: grey while a sentence is still going on, black once it is
 settled. This is a quick preview made on your computer with a small model (145 MB, downloaded once). **Mark**
@@ -93,13 +101,13 @@ Pick it from the list next time; the bin deletes it.
 | **File name** | How transcripts are named. See [naming](#naming-and-saving-transcripts). |
 | **Save to** | Next to each recording (default), or one folder for everything. Also on the main screen. |
 | **Re-transcribe existing** | Replace transcripts that already exist instead of skipping those recordings. |
-| **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. |
+| **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. Macs always use the processor. |
 | **Processor threads** | How many CPU cores to use. Automatic is right for almost everyone. |
 | **Skip silence** | Faster on recordings with long pauses, but may drop very quiet speech. Off by default. |
-| **Keep the computer awake** | Stops Windows from going to sleep in the middle of a long batch. |
+| **Keep the computer awake** | Stops the computer from going to sleep in the middle of a long batch. |
 | **Notify me when done** | A desktop notification when a batch finishes while the window is in the background. |
 | **Watch a folder** | See [watching a folder](#watching-a-folder). |
-| **Appearance** | **Theme** (light, dark or the same as Windows), **Accent colour** and **Transcript text size**. |
+| **Appearance** | **Theme** (light, dark or the same as your computer), **Accent colour** and **Transcript text size**. |
 
 Transcription settings are locked while a batch runs. Press Stop to change them.
 
@@ -151,7 +159,7 @@ summaries and translations in the Assistant.
 
 To start, open *Settings*, choose **Transcribe on → Online account**, pick the service, and paste your API key
 (*Get a key* opens the right page). The first time you choose a service, Transcriptor tells you what will happen
-and asks before anything is uploaded. Keys are kept in Windows Credential Manager, the same place as the
+and asks before anything is uploaded. Keys are kept in Windows Credential Manager (on a Mac, the keychain), the same place as the
 Assistant's, never in the settings file.
 
 While an online service is chosen, the main button reads **Start online**, and each waiting file says where it will
@@ -293,7 +301,7 @@ Choose in *Settings → Assistant*:
   in English and then translated, which gives more reliable results with these small models.
 - **My AI account.** Uses your own account with **Claude**, **ChatGPT**, **Google Gemini**, **Ollama** or
   **LM Studio** on this computer, or any other service that speaks the OpenAI-compatible protocol. Paste your API
-  key (*Get a key* opens the right page) and choose a model. Keys are kept in Windows Credential Manager, never in
+  key (*Get a key* opens the right page) and choose a model. Keys are kept in Windows Credential Manager (on a Mac, the keychain), never in
   the settings file. With an online service, the transcript is sent to that company when you use the assistant;
   the recording itself isn't (unless you [transcribe online](#transcribing-online)). With Claude, if a model declines a request, it is retried on another Claude model
   automatically.
@@ -418,10 +426,14 @@ so check the moments they point to.
 
 ## Keyboard shortcuts
 
+On a Mac, use `⌘ Command` wherever the table says `Ctrl`, and `⌥ Option` for `Alt`. A few are different, because macOS
+uses those keys itself: Library **`⇧⌘L`**, mark a moment **`⇧⌘M`**, play or pause while typing **`⌘P`**, redo **`⇧⌘Z`**,
+next and previous match **`⌘G`** and **`⇧⌘G`**, all shortcuts **`⌘/`**. The menu bar and `⌘/` show them all.
+
 | Shortcut | Action |
 | --- | --- |
 | `Ctrl+O` / `Ctrl+Shift+O` / `Ctrl+Shift+S` | Add files / a folder / a folder with subfolders |
-| `Ctrl+V` | Add files copied in File Explorer, or a copied video link |
+| `Ctrl+V` | Add files copied in File Explorer or the Finder, or a copied video link |
 | `Ctrl+Shift+R` | Record |
 | `Ctrl+M` | While recording: mark this moment |
 | `Ctrl+L` | Add a video link |
@@ -451,6 +463,9 @@ works. That needs NVIDIA's CUDA 12 libraries (`cublas` and `cudnn`: install
 missing it quietly uses the processor and says so, and if the card fails part-way through a file it carries on from
 the same point on the processor.
 
+On a Mac, Whisper always runs on the processor, since Macs have no NVIDIA cards. If transcribing is slow on an
+older Intel Mac, try *Fast* quality. On Apple Silicon, the on-this-computer assistant runs on the GPU, through Metal.
+
 ## Installing, updating and uninstalling
 
 - **Installer:** installs for your account, without administrator rights (or for everyone on the computer, if you
@@ -469,9 +484,34 @@ are kept.
   [run from source](development.md), which uses your signed Python, or turn Smart App Control off in *Windows
   Security → App & browser control*.
 
+### On a Mac
+
+You need macOS 14 Sonoma or later. Download the disk image for your Mac: *apple-silicon* for an M1 chip or newer,
+*intel* otherwise (Apple menu → *About This Mac* says *Chip* or *Processor*). Open it and drag Transcriptor onto
+*Applications*.
+
+**The first time you open it,** macOS says it can't check Transcriptor for malicious software, because the app isn't
+signed by Apple yet:
+
+1. Click **Done** (not *Move to Bin*).
+2. Open **System Settings → Privacy & Security** and scroll down to *Security*.
+3. Next to the message about Transcriptor, click **Open Anyway**, then **Open Anyway** again, and give your password.
+
+The button is there for about an hour after you tried to open the app. After this it opens normally. After an update,
+macOS asks once more.
+
+- **Updating:** quit Transcriptor, drag the new version onto *Applications* and choose *Replace*. Settings, Library and
+  models are kept.
+- **Uninstalling:** drag Transcriptor from *Applications* to the Bin. To remove models, settings and the Library too,
+  delete `~/Library/Application Support/Transcriptor`; saved API keys are in *Keychain Access* under *Transcriptor*.
+
+### Checksums
+
 Every release is built by the public CI workflow, and each one lists SHA-256 checksums.
 
 ## Where things are kept
+
+On Windows:
 
 | What | Installed app | Portable app |
 | --- | --- | --- |
@@ -486,6 +526,10 @@ Every release is built by the public CI workflow, and each one lists SHA-256 che
 The uninstaller offers to remove all this too: the models, your settings and saved API keys, and the Library with its
 folders, tags, summaries, answers and translations. A models folder you chose yourself stays. Your recordings and
 transcripts are never touched.
+
+On a Mac, everything is in one folder, `~/Library/Application Support/Transcriptor` (in the Finder: *Go → Go to
+Folder…*), with the same subfolders: `models`, `speakers`, `tools`, `assistant` and `assistant-results`. API keys are in
+your login keychain, and transcripts are next to each recording or in the folder you chose.
 
 ## Troubleshooting
 

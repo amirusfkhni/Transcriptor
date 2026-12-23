@@ -330,6 +330,14 @@ class ComboBox(QComboBox):
         event.ignore()
 
 
+def wheel_steps(widget, event) -> int:
+    """Whole steps of a turned wheel, up or down. A trackpad sends a stream of tiny ones: they add up."""
+    turned = getattr(widget, "_turned", 0) + event.angleDelta().y()
+    steps = int(turned / 120)
+    widget._turned = turned - steps * 120
+    return steps
+
+
 class ToggleSwitch(QAbstractButton):
     """Fluent on/off switch with an animated thumb."""
 
