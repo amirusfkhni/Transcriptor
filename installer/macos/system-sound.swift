@@ -75,6 +75,7 @@ final class Sound: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
+let sound = Sound()                                  // kept until the end: the stream doesn't hold on to it
 signal(SIGPIPE, SIG_IGN)
 let task = CommandLine.arguments.dropFirst().first ?? ""
 switch task {
@@ -87,7 +88,6 @@ case "record":
         say("not allowed")
         exit(3)
     }
-    let sound = Sound()
     Task {
         do { try await sound.start() } catch {
             say(error.localizedDescription)
