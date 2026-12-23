@@ -8,7 +8,7 @@
 For lectures, interviews and meetings, in about 100 languages. Free, open source and private.
 
 [![Download](https://img.shields.io/github/v/release/amirusfkhni/Transcriptor?label=download&color=0067C0)](https://github.com/amirusfkhni/Transcriptor/releases/latest)
-[![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4.svg)](#download)
+[![Platform: Windows and macOS](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20%7C%20macOS%2014%2B-0078D4.svg)](#download)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 <picture>
@@ -154,7 +154,17 @@ later. An NVIDIA graphics card makes it faster, but you don't need one.
 
 To update, run the new installer. Your settings, Library and models stay.
 
-<!-- mac -->
+### **[⬇ Download Transcriptor for Mac](https://github.com/amirusfkhni/Transcriptor/releases/latest)**
+
+Under *Assets* on that page, pick the one for your Mac (Apple menu → *About This Mac*):
+
+- **`Transcriptor-…-mac-apple-silicon.dmg`**: it says *Chip* (M1 or newer).
+- **`Transcriptor-…-mac-intel.dmg`**: it says *Processor*.
+
+Open it and drag Transcriptor onto *Applications*. You need macOS 14 Sonoma or later.
+
+> **The first time, macOS stops it** because the app isn't signed by Apple yet. Click **Done**, open **System Settings →
+> Privacy & Security**, scroll down and click **Open Anyway**. You do this once per version.
 
 ## Getting started
 

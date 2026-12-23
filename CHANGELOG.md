@@ -17,6 +17,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 The Mac app isn't signed by Apple yet, so macOS asks you to allow it the first time: *System Settings → Privacy &
 Security → Open Anyway*.
 
+### Changed
+- **While you record, the text gets the whole window**; the empty queue and *Start* wait until you stop.
+- In the Library, a transcript's title stays beside the back arrow, with its buttons evenly spaced.
+- The Translation tab highlights the line being played, and every row is as tall as its text.
+
+### Fixed
+- Switching between light and dark no longer resets the transcript's text size.
+
 ## [1.12.0] - 2026-12-23
 
 ### Added

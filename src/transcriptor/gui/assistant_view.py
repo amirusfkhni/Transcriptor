@@ -7,7 +7,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -591,6 +591,12 @@ class _Row(QStyledItemDelegate):
             painter.fillRect(option.rect, tint)
         super().paint(painter, option, index)
 
+    def sizeHint(self, option, index):
+        """Measured here: the style's own guess is a line too many or too few."""
+        width = self.parent().columnWidth(index.column()) - 24          # the padding and Qt's own margin
+        text = option.fontMetrics.boundingRect(0, 0, max(width, 40), 100000, Qt.TextWordWrap, index.data() or "")
+        return QSize(width, text.height() + 24)
+
 
 class TranslationPage(_Page):
     """The transcript in another language, line by line, with the original beside it."""
@@ -763,10 +769,9 @@ class TranslationPage(_Page):
         self._fit_rows()
 
     def _fit_rows(self, rows=None):
-        """Tall enough for every wrapped line, plus the padding around the text."""
+        """Tall enough for every wrapped line."""
         for row in (range(self.table.rowCount()) if rows is None else rows):
             self.table.resizeRowToContents(row)
-            self.table.setRowHeight(row, self.table.rowHeight(row) + 8)
 
     def _busy_changed(self, busy):
         self.target.setEnabled(not busy)
