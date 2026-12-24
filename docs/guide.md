@@ -21,6 +21,7 @@
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Graphics cards](#graphics-cards)
 - [Installing, updating and uninstalling](#installing-updating-and-uninstalling)
+- [Updating](#updating)
 - [Where things are kept](#where-things-are-kept)
 - [Troubleshooting](#troubleshooting)
 - [Reporting a problem](#reporting-a-problem)
@@ -473,9 +474,9 @@ older Intel Mac, try *Fast* quality. On Apple Silicon, the on-this-computer assi
   if you like, a desktop icon plus *Send to* and *Open with* entries. Uninstall from *Settings → Apps* in Windows.
 - **Portable:** unzip anywhere (a USB stick works). Settings and models stay in a `data` folder next to the `.exe`.
 
-**Updating:** run the new installer over the old version. For the portable version, delete everything in the old
-`Transcriptor` folder except `data`, then copy in what is in the new one. Either way your settings, Library and models
-are kept.
+**Updating:** Transcriptor tells you about a new version and updates itself (see [Updating](#updating)). By hand: run the new
+installer over the old version; for the portable version, delete everything in the old `Transcriptor` folder except `data`,
+then copy in what is in the new one. Either way your settings, Library and models are kept.
 
 **Windows warnings:** the app isn't code-signed yet.
 
@@ -504,6 +505,10 @@ macOS asks once more.
 - **Uninstalling:** drag Transcriptor from *Applications* to the Bin. To remove models, settings and the Library too,
   delete `~/Library/Application Support/Transcriptor`; saved API keys are in *Keychain Access* under *Transcriptor*.
 
+### Checksums
+
+Every release is built by the public CI workflow, and each one lists SHA-256 checksums.
+
 ## Updating
 
 When a new version is out, a line at the bottom of the window says so. **What's new** shows the changes; **Update**
@@ -520,10 +525,6 @@ downloaded until you click. Your settings, Library and models are kept.
 - On a Mac the app has to be in *Applications* (or another folder you can change), not opened from the disk image.
 
 Versions up to 1.13 can't do this yet: install 1.14 or later once by hand.
-
-### Checksums
-
-Every release is built by the public CI workflow, and each one lists SHA-256 checksums.
 
 ## Where things are kept
 
@@ -573,7 +574,7 @@ your login keychain, and transcripts are next to each recording or in the folder
 When something goes wrong, a small window says what happened and offers **Report this problem**: the error and
 its technical details are already filled in. If several things go wrong at once, they are gathered in that one
 window and reported together. You can also report from *Settings → Report a problem* at any time, or right-click
-a failed file in the queue.
+a failed file in the queue. If Transcriptor itself crashes, it offers to report that the next time you open it.
 
 The report window shows **exactly what will be sent**: the error and its technical details, the Transcriptor and
 Windows versions, the relevant settings and the last lines of the log. Your recordings, transcripts, API keys and
