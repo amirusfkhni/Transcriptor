@@ -56,6 +56,10 @@ Press **Record** at the bottom left (`Ctrl+Shift+R`) and choose what you are rec
 Say something before you start: the bar under the microphone moves when you are heard.
 Tell everyone they are being recorded: in many places the law requires it.
 
+**Captions**, beside *Pause*, shows the live text in large letters in a small window that stays above your other
+programs: for following a call, or for someone who hears less well. Drag it anywhere, pull its corner to resize it, and
+point at it for larger or smaller text. If you share your whole screen, the others see it too.
+
 The screen stays on while it records, so the computer doesn't go to sleep. Closing a laptop's lid still can.
 
 **On a Mac**, macOS asks for your permission. The first time you record, allow the microphone. For *Online call* and
@@ -287,6 +291,8 @@ are kept with the summary, and you can ask follow-up questions.
 that are parts of one sentence are joined first, so nothing is translated out of context), and every sentence keeps
 its time: the one being played is marked as you listen, and clicking one plays it. Switch **Original** off to see only the
 translation. **Save** writes it as Word, SRT or WebVTT subtitles, text, or text with timestamps; **Copy** copies it.
+The *both languages* choices put the original and the translation together: two-language subtitles, or a Word document
+with each paragraph followed by its translation.
 
 Summaries, answers and translations are kept with the recording, so they are there the next time you open it.
 
@@ -396,6 +402,8 @@ ASS, LRC, JSON, TSV, oTranscribe, text or Word) and saves it as any of the forma
 
 - **Search** finds files by name, and also by what was said: type three letters or more and every transcript is
   searched, with the words around the match shown under the file. Open it and Find takes you straight to them.
+  It doesn't matter how a word is written: *cafe* finds *café*, and Arabic and Persian letters, the half-space and digits
+  of any script count as the same.
 - **Tags**: right-click files and choose *Tags…* to label them, such as "Lectures" or "Week 3". Search `#lectures`
   to list them; tags and words combine, as in `#lectures thylakoid`.
 - For any file, open the transcript file, its folder, or the original recording. Right-click for
