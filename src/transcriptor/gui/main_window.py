@@ -2,6 +2,7 @@
 
 import contextlib
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -64,6 +65,7 @@ from .settings_panel import (
 )
 from .theme import theme
 from .transcript import TranscriptView
+from .updating import UpdateBar, Updater
 from .watcher import FolderWatcher
 from .widgets import (
     ElidedLabel,
@@ -74,7 +76,6 @@ from .widgets import (
     QuickChoice,
     Splitter,
     Toast,
-    UpdateBar,
     label,
 )
 from .worker import BatchRunner
@@ -180,7 +181,8 @@ class MainWindow(QMainWindow):
 
         self.settings_panel.load(cfg)
         self.model.default_engine = cfg.online
-        QTimer.singleShot(5000, self, self.check_for_update)
+        self.updater = Updater(self, self.update_bar, self._unfinished)
+        self.updater.checked.connect(self.settings_panel.say_update)
         self._recovered.connect(self._on_recovered)
         for ms in (1500, 12000):                         # and again: the last moments before a crash look unfinished
             QTimer.singleShot(ms, self, self._recover_recordings)
@@ -241,6 +243,7 @@ class MainWindow(QMainWindow):
         self.settings_panel.view_changed.connect(self._on_view_changed)
         self.settings_panel.manage_models.connect(self.open_models)
         self.settings_panel.show_shortcuts.connect(self.show_shortcuts)
+        self.settings_panel.check_updates.connect(lambda: self.updater.check(force=True))
 
         self.stage = QStackedWidget()
         for w in (self.home, self.split, self.settings_panel):
@@ -250,7 +253,6 @@ class MainWindow(QMainWindow):
         root.addWidget(self.stage, 1)
 
         self.update_bar = UpdateBar(self)
-        self.update_bar.skipped.connect(self._skip_update)
         root.addWidget(self.update_bar)
         root.addWidget(self._build_footer())
         self.show_page(0)
@@ -971,39 +973,21 @@ class MainWindow(QMainWindow):
         """Close and open again (to switch the app's language)."""
         if not self.close():
             return
+        self.start_again()
+        QGuiApplication.quit()
+
+    @staticmethod
+    def start_again():
         from PySide6.QtCore import QProcess
         frozen = getattr(sys, "frozen", False)
         args = [] if frozen else ["-c", "from transcriptor.gui.app import main; raise SystemExit(main())"]
         QProcess.startDetached(sys.executable, args)
-        QGuiApplication.quit()
 
-    # -- updates ------------------------------------------------------------------------ #
-    def check_for_update(self, force: bool = False):
-        """Once a day (in the background): is a newer version out?"""
-        from .. import updates
-        if not (force or (self.cfg.check_updates and updates.due(self.cfg.last_update_check))):
-            return
-        self.cfg.last_update_check = time.time()
-        self.cfg.save()
-        from .export_dialog import _Worker
-        worker = _Worker(self)
-        self._update_worker = worker
-
-        def done(found, _error, _details):
-            if not found:
-                return
-            version, page = found.split("|", 1)
-            if updates.newer(version) and (force or version != self.cfg.skipped_version):
-                self.update_bar.show_update(version, page)
-        worker.finished.connect(done)
-        def ask(_progress, _cancel):
-            found = updates.latest()
-            return "|".join(found) if found else ""
-        worker.run(ask)
-
-    def _skip_update(self, version: str):
-        self.cfg.skipped_version = version
-        self.cfg.save()
+    def _unfinished(self) -> bool:
+        """Is something going on that restarting would interrupt?"""
+        return bool(self.runner.is_running() or self.recording.active or self.recording.saving or self.links.busy
+                    or self.helper.job or self._burning or self.review.dirty
+                    or any(t.name == "transcriptor-job" for t in threading.enumerate()))
 
     def _on_unsure_changed(self, on: bool):
         self.cfg.highlight_unsure = on
@@ -2389,6 +2373,7 @@ class MainWindow(QMainWindow):
         self.recording.abandon()
         self.links.cancel_all()
         self.helper.stop()
+        self.updater.stop()
         for worker in self._burning:
             worker.cancel.set()
         winfx.keep_awake(False)

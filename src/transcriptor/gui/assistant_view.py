@@ -95,7 +95,7 @@ class Job(QObject):
         super().__init__(parent)
         self.cancel = threading.Event()
         self._work = work
-        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread = threading.Thread(target=self._run, name="transcriptor-job", daemon=True)
 
     def start(self):
         self._thread.start()

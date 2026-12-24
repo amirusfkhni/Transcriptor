@@ -500,10 +500,26 @@ signed by Apple yet:
 The button is there for about an hour after you tried to open the app. After this it opens normally. After an update,
 macOS asks once more.
 
-- **Updating:** quit Transcriptor, drag the new version onto *Applications* and choose *Replace*. Settings, Library and
-  models are kept.
+- **Updating:** Transcriptor tells you about a new version and updates itself (see [Updating](#updating)).
 - **Uninstalling:** drag Transcriptor from *Applications* to the Bin. To remove models, settings and the Library too,
   delete `~/Library/Application Support/Transcriptor`; saved API keys are in *Keychain Access* under *Transcriptor*.
+
+## Updating
+
+When a new version is out, a line at the bottom of the window says so. **What's new** shows the changes; **Update**
+downloads the new version, checks it, installs it and opens Transcriptor again, usually within a minute or two. Nothing is
+downloaded until you click. Your settings, Library and models are kept.
+
+- If you are transcribing, recording or correcting, the update waits until you click **Restart and update**.
+- **Not now** asks again the next time you open the app; **Skip this version** waits for the one after it.
+- To look for yourself: *Settings → About → New versions → Check now*. To stop being told: *Settings → General → Tell me
+  when a new version is out*.
+- If the app was installed for all users of the computer, Windows asks for an administrator's permission.
+- If an update doesn't finish, you still have the version you had. Try again, or get the new one from the
+  [download page](https://github.com/amirusfkhni/Transcriptor/releases/latest) and install it over the old one.
+- On a Mac the app has to be in *Applications* (or another folder you can change), not opened from the disk image.
+
+Versions up to 1.13 can't do this yet: install 1.14 or later once by hand.
 
 ### Checksums
 

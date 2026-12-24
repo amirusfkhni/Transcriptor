@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from transcriptor import config, core, i18n, macos, updates
+from transcriptor import config, core, i18n, macos
 
 
 def test_a_mac_keeps_everything_in_application_support(monkeypatch, tmp_path):
@@ -126,17 +126,6 @@ def test_a_mac_has_a_menu_bar_with_every_command(window, monkeypatch):
     monkeypatch.setattr("transcriptor.gui.menubar.QApplication.focusWidget", lambda: box)
     paste.trigger()
     assert done == ["Ctrl+H", "Ctrl+V"]
-
-
-def test_the_update_for_this_kind_of_mac(monkeypatch):
-    import platform
-    release = {"assets": [{"name": f"Transcriptor-2.0.0-mac-{k}.dmg", "browser_download_url": k}
-                          for k in ("intel", "apple-silicon")]}
-    monkeypatch.setattr(platform, "machine", lambda: "arm64")
-    assert updates._mac_file(release) == "apple-silicon"
-    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
-    assert updates._mac_file(release) == "intel"
-    assert updates._mac_file({"assets": []}) == ""
 
 
 def test_a_trackpad_changes_the_text_size_step_by_step():

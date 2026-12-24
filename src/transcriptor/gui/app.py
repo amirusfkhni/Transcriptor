@@ -18,6 +18,17 @@ def log_path() -> Path:
     return config_dir() / "transcriptor.log"
 
 
+def _opened_from_finder() -> bool:
+    """A Mac app opened from the Finder or the Dock does have output, but it goes nowhere."""
+    import os
+    if sys.platform != "darwin" or not getattr(sys, "frozen", False):
+        return False
+    try:
+        return os.fstat(2).st_rdev == os.stat(os.devnull).st_rdev
+    except OSError:
+        return False
+
+
 def ensure_stdio() -> None:
     """A windowed .exe has no console: sys.stdout and sys.stderr are None, and any library
     that prints (a progress bar, a warning) would crash with "'NoneType' object has no
@@ -25,7 +36,9 @@ def ensure_stdio() -> None:
     even a native crash leaves a trace behind."""
     global _log_file
     if sys.stdout is not None and sys.stderr is not None:
-        return
+        if not _opened_from_finder():
+            return
+        sys.stdout = sys.stderr = None
     try:
         path = log_path()
         if path.exists() and path.stat().st_size > _LOG_LIMIT:
@@ -96,7 +109,10 @@ def file_opener(app):
 
 def install_crash_handler():
     """Log unexpected errors to the settings folder and tell the user."""
+    import time
+
     from PySide6.QtWidgets import QApplication, QMessageBox
+    told: dict = {}                                   # where it went wrong -> when it was last said
 
     def hook(exc_type, exc, tb):
         text = "".join(traceback.format_exception(exc_type, exc, tb))
@@ -105,10 +121,15 @@ def install_crash_handler():
         except OSError:
             pass
         traceback.print_exception(exc_type, exc, tb)      # to the console or the log file
-        if QApplication.instance():
+        frames = traceback.extract_tb(tb)
+        where = (exc_type, frames[-1].filename, frames[-1].lineno) if frames else (exc_type,)
+        again = time.monotonic() - told.get(where, -1e9) < 600   # say, every second from a timer: once is enough
+        told[where] = time.monotonic()
+        if QApplication.instance() and not again:
             try:
                 from .report_dialog import tell_problem
-                tell_problem(QApplication.activeWindow(), f"Something unexpected went wrong: {exc}", text)
+                tell_problem(QApplication.activeWindow(),
+                             tr("Something unexpected went wrong: {exc}").format(exc=exc or exc_type.__name__), text)
             except Exception:
                 QMessageBox.critical(
                     None, APP_NAME,
@@ -317,6 +338,13 @@ def main(argv=None) -> int:
         # thread is stuck and exit, rather than hold the build machine until it gives up.
         faulthandler.dump_traceback_later(1200 if "--self-test" in argv else 240, exit=True)
         return self_test(argv) if "--self-test" in argv else smoke_test()
+    if "--finish-update" in argv:                    # started by the old version, from the new one's folder
+        from .. import updates
+        at = argv.index("--finish-update")
+        return updates.finish(Path(argv[at + 1]), int(argv[at + 2]))
+    if "--update-now" in argv:
+        from .. import updates
+        return updates.update_now()
     if "--forget-keys" in argv:                     # the uninstaller, when asked to remove everything
         from .. import assistant, keys, online
         for service in {**assistant.SERVICES, **online.SERVICES}:
@@ -338,6 +366,9 @@ def main(argv=None) -> int:
     if single.hand_over(given):
         return 0
     install_crash_handler()
+    from .. import report
+    crash = report.started(config_dir(), log_path() if _log_file else None)
+    app.aboutToQuit.connect(lambda: report.closed(config_dir()))
     theme.start(app, cfg.theme, cfg.accent)
     app.setFont(QFont(theme.font_family, 13 if sys.platform == "darwin" else 10))   # a Mac point is smaller
 
@@ -350,8 +381,11 @@ def main(argv=None) -> int:
     listener = single.Listener(app)
     listener.opened.connect(window.opened_again)
     app.lastWindowClosed.connect(listener.close)
+    from PySide6.QtCore import QTimer
+    if crash:
+        QTimer.singleShot(1200, lambda: window.problem(
+            tr("Transcriptor closed unexpectedly the last time. Your recordings and finished transcripts are safe."), crash))
     if cfg.is_new:
-        from PySide6.QtCore import QTimer
         QTimer.singleShot(300, window.show_welcome)
     return app.exec()
 

@@ -163,7 +163,7 @@ later. An NVIDIA graphics card makes it faster, but you don't need one.
 > **Windows may warn you**, because the app isn't code-signed yet. If you see "Windows protected your PC", click
 > **More info → Run anyway**. All the code is here, and every release is built in the open by GitHub Actions.
 
-To update, run the new installer. Your settings, Library and models stay.
+New versions are announced in the app, and one click installs them. Your settings, Library and models stay.
 
 ### **[⬇ Download Transcriptor for Mac](https://github.com/amirusfkhni/Transcriptor/releases/latest)**
 

@@ -105,7 +105,7 @@ jobs:
         run: ./scripts/build.ps1 -SkipTests -SelfTest
       - name: Test the installer (install, start, update in place, uninstall)
         shell: pwsh
-        timeout-minutes: 20                # never hold a Windows runner until GitHub gives up on it
+        timeout-minutes: 35                # never hold a Windows runner until GitHub gives up on it
         run: |
           $setup = Get-Item dist/Transcriptor-*-setup.exe
           $dir = Join-Path $env:RUNNER_TEMP "Transcriptor install"
@@ -141,12 +141,29 @@ jobs:
             throw "The updated app failed its smoke test"
           }
 
+          # The same from inside the app: it finds, downloads, checks and installs a newer version and opens again.
+          python scripts/update-check.py setup (Join-Path $dir "Transcriptor.exe")
+          if ($LASTEXITCODE -ne 0) { throw "The installed app couldn't update itself" }
+          if ((Get-Content (Join-Path $data "settings.json") -Raw) -notmatch '"small"') { throw "Updating itself lost the settings" }
+
           # A silent uninstall removes the app but keeps the user's data.
           $code = Run (Join-Path $dir "unins000.exe") @("/VERYSILENT", "/SUPPRESSMSGBOXES") "The uninstaller"
           if ($code -ne 0) { throw "Uninstall failed (exit code $code)" }
           for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $dir "Transcriptor.exe")); $i++) { Start-Sleep 1 }
           if (Test-Path (Join-Path $dir "Transcriptor.exe")) { throw "Uninstall left the app behind" }
           if (-not (Test-Path (Join-Path $data "settings.json"))) { throw "A silent uninstall deleted the settings" }
+      - name: The portable app updates itself
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $place = Join-Path $env:RUNNER_TEMP "Portable apps"
+          Expand-Archive (Get-Item dist/Transcriptor-*-portable.zip) $place
+          $app = Join-Path $place "Transcriptor"
+          New-Item -ItemType Directory (Join-Path $app "data") | Out-Null
+          '{"model": "small"}' | Set-Content (Join-Path $app "data\settings.json")
+          python scripts/update-check.py portable (Join-Path $app "Transcriptor.exe")
+          if ($LASTEXITCODE -ne 0) { throw "The portable app couldn't update itself" }
+          if ((Get-Content (Join-Path $app "data\settings.json") -Raw) -notmatch '"small"') { throw "Updating lost the settings" }
       - name: Write checksums
         shell: pwsh
         run: |
@@ -231,6 +248,12 @@ jobs:
       - name: The computer's sound is really recorded
         timeout-minutes: 3
         run: python scripts/mac-check.py --sound
+      - name: The app updates itself
+        timeout-minutes: 15
+        run: |
+          mkdir -p "$RUNNER_TEMP/My Applications"
+          ditto dist/Transcriptor.app "$RUNNER_TEMP/My Applications/Transcriptor.app"
+          python scripts/update-check.py mac "$RUNNER_TEMP/My Applications/Transcriptor.app"
       - name: Try the app from its disk image, with pictures
         continue-on-error: true            # needs a screen and permissions a build machine may not give
         timeout-minutes: 10

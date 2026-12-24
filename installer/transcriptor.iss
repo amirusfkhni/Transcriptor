@@ -118,11 +118,20 @@ Root: HKA; Subkey: "Software\Classes\.mpeg\OpenWithList\{#AppExe}"; ValueType: n
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; An update from inside the app (/update=1) opens it again. From an installation for all users that goes through
+; Explorer, so that the app doesn't run as administrator.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: UpdatingFromApp and not IsAdminInstallMode
+Filename: "{win}\explorer.exe"; Parameters: """{app}\{#AppExe}"""; Flags: nowait; Check: UpdatingFromApp and IsAdminInstallMode
 
 [Code]
 // On uninstall, offer to remove everything Transcriptor keeps: models (several GB), settings, the Library and keys.
 var
   DeleteAll: Boolean;
+
+function UpdatingFromApp: Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
+end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var

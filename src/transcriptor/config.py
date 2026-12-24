@@ -58,9 +58,11 @@ class AppConfig:
     guard: bool = True                # drop text Whisper makes up over silence and noise
     denoise: bool = False             # turn down steady background noise before transcribing
     special_model: bool = True        # use a model made for the spoken language, when there is one
-    check_updates: bool = True        # once a day, ask GitHub whether a newer version is out
+    check_updates: bool = True        # now and then, ask GitHub whether a newer version is out
     ui_language: str = ""             # the app's own language ("" = the same as the system)
     last_update_check: float = 0.0
+    last_version: str = ""            # the version that ran last, to say when it has been updated
+    updating_to: str = ""             # set while an update takes over; still there afterwards = it failed
     skipped_version: str = ""         # "not this one" for an update notice
     speakers: bool = False            # label who speaks (models downloaded on first use)
     speaker_count: int = 0            # how many people speak; 0 = work it out

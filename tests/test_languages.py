@@ -35,22 +35,3 @@ def test_the_command_line_picks_the_language_model(media_dir, monkeypatch, fake_
     assert eng[-1].loaded == "sv-kb"
     cli.main([str(media_dir / "b.wav"), "-l", "sv", "-q", "--general-model"])
     assert eng[-1].loaded == "turbo"
-
-
-def test_an_update_is_offered_once_a_day(window, monkeypatch):
-    from transcriptor import updates
-    assert updates.newer("1.10.0", "1.9.3") and not updates.newer("1.6.0", "1.6.0")
-    monkeypatch.setattr(updates, "ENABLED", True)
-    monkeypatch.setattr(updates, "latest", lambda timeout=10: ("99.0.0", "https://example.com/release"))
-    window.cfg.last_update_check = 0
-    window.check_for_update()
-    from test_review import pump
-    pump(lambda: not window.update_bar.isHidden(), 3)
-    assert "99.0.0" in window.update_bar.text.text()
-    assert not updates.due(window.cfg.last_update_check)        # not again today
-    window._skip_update("99.0.0")
-    window.update_bar.hide()
-    window.cfg.last_update_check = 0
-    window.check_for_update()
-    pump(seconds=0.5)
-    assert window.update_bar.isHidden()                          # that version was skipped

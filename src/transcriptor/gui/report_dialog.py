@@ -134,6 +134,10 @@ class ReportDialog(QDialog):
                 self._say(tr("Couldn't save it: {value}").format(value=exc.strerror or exc))
 
     def _send(self):
+        if not report.address_ok(self.email.text()):
+            self._say(tr("Check your email address, or leave it empty."))
+            self.email.setFocus()
+            return
         self.send_btn.setEnabled(False)
         self._say(tr("Sending…"))
         self.sender_.send(self.data())

@@ -19,6 +19,7 @@ from . import __version__
 # each report to the developer's inbox. Empty: reports can be copied or saved, not sent.
 REPORT_ENDPOINT = "https://formspree.io/f/xaejnkon"
 LOG_LINES = 60
+LIMIT = 60_000                           # characters of log and details: plenty, and never refused for its size
 SETTINGS = ("preset", "model", "quality", "language", "task", "device", "threads", "formats", "vad", "guard",
             "speakers", "speaker_count", "assistant", "local_model", "service", "auto_summary", "auto_translate",
             "theme", "playback_rate", "online", "online_models", "denoise")
@@ -67,13 +68,48 @@ def log_tail(folder: Path, lines: int = LOG_LINES) -> str:
     out = []
     for name in ("error.log", "transcriptor.log"):
         try:
+            if name == "error.log" and time.time() - (folder / name).stat().st_mtime > 2 * 86400:
+                continue                             # an old problem would only mislead
             text = (folder / name).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        tail = text.splitlines()[-lines:]
+        tail = [line[-2000:] for line in text.splitlines()[-lines:]]
         if tail:
             out.append(f"--- {name} ---\n" + "\n".join(tail))
     return "\n".join(out)
+
+
+def address_ok(email: str) -> bool:
+    """Empty, or something mail can be sent to (the form service refuses the whole report otherwise)."""
+    return not email.strip() or bool(re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>.]+(\.[^@\s,;<>.]+)+", email.strip()))
+
+
+# --------------------------------------------------------------------------- #
+# A crash that takes the whole app down can only be told the next time
+# --------------------------------------------------------------------------- #
+_FATAL = re.compile(r"^(Fatal Python error|Windows fatal exception|libc\+\+abi: terminating)", re.M)
+
+
+def started(folder: Path, log: Path | None = None) -> str:
+    """Note that the app is open. Returns what the log says about a crash that ended the last session
+    ("" when it closed as it should, or when only the computer was switched off)."""
+    mark, crash = folder / "running", ""
+    try:
+        if mark.exists() and log is not None and log.exists():
+            last = log.read_text(encoding="utf-8", errors="replace").rpartition(mark.read_text(encoding="utf-8"))
+            found = _FATAL.search(last[2]) if last[1] else None
+            crash = last[2][found.start():][:LIMIT] if found else ""
+        line = f"--- Transcriptor {__version__} opened {time.strftime('%Y-%m-%d %H:%M:%S')} ({os.getpid()}) ---"
+        mark.write_text(line, encoding="utf-8")
+        if log is not None and sys.stderr is not None and getattr(sys.stderr, "name", "") == str(log):
+            print(line, file=sys.stderr, flush=True)
+    except OSError:
+        pass
+    return crash
+
+
+def closed(folder: Path) -> None:
+    (folder / "running").unlink(missing_ok=True)
 
 
 def settings_of(cfg) -> dict:
@@ -119,7 +155,7 @@ def build(message: str, details: str = "", cfg=None, folder: Path | None = None,
               "details": details.strip(),
               "log": log_tail(folder) if folder else ""}
     for key in ("what happened", "details", "log", "what the user was doing"):
-        report[key] = scrub(report[key], names, keep_names)
+        report[key] = scrub(report[key][-LIMIT:], names, keep_names)
     return {k: v for k, v in report.items() if v not in ("", {}, None)}
 
 
@@ -159,8 +195,10 @@ def send(report: dict, url: str | None = None, timeout: float = 30) -> None:
                 r.read()
             return
         except HTTPError as exc:
-            raise OSError(f"The report service refused it ({exc.code}). Copy the report or save it "
-                          "instead.") from exc
+            why = ("is busy or has reached its limit for now. Try again later, or" if exc.code == 429 or exc.code >= 500
+                   else f"refused it ({exc.code}).")
+            raise OSError(f"The report service {why} copy the report or save it instead.".replace(
+                ". copy", ". Copy")) from exc
         except (URLError, OSError) as exc:
             if attempt == 1 and not _is_certificate_problem(exc):
                 time.sleep(1.5)

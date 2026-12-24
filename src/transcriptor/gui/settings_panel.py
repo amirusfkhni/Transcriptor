@@ -89,7 +89,7 @@ def agree_to_upload(parent, cfg, service: str) -> bool:
     return True
 
 
-RELEASES_URL = REPO_URL + "/releases/latest"
+RELEASES_URL = REPO_URL + "/releases"
 GUIDE_URL = REPO_URL + "/blob/main/docs/guide.md"
 NOTICES_URL = REPO_URL + "/blob/main/licenses/THIRD-PARTY-NOTICES.md"
 
@@ -108,6 +108,7 @@ class SettingsPanel(QFrame):
     manage_models = Signal()
     show_shortcuts = Signal()
     report_problem = Signal()
+    check_updates = Signal()
     restart_requested = Signal()
     closed = Signal()
 
@@ -476,7 +477,7 @@ class SettingsPanel(QFrame):
                             tr("Show a desktop notification when a batch finishes in the background."), self.notify)
         self.updates = ToggleSwitch()
         self.updates_row = SettingRow(tr("Tell me when a new version is out"),
-                                      tr("Asks GitHub once a day. Nothing about you or your files is sent."), self.updates)
+                                      tr("Asks GitHub now and then. Nothing about you or your files is sent."), self.updates)
         if not updates.ENABLED:                        # not until the app is published
             self.updates_row.hide()
         return [SettingGroup(tr("While transcribing"), [awake, notify]),
@@ -526,12 +527,16 @@ class SettingsPanel(QFrame):
         top.setSpacing(14)
         top.addWidget(logo)
         top.addLayout(name, 1)
+        self.update_status = label(tr("Transcriptor tells you by itself when there is one."), "caption", wrap=True)
+        self.update_check = IconButton(tr("Check now"), "restart", color="text", size=15)
+        self.update_check.clicked.connect(self._check_updates)
         about = SettingRow(below=[top, label(tr("Transcribing happens on this computer. Your recordings only leave it if "
                                                 "you choose an online account."), "caption", wrap=True)])
         return [SettingGroup("", [
             about,
-            SettingRow(tr("New versions"), tr("What changed, and the newest download."),
-                       button(tr("Open"), "download", page(RELEASES_URL)), words="update"),
+            SettingRow(tr("New versions"), self.update_status, self.update_check, words="update upgrade newest"),
+            SettingRow(tr("What's new"), tr("Every version, with its changes and downloads."),
+                       button(tr("Open"), "download", page(RELEASES_URL)), words="changelog history download"),
             SettingRow(tr("Source code"), tr("The project's page on GitHub."),
                        button(tr("Open"), "github", page(REPO_URL))),
             SettingRow(tr("Licences"), tr("The open-source software and models Transcriptor is built on."),
@@ -546,6 +551,15 @@ class SettingsPanel(QFrame):
                 SettingRow(tr("Settings and log folder"), tr("Where Transcriptor keeps its settings, library and log."),
                            button(tr("Open"), "folder",
                                   lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(config_dir())))))])]
+
+    def _check_updates(self):
+        self.update_check.setEnabled(False)
+        self.update_status.setText(tr("Checking…"))
+        self.check_updates.emit()
+
+    def say_update(self, text: str):
+        self.update_check.setEnabled(True)
+        self.update_status.setText(text or tr("Transcriptor tells you by itself when there is one."))
 
     @staticmethod
     def _open_licences():
