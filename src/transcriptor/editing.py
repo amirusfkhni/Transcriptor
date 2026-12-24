@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import List, Tuple
 
-from . import core
+from . import core, matching
 
 UNSURE = 0.5                    # a word Whisper was less sure of than this is highlighted
 
@@ -53,10 +53,15 @@ def remove_fillers(text: str, language: str | None) -> Tuple[str, int]:
 def replace(text: str, query: str, new: str, match_case: bool = False, whole_words: bool = False) -> Tuple[str, int]:
     if not query:
         return text, 0
+    if not match_case:                                  # what Find shows is what is replaced
+        found = matching.spans(text, query, whole_words)
+        for a, b in reversed(found):
+            text = text[:a] + new + text[b:]
+        return text, len(found)
     pattern = re.escape(query)
     if whole_words:
         pattern = rf"(?<!\w){pattern}(?!\w)"
-    return re.subn(pattern, lambda _m: new, text, flags=0 if match_case else re.IGNORECASE)
+    return re.subn(pattern, lambda _m: new, text)
 
 
 def _norm(word: str) -> str:

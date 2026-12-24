@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import Callable, List
 
-from . import core
+from . import core, matching
 from .i18n import tr
 
 # --------------------------------------------------------------------------- #
@@ -755,10 +755,10 @@ def _summarise(writer: Writer, segments, speakers=None, language: str | None = N
 # --------------------------------------------------------------------------- #
 def _relevant(lines: List[str], question: str, budget: int, count=tokens) -> List[str]:
     """The parts of a long transcript that best match *question*, kept in order."""
-    words = {w for w in re.findall(r"\w{3,}", question.lower())}
+    words = {w for w in re.findall(r"\w{3,}", matching.fold(question))}
     groups = parts(lines, 700, count)
     scored = sorted(range(len(groups)), key=lambda i: -sum(
-        line.lower().count(w) for line in groups[i] for w in words))
+        line.count(w) for line in map(matching.fold, groups[i]) for w in words))
     chosen, size = set(), 0
     for i in scored:
         n = sum(count(line) + 1 for line in groups[i])
