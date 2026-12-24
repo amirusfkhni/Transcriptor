@@ -337,6 +337,7 @@ class Meter(QWidget):
 class RecordPanel(QFrame):
     """Under the live transcript while recording: time, levels, and Pause, Mark and Stop."""
     stop_clicked = Signal()
+    captions_clicked = Signal()
 
     def __init__(self, session: RecordSession, parent=None):
         super().__init__(parent)
@@ -361,7 +362,10 @@ class RecordPanel(QFrame):
         self.pause_btn.clicked.connect(self.toggle_pause)
         self.stop_btn = IconButton(tr("Stop"), "stop", variant="danger", color="#FFFFFF", size=16)
         self.stop_btn.clicked.connect(self.stop_clicked)
-        for b in (self.mark_btn, self.pause_btn, self.stop_btn):
+        self.captions_btn = IconButton(tr("Captions"), "chat", variant="ghost", color="text2", size=16,
+                                       tooltip=tr("The live text in large letters, in a window that stays above the others"))
+        self.captions_btn.clicked.connect(self.captions_clicked)
+        for b in (self.captions_btn, self.mark_btn, self.pause_btn, self.stop_btn):
             row.addWidget(b)
         col.addLayout(row)
         meters = QHBoxLayout()
@@ -388,6 +392,7 @@ class RecordPanel(QFrame):
         for kind, widgets in self.meters.items():
             for w in widgets:
                 w.setVisible(kind in rec.kinds)
+        self.captions_btn.setVisible(self.session.text is not None)
         self.pause_btn.setText(tr("Pause"))
         self.pause_btn.set_icon_name("pause", "text2")
         self.title.setText(tr("Recording"))
