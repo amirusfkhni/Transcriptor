@@ -4,6 +4,7 @@ from PySide6.QtCore import QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QTextLayout, QTextOption
 from PySide6.QtWidgets import QHBoxLayout, QSizeGrip, QVBoxLayout, QWidget
 
+from .. import macos
 from ..documents import is_rtl
 from ..i18n import tr
 from .theme import theme
@@ -75,6 +76,7 @@ class Captions(QWidget):
             at = QRect(free.center().x() - w // 2, free.bottom() - h - 60, w, h)
         self.setGeometry(at)
         self.show()
+        macos.float_over(int(self.winId()))                     # over a full-screen call too
 
     def resize_text(self, step: int):
         now = min(range(len(SIZES)), key=lambda i: abs(SIZES[i] - self.cfg.captions_size))

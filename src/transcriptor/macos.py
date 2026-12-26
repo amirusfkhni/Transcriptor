@@ -197,7 +197,8 @@ def front_program() -> int:
 def float_over(view: int) -> bool:
     """Shows the window of *view* (Qt's winId) on every desktop and over a full-screen program, and lets
     it be clicked without bringing Transcriptor to the front."""
-    if sys.platform != "darwin":
+    from PySide6.QtGui import QGuiApplication
+    if sys.platform != "darwin" or QGuiApplication.platformName() != "cocoa":       # (tests: no real window)
         return False
     try:
         lib = _objc()
