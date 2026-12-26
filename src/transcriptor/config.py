@@ -160,6 +160,9 @@ class AppConfig:
         self.formats = [f for f in dict.fromkeys(self.formats) if f in core.FORMAT_KEYS] or d.formats
         if self.language is not None and self.language not in list(core.LANGUAGE_NAMES):
             self.language = None
+        if not (isinstance(self.window, list) and len(self.window) == 4
+                and all(isinstance(v, int) and abs(v) < 100_000 for v in self.window)):
+            self.window = None
         if self.theme not in THEMES:
             self.theme = d.theme
         if self.task not in core.TASKS:

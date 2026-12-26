@@ -194,6 +194,13 @@ def text_of(entry: Entry) -> str:
     cached = _texts.get(str(path))
     if cached and cached[0] == key:
         return cached[1]
+    if core.format_suffix(path) == ".txt":           # the words alone: no need to read every word's time
+        try:
+            text = " ".join(path.read_text(encoding="utf-8-sig").split())
+            _texts[str(path)] = (key, text)
+            return text
+        except (OSError, ValueError):
+            pass
     found = core.load_review(entry.media_path, entry.output_paths) or core.load_transcript(entry.output_paths)
     text = " ".join(t for _s, _e, t in found.segments) if found else ""
     _texts[str(path)] = (key, text)
