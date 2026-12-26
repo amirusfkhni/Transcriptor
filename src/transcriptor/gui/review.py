@@ -58,7 +58,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core, editing, terms
+from .. import core, editing, matching, terms
 from ..i18n import keys, keys_label, tr
 from . import icons
 from .assistant_view import SummaryPage, TranslationPage
@@ -523,8 +523,8 @@ class ReviewModel(QAbstractTableModel):
         return who if any(who) else None
 
     def matches(self, query: str) -> list:
-        q = query.casefold()
-        return [i for i, r in enumerate(self.rows) if q and q in r["text"].casefold()] if q else []
+        q = matching.fold(query)
+        return [i for i, r in enumerate(self.rows) if q in matching.fold(r["text"])] if q.strip() else []
 
 
 class _Layouts:
@@ -596,11 +596,8 @@ class TextDelegate(QStyledItemDelegate):
         layout, _h = self.layouts.make(text, width)
         origin = QPointF(x, option.rect.y() + PAD_Y)
         if model.query:                                    # what Find is looking for
-            q, low = model.query.casefold(), text.casefold()
-            start = low.find(q)
-            while start >= 0:
-                self._mark(painter, layout, origin, start, start + len(q), QColor(255, 196, 0, 110))
-                start = low.find(q, start + len(q))
+            for a, b in matching.spans(text, model.query):
+                self._mark(painter, layout, origin, a, b, QColor(255, 196, 0, 110))
         if model.show_unsure:                              # words Whisper wasn't sure of
             for a, b in model.unsure(row):
                 self._underline(painter, layout, origin, a, b, QColor(t.warning))
@@ -1680,7 +1677,7 @@ class ReviewView(QWidget):
         if self.model is None or not query:
             return 0
         row = self.table.currentIndex().row()
-        if row < 0 or query.casefold() not in self.model.rows[row]["text"].casefold():
+        if row < 0 or matching.fold(query) not in matching.fold(self.model.rows[row]["text"]):
             self.find(query, again=True)
             row = self.table.currentIndex().row()
         n = self.model.replace_in(row, query, new) if row >= 0 else 0

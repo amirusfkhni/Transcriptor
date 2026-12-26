@@ -858,7 +858,9 @@ class TranslationPage(_Page):
         stem = self.media.with_name(f"{self.media.stem} ({name})")
         filters = {"Word document (*.docx)": ".docx", "SRT subtitles (*.srt)": ".srt",
                    "WebVTT subtitles (*.vtt)": ".vtt", "Plain text (*.txt)": ".txt",
-                   "Text with timestamps (*.timestamps.txt)": ".timestamps.txt"}
+                   "Text with timestamps (*.timestamps.txt)": ".timestamps.txt",
+                   "Word document, both languages (*.docx)": ".docx", "SRT subtitles, both languages (*.srt)": ".srt",
+                   "WebVTT subtitles, both languages (*.vtt)": ".vtt"}
         path, chosen = QFileDialog.getSaveFileName(self, tr("Save the translation"), str(stem) + ".docx",
                                                    ";;".join(filters))
         if not path:
@@ -867,12 +869,26 @@ class TranslationPage(_Page):
         if not any(path.name.lower().endswith(s) for s in filters.values()):
             path = path.with_name(path.name + filters.get(chosen, ".txt"))
         try:
+            if "both languages" in chosen and path.suffix.lower() in (".docx", ".srt", ".vtt"):
+                if path.suffix.lower() != ".docx" and any(start < 0 for start, _end, _text in self.units):
+                    self._on_failed_now(tr("Subtitles need times, and this transcript has none. Choose Word instead."))
+                    return
+                self._save_both(path)
+                return
             if not path.exists():
                 path.touch()
             core.save_transcript([path], self.translated_segments(),
                                  meta={"file": self.media.name, "language": self.code})
         except OSError as exc:
             self._on_failed_now(tr("Couldn't save the translation: {value}").format(value=exc.strerror or exc))
+
+    def _save_both(self, path: Path):
+        from .. import bilingual, documents
+        if path.suffix.lower() == ".docx":
+            path.write_bytes(documents.docx_bytes(bilingual.paragraphs(self.units, self.lines),
+                                                  {"file": self.media.name, "both": True}))
+        else:
+            path.write_text(bilingual.subtitles(self.units, self.lines, path.suffix.lower() == ".vtt"), encoding="utf-8")
 
     def set_result(self, results: dict):
         if not self.working:

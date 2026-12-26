@@ -69,6 +69,8 @@ class AppConfig:
     record_what: str = "room"         # room (microphone) / call (microphone + computer) / computer
     record_mic: str = ""              # the microphone's id ("" = the default one)
     record_live: bool = True          # show text while recording
+    captions_at: list = field(default_factory=list)      # the live captions window: x, y, width, height
+    captions_size: int = 24
     record_dir: str = ""              # where recordings are kept ("" = Documents)
     online: str = ""                  # "" = on this computer, else an online.SERVICES key
     online_models: dict = field(default_factory=dict)     # online service -> model

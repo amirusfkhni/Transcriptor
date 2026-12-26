@@ -107,7 +107,8 @@ def docx_bytes(paragraphs: list, meta: dict | None = None) -> bytes:
     lang = None if meta.get("task") == "translate" else meta.get("language")
     rtl = is_rtl(" ".join(paragraphs), "en" if meta.get("task") == "translate" else lang)
     body = [_w_paragraph(title, "Title", is_rtl(title), None), _w_paragraph(subtitle, "Subtitle", rtl, None)]
-    body += [_w_paragraph(p, None, rtl, lang) for p in paragraphs if p.strip()]
+    both = meta.get("both")                              # two languages: each paragraph has its own direction
+    body += [_w_paragraph(p, None, is_rtl(p) if both else rtl, lang) for p in paragraphs if p.strip()]
     document = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
                 '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
                 "<w:body>" + "".join(body) +

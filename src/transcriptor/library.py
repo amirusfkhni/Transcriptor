@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List
 
-from . import core, history
+from . import core, history, matching
 from .assistant import AssistantError, Cancelled, tidy, tokens
 from .i18n import tr
 
@@ -63,7 +63,7 @@ class Hit:
 
 
 def words(text: str) -> List[str]:
-    return [w for w in _WORD.findall(text.casefold()) if len(w) > 1 or not w.isascii()]
+    return [w for w in _WORD.findall(matching.fold(text)) if len(w) > 1 or not w.isascii()]
 
 
 def passages_of(entry: history.Entry, segments, speakers=None, names=None) -> List[Passage]:

@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import List
 
-from . import config
+from . import config, matching
 
 LIMIT = 5000                         # oldest entries are dropped beyond this
 
@@ -189,11 +189,23 @@ def text_of(entry: Entry) -> str:
     return text
 
 
+_folded: dict = {}                       # recording -> (what was said, the same ready for searching)
+
+
+def folded(entry, text: str) -> str:
+    """*text* as matching.fold makes it, kept: every letter typed in the search box asks for all of them."""
+    kept = _folded.get(entry.media)
+    if kept is None or kept[0] is not text:
+        kept = _folded[entry.media] = (text, matching.fold(text))
+    return kept[1]
+
+
 def snippet(text: str, query: str, width: int = 70) -> str:
     """The words around the first place *query* appears in *text*."""
-    i = text.casefold().find(query.casefold())
-    if i < 0:
+    found = matching.spans(text, query)
+    if not found:
         return ""
+    i = found[0][0]
     a = max(0, i - width // 3)
     b = min(len(text), i + len(query) + width)
     if a:

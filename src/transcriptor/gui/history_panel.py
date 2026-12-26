@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core, history, i18n, library
+from .. import core, history, i18n, library, matching
 from ..i18n import tr
 from . import icons, winfx
 from .queue import LISTEN_ROOM, ListenMixin, Mirror, listen_rect, paint_listen
@@ -118,7 +118,7 @@ class HistoryModel(QAbstractListModel):
         self._rebuild()
 
     def set_query(self, text: str):
-        self.query = text.strip().lower()
+        self.query = matching.fold(text.strip())
         self._rebuild()
 
     def set_folder(self, name: str):
@@ -134,16 +134,17 @@ class HistoryModel(QAbstractListModel):
         words = q.split()
         tags = [w[1:] for w in words if w.startswith("#") and len(w) > 1]
         rest = " ".join(w for w in words if not w.startswith("#"))
-        own = [t.casefold() for t in (e.tags or [])]
+        own = [matching.fold(t) for t in (e.tags or [])]
         if any(not any(t.startswith(x) for t in own) for x in tags):
             return False
         if not rest:
             return True
-        if rest in Path(e.media).name.lower() or any(rest in Path(o).name.lower() for o in e.outputs) \
+        if any(rest in matching.fold(Path(p).name) for p in (e.media, *e.outputs)) \
                 or any(rest in t for t in own):
             return True
         if len(rest) >= 3:
-            found = history.snippet(history.text_of(e), rest)
+            said = history.text_of(e)
+            found = rest in history.folded(e, said) and history.snippet(said, rest)
             if found:
                 self.snippets[e.id] = found
                 return True

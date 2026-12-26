@@ -43,6 +43,7 @@ from ..config import AppConfig
 from ..i18n import here, keys, tr
 from . import icons, winfx
 from .assistant_view import Helper
+from .captions import Captions
 from .export_dialog import ExportDialog, Source
 from .history_panel import HistoryPanel
 from .home import HomePage
@@ -540,6 +541,8 @@ class MainWindow(QMainWindow):
         self.recording.no_file.connect(self._on_no_record_file)
         self.record_panel = RecordPanel(self.recording)
         self.record_panel.stop_clicked.connect(self.stop_recording)
+        self.captions = Captions(self.cfg, self)
+        self.record_panel.captions_clicked.connect(self.toggle_captions)
         self.record_panel.hide()
         col.addWidget(self.record_panel)
         col.addWidget(self._build_find_bar())
@@ -1210,6 +1213,7 @@ class MainWindow(QMainWindow):
             self.transcript.clear_all()
             self.file_label.setText(self._record_title)
             self.transcript.add_file(self._record_title)
+        self.captions.clear()
         self.record_panel.begin()
         self._arrange()
 
@@ -1233,8 +1237,17 @@ class MainWindow(QMainWindow):
         self.problem(tr("The recording is safe, but another program is holding the file, so it couldn't be finished. "
                         "It is added to the queue the next time you open Transcriptor."), reason)
 
+    def toggle_captions(self):
+        self.captions.close() if self.captions.isVisible() else self.captions.open()
+
     def _on_live_text(self, kind: str, d: dict):
-        if not self.recording.active or self.runner.is_running():
+        if not self.recording.active:
+            return
+        if kind == "line":
+            self.captions.line(d["text"])
+        elif kind == "draft":
+            self.captions.set_draft(" ".join(text for _start, text in d["lines"]))
+        if self.runner.is_running():
             return
         panel = self.record_panel
         if kind == "loading":
@@ -1261,6 +1274,7 @@ class MainWindow(QMainWindow):
             return
         error = self.recording.recorder.error
         self.recording.stop()
+        self.captions.close()
         self.record_panel.finish()
         self.transcript.clear_drafts()
         self._arrange()
@@ -2370,6 +2384,7 @@ class MainWindow(QMainWindow):
             e.ignore()
             return
         self.library.stop()
+        self.captions.close()
         self.recording.abandon()
         self.links.cancel_all()
         self.helper.stop()
