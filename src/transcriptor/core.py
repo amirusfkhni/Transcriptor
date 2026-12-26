@@ -10,6 +10,7 @@ callback, so front-ends never have to scrape stdout.
 """
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -18,6 +19,7 @@ import shutil
 import sys
 import threading
 import time
+import uuid
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -207,7 +209,9 @@ class Settings:
 # Files / paths
 # --------------------------------------------------------------------------- #
 def is_media(path: Path) -> bool:
-    if path.name.endswith('.recording.wav'):              # still being recorded
+    if path.name.endswith(('.recording.wav', '.part.mp4')):     # still being recorded, or made
+        return False
+    if path.name.startswith('._'):                        # what a Mac leaves beside each file on a USB stick
         return False
     return path.is_file() and path.suffix.lower() in SUPPORTED_EXTENSIONS
 
@@ -278,13 +282,23 @@ _BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))}
 
 
+NAME_BYTES = 230                         # a Mac and Linux count bytes, up to 255: room for ".timestamps.txt.tmp"
+
+
+def _short(name: str, most: int = NAME_BYTES) -> str:
+    """*name* cut to *most* bytes, never in the middle of a letter. (Windows counts letters.)"""
+    if sys.platform == 'win32':
+        return name
+    return name.encode('utf-8', 'surrogatepass')[:most].decode('utf-8', 'ignore') if len(name) * 4 > most else name
+
+
 def clean_name(text: str) -> str:
     """Make *text* usable as a Windows file name (no extension): drop forbidden characters,
     trailing dots and spaces, and names Windows reserves. Returns '' if nothing is left."""
     name = _BAD_CHARS.sub('', text).strip().rstrip('. ')
     if name.upper() in _RESERVED:
         name += '_'
-    return name[:180]
+    return _short(name[:180])
 
 
 def output_stem(media: Path, pattern: str = '{name}', custom: str | None = None,
@@ -296,7 +310,7 @@ def output_stem(media: Path, pattern: str = '{name}', custom: str | None = None,
     t = time.localtime(when if when is not None else time.time())
     name = (pattern or '{name}').replace('{name}', media.stem).replace('{date}', time.strftime('%Y-%m-%d', t))
     name = name.replace('{time}', time.strftime('%H-%M', t)).replace('{model}', model_label(model) or 'Whisper')
-    return clean_name(name) or media.stem
+    return clean_name(name) or _short(media.stem)
 
 
 def output_path(media: Path, out_dir: Path | None, fmt: str, stem: str | None = None) -> Path:
@@ -338,9 +352,9 @@ def _progress_name(media: Path, out_dir: Path | None) -> str:
     """The start of the names of *media*'s progress files: its whole name, so talk.mp3 and talk.wav
     each keep their own, and its folder's mark when recordings of several folders end up in one."""
     name = media.name
-    if len(name) > 150 or (out_dir is not None and _norm_path(out_dir) != _norm_path(media.parent)):
+    if len(name) > 150 or name != _short(name, 220) or (out_dir is not None and _norm_path(out_dir) != _norm_path(media.parent)):
         mark = hashlib.sha1(_norm_path(media).encode('utf-8', 'surrogatepass')).hexdigest()[:6]
-        name = f"{name[:150]}.{mark}"
+        name = f"{_short(name[:150], 200)}.{mark}"
     return name
 
 
@@ -382,12 +396,21 @@ class Resume:
     language: str = ''                 # ... and the language it turned out to be
 
 
+def _mark(media: Path, size: int) -> str:
+    """Tells recordings of the same size apart: a hash of the first and the last megabyte."""
+    with open(media, 'rb') as f:
+        h = hashlib.sha1(f.read(1 << 20))
+        f.seek(max(size - (1 << 20), 0))
+        h.update(f.read(1 << 20))
+    return h.hexdigest()
+
+
 def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume | None]:
     """Inspect saved progress. Returns (status, resume) where status is
     'none' (nothing saved), 'empty' (a progress file with no text in it),
-    'stale' (the media file is a different size than when it was paused) or 'ok'.
+    'stale' (the media file isn't the one that was paused) or 'ok'.
 
-    Only the file size is compared, not the modified time: cloud-sync tools such as
+    Its size and contents are compared, not the modified time: cloud-sync tools such as
     OneDrive rewrite timestamps without changing the recording."""
     _adopt_old_progress(media, out_dir)
     try:                               # a crash can cut a line, even in the middle of a letter
@@ -403,6 +426,11 @@ def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume |
         return 'empty', None
     if head.get('size') is not None and head['size'] != size:
         return 'stale', None
+    try:                               # (not known in progress saved until 1.13)
+        if head.get('mark') and head['mark'] != _mark(media, size):
+            return 'stale', None
+    except OSError:
+        pass                           # it can't be read just now: that will be said when it is its turn
     segments: List[Segment] = []
     words = []
     for line in lines[1:]:
@@ -433,7 +461,8 @@ def discard_resume(media: Path, out_dir: Path | None = None) -> None:
     """Forget saved progress for *media* (used by "restart from the beginning")."""
     resume_path(media, out_dir).unlink(missing_ok=True)
     for fmt in FORMAT_KEYS:
-        progress_path(media, out_dir, fmt).unlink(missing_ok=True)
+        with contextlib.suppress(OSError):               # open in another program: only a copy
+            progress_path(media, out_dir, fmt).unlink(missing_ok=True)
 
 
 def format_clock(seconds: float) -> str:
@@ -780,7 +809,7 @@ def _transcript_from_json(doc: dict) -> Transcript:
 # so a finished transcript can always be played along to and corrected.
 # --------------------------------------------------------------------------- #
 def review_path(media: Path) -> Path:
-    key = hashlib.sha1(_norm_path(media).encode("utf-8")).hexdigest()[:20]
+    key = hashlib.sha1(_norm_path(media).encode("utf-8", "surrogatepass")).hexdigest()[:20]
     return app_data_dir() / "reviews" / f"{key}.json"
 
 
@@ -834,7 +863,7 @@ def load_review(media: Path, outputs, path: Path | None = None) -> Transcript | 
             if not any((format_suffix(p), p.stat().st_size) in known for p in given):
                 return None
         return _transcript_from_json(doc)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -870,7 +899,7 @@ def load_transcript(paths) -> Transcript | None:
                 return Transcript([(_parse_clock(m.group(1)), _parse_clock(m.group(2)), m.group(3).strip())
                                    for m in re.finditer(r"^\[([\d:.]+)\s*-->\s*([\d:.]+)\]\s*(.*)$", text, re.M)])
             return Transcript([(-1.0, -1.0, para.strip()) for para in re.split(r"\n\s*\n", text) if para.strip()])
-        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile):
             continue
     return None
 
@@ -1033,13 +1062,15 @@ class TranscriptWriter:
                     'language': self.meta.get('language')}
             if media is not None:
                 st = media.stat()
-                head.update(size=st.st_size, mtime=st.st_mtime)
+                head.update(size=st.st_size, mtime=st.st_mtime, mark=_mark(media, st.st_size))
             # Written afresh, also when continuing: a line cut by a crash would hide all that follows it.
             tmp = state_path.with_name(state_path.name + '.tmp')
             with open(tmp, 'w', encoding='utf-8') as f:
                 f.write(json.dumps(head) + '\n')
                 for (start, end, text), ws in zip(self.segments, self.words, strict=True):
                     f.write(self._row(start, end, text, ws))
+                f.flush()
+                os.fsync(f.fileno())           # hours of earlier work may be in it
             os.replace(tmp, state_path)
             self._state = open(state_path, 'a', encoding='utf-8')
 
@@ -1097,18 +1128,24 @@ class TranscriptWriter:
         if self.review_media is not None:
             write_review(self.review_media, self.segments, self.words, self.speakers, self.meta,
                          [self.out_path] + [p for p, _ in self.extra])
-        self.partial.unlink(missing_ok=True)
-        if self.state_path is not None:
-            self.state_path.unlink(missing_ok=True)
+        self._forget()
         return self.out_path
+
+    def _forget(self) -> None:
+        """Removes the progress files. The transcript is safe by now, so one held open by another program
+        is no reason to fail; an emptied one is never continued from."""
+        for path in filter(None, (self.partial, self.state_path)):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                with contextlib.suppress(OSError):
+                    path.write_bytes(b"")
 
     def abort(self) -> int:
         """Close, keeping the saved progress if there is any. Returns #segments."""
         self._close()
         if not self.segments:
-            self.partial.unlink(missing_ok=True)
-            if self.state_path is not None:
-                self.state_path.unlink(missing_ok=True)
+            self._forget()
         return len(self.segments)
 
 
@@ -1355,20 +1392,48 @@ def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: thread
     half-downloaded file from ever being taken for a complete one. A resumed download must
     continue at exactly the right byte, and with *sha256* the finished file must match it:
     a file of the right length with the wrong bytes is thrown away and fetched again."""
-    from urllib.error import HTTPError
     part = dest.with_name(dest.name + ".part")
     have = part.stat().st_size if part.exists() else 0
     if expected and have > expected:              # can't be right: start this file again
         part.unlink()
         on_bytes(-have)
         have = 0
+    if not (expected and have == expected):       # (all of it is here: only the check was missing)
+        total = _receive(url, dest, part, have, on_bytes, cancel, expected)
+    else:
+        total = expected
+    size = part.stat().st_size
+    if total and size != total:
+        raise IncompleteDownload(f"{dest.name}: got {size:,} of {total:,} bytes")
+    if expected and size != expected:
+        part.unlink()
+        on_bytes(-size)
+        raise IncompleteDownload(f"{dest.name}: unexpected size {size:,} (should be {expected:,})")
+    if sha256:
+        if on_check:
+            on_check()
+        if sha256_of(part, cancel) != sha256:
+            part.unlink()
+            on_bytes(-size)
+            raise IncompleteDownload(f"{dest.name} arrived damaged; downloading it again")
+    _move(part, dest)
+
+
+def _receive(url, dest, part, have, on_bytes, cancel, expected) -> int | None:
+    """The transfer itself: what is missing of *part*, from byte *have* on. Returns the size the whole
+    file should have, if the server says."""
+    from urllib.error import HTTPError
     try:
         resp = _open(url, {"Range": f"bytes={have}-"} if have else None, timeout=60)
     except HTTPError as exc:
-        if exc.code == 416 and have and (not expected or have == expected):   # already complete
-            os.replace(part, dest)
-            return
-        raise
+        if exc.code != 416 or not have:
+            raise
+        m = re.search(r"/(\d+)\s*$", (exc.headers or {}).get("Content-Range") or "")
+        if not expected and (not m or int(m.group(1)) == have):       # nothing after it: it is complete
+            return have
+        part.unlink(missing_ok=True)                                  # longer than the file there is now
+        on_bytes(-have)
+        raise IncompleteDownload(f"{dest.name}: the server couldn't continue it; starting it again") from exc
     with resp:
         total = expected
         if resp.status == 206:                    # "Content-Range: bytes 1000-1999/2000"
@@ -1395,21 +1460,20 @@ def _fetch(url: str, dest: Path, on_bytes: Callable[[int], None], cancel: thread
                     break
                 f.write(chunk)
                 on_bytes(len(chunk))
-    size = part.stat().st_size
-    if total and size != total:
-        raise IncompleteDownload(f"{dest.name}: got {size:,} of {total:,} bytes")
-    if expected and size != expected:
-        part.unlink()
-        on_bytes(-size)
-        raise IncompleteDownload(f"{dest.name}: unexpected size {size:,} (should be {expected:,})")
-    if sha256:
-        if on_check:
-            on_check()
-        if sha256_of(part, cancel) != sha256:
-            part.unlink()
-            on_bytes(-size)
-            raise IncompleteDownload(f"{dest.name} arrived damaged; downloading it again")
-    os.replace(part, dest)
+            f.flush()
+            os.fsync(f.fileno())                 # on the disk before it gets its real name
+    return total
+
+
+def _move(src: Path, dst: Path, tries: int = 8) -> None:
+    """os.replace, for a file just written: an antivirus may still be reading it for a moment."""
+    for n in range(tries):
+        try:
+            return os.replace(src, dst)
+        except PermissionError:
+            if n == tries - 1:
+                raise
+            time.sleep(0.25 * (n + 1))
 
 
 def _retryable(exc: BaseException) -> bool:
@@ -1637,11 +1701,63 @@ def auto_threads() -> int:
 SAMPLE_RATE = 16000
 
 
-def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE, report: dict | None = None):
+SILENT = 1e-3                 # quieter than this on average (-60 dB): there may be sound elsewhere in the file
+
+
+def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE, report: dict | None = None, stopped=None):
     """Any audio or video file -> mono float32 samples at 16 kHz (what Whisper expects).
 
+    Usually its first sound track, with the channels mixed. When that is silent, the sound is looked for
+    in each channel (two that are opposites cancel out when mixed) and in the other tracks (screen
+    recorders keep the microphone in one of its own). *report* gets 'tracks', how many there are, and
+    'track', the one used, from 1. *stopped*() is asked now and then; True ends it (StopTranscription)."""
+    report = {} if report is None else report
+    out = _decode(media, sampling_rate, report, stopped)
+    report['track'], loudest = 1, _loudness(out)
+    if not len(out) and report['tracks'] == 1:
+        raise RuntimeError("There is no sound in this file: nothing was recorded in it.")
+    if loudest >= SILENT:
+        return out
+    for track in range(report['tracks']):
+        channels = report['channels'] if track == 0 else 1
+        for channel in ([None] if track else []) + ([0, 1] if channels > 1 else []):
+            other: dict = {}
+            sound = _decode(media, sampling_rate, other, stopped, track, channel)
+            loudness = _loudness(sound)
+            if loudness > max(4 * loudest, 1e-4):
+                out, loudest = sound, loudness
+                report.update(lost=other['lost'], track=track + 1)
+    return out
+
+
+def _loudness(sound) -> float:
+    import numpy as np
+    return float(np.sqrt(np.dot(sound, sound) / len(sound))) if len(sound) else 0.0
+
+
+def _unreadable(media: Path, exc) -> RuntimeError:
+    """Why a recording can't be opened, in plain words."""
+    try:
+        if not os.path.exists(media):
+            text = "This file can't be found any more. If it is on a USB stick or a network drive, connect it again."
+        elif os.path.getsize(media) == 0:
+            text = "This file is empty (0 bytes). It may not have been copied or downloaded completely."
+        elif isinstance(exc, PermissionError):
+            text = ("This file can't be opened: it may be in use by another program, or you may not have permission "
+                    "to read it.")
+        else:
+            why = getattr(exc, 'strerror', None) or exc
+            text = f"Can't read this file. It may be damaged, or not an audio or video file. ({why})"
+    except OSError:
+        text = "This file can't be reached just now."
+    return RuntimeError(text)
+
+
+def _decode(media: Path, sampling_rate: int, report: dict, stopped=None, track: int = 0, channel: int | None = None):
+    """One sound track as mono float32 samples: its channels mixed, or just one of the first two.
+
     Every sound stays at its own time: where the file has none (a video whose sound starts late, a
-    damaged stretch) there is silence. *report* gets 'lost': the seconds damage has cost.
+    damaged stretch) there is silence. *report* gets 'lost', the seconds damage has cost, 'tracks' and 'channels'.
 
     Mirrors faster_whisper.decode_audio, which passes ``metadata_errors=`` to av.open():
     PyAV 15+ no longer accepts that argument, so every file failed with
@@ -1658,26 +1774,28 @@ def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE, report: dict | N
         except TypeError:
             container = av.open(str(media), mode="r")
     except av.error.FFmpegError as exc:
-        raise RuntimeError("Can't read this file. It may be damaged, or not an audio or video file. "
-                           f"({exc})") from exc
+        raise _unreadable(media, exc) from exc
     chunks, fifo, resampler, kind = [], None, None, None
     at, bad, lost = 0.0, 0, 0.0                    # seconds written; damaged packets since; seconds they cost
 
     def flush(end=False):
         if fifo is not None and fifo.samples:
-            _resample_into(chunks, resampler, fifo.read())
+            _resample_into(chunks, resampler, fifo.read(), channel)
         if end and resampler is not None:
-            _resample_into(chunks, resampler, None)
+            _resample_into(chunks, resampler, None, channel)
 
     with container:
         if not container.streams.audio:
             raise RuntimeError("This file has no audio track.")
-        stream = container.streams.audio[0]
+        stream = container.streams.audio[track]
+        report.update(tracks=len(container.streams.audio), channels=stream.codec_context.channels or 1)
         begin = (container.start_time or 0) / 1e6
         longest = container.duration / 1e6 + 1 if container.duration else 0
         broken = 0
         packets = container.demux(stream)
         while True:
+            if stopped is not None and stopped():
+                raise StopTranscription
             try:
                 packet = next(packets)
                 broken = 0
@@ -1708,17 +1826,19 @@ def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE, report: dict | N
                     flush(end=True)                # the first sound, or files of two kinds joined together
                     kind = (frame.format.name, frame.layout.name, frame.sample_rate)
                     fifo = av.audio.fifo.AudioFifo()
-                    resampler = av.audio.resampler.AudioResampler(format="s16", layout="mono", rate=sampling_rate)
+                    resampler = av.audio.resampler.AudioResampler(
+                        format="s16p", layout="mono" if channel is None else "stereo", rate=sampling_rate)
                 at += frame.samples / frame.sample_rate
                 frame.pts = None
                 fifo.write(frame)
                 if fifo.samples >= 500_000:
                     flush()
         flush(end=True)
-    if report is not None:
-        if longest and bad and longest - 1 - at > 0.5:
-            lost += longest - 1 - at               # nothing readable after the last damage
-        report['lost'] = lost
+    if longest and longest - 1 - at > 0.5:
+        if not os.path.exists(media):              # its drive was taken out half-way: not a short recording
+            raise _unreadable(media, None)
+        lost += longest - 1 - at if bad else 0.0   # nothing readable after the last damage
+    report['lost'] = lost
     resampler = fifo = None
     gc.collect()                                   # PyAV resamplers hold memory until collected
     out = np.empty(sum(map(len, chunks)), dtype=np.float32)
@@ -1731,9 +1851,9 @@ def decode_audio(media: Path, sampling_rate: int = SAMPLE_RATE, report: dict | N
     return out
 
 
-def _resample_into(chunks: list, resampler, frame) -> None:
+def _resample_into(chunks: list, resampler, frame, channel: int | None = None) -> None:
     for out in resampler.resample(frame):
-        chunks.append(out.to_ndarray().reshape(-1))
+        chunks.append(out.to_ndarray()[channel or 0].copy())
 
 
 # --------------------------------------------------------------------------- #
@@ -1759,6 +1879,22 @@ def looks_like_gpu_error(exc: BaseException) -> bool:
     return any(word in text for word in _GPU_ERRORS)
 
 
+# How the model is kept on the graphics card: full size first, then in half the memory; older cards know
+# only the last.
+GPU_TYPES = ('float16', 'int8_float16', 'int8_float32')
+
+
+def looks_like_no_memory(exc: BaseException) -> bool:
+    low = str(exc).lower()
+    return isinstance(exc, MemoryError) or any(w in low for w in ('out of memory', 'bad_alloc', 'bad allocation',
+                                                                  'unable to allocate', 'failed to allocate'))
+
+
+def _worth_smaller(exc: BaseException) -> bool:
+    """Might the card manage a smaller kind of numbers? (It is full, or doesn't know this kind.)"""
+    return looks_like_no_memory(exc) or 'compute type' in str(exc).lower()
+
+
 def gpu_available() -> bool:
     try:
         import ctranslate2
@@ -1779,6 +1915,7 @@ class Engine:
         self.device = None             # e.g. 'cpu/int8' or 'cuda/float16'
         self.gpu_note = ""             # why the GPU was not used, if it was skipped
         self.allow_gpu = True
+        self.stopped = None            # asked while a recording is read: True ends it at once
 
     @property
     def on_gpu(self) -> bool:
@@ -1819,15 +1956,20 @@ class Engine:
     def _load_from(self, path, key, device, threads) -> None:
         self.gpu_note = ""
         if device != 'cpu' and self.allow_gpu and self._gpu_present():
-            try:
-                model = self._create(path, 'cuda', 'float16', threads)
-                self._probe(model)                       # a real run: finds missing DLLs now
-                self._set(model, key, 'cuda/float16')
-                return
-            except Exception as exc:
-                if looks_like_damaged_model(exc) and not looks_like_gpu_error(exc):
-                    raise                                # not the graphics card's fault
-                self.gpu_note = str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__
+            for compute in GPU_TYPES:
+                model = None
+                try:
+                    model = self._create(path, 'cuda', compute, threads)
+                    self._probe(model)                   # a real run: finds missing DLLs now
+                    self._set(model, key, f'cuda/{compute}')
+                    return
+                except Exception as exc:
+                    if looks_like_damaged_model(exc) and not looks_like_gpu_error(exc):
+                        raise                            # not the graphics card's fault
+                    self.gpu_note = self.gpu_note or (str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__)
+                    if not _worth_smaller(exc):          # a missing library: it would be missing again
+                        break
+            model = None                                 # its memory goes before the processor takes over
         elif device == 'cuda':
             self.gpu_note = "No compatible NVIDIA graphics card was found"
         self._set(self._create(path, 'cpu', 'int8', threads), key, 'cpu/int8')
@@ -1894,7 +2036,7 @@ class Engine:
             # Without the previous text, the prompt is only remembered as hotwords (every window).
             extra['hotwords' if guard else 'initial_prompt'] = prompt.strip()
         self.damage = {}
-        self.last_audio = audio = decode_audio(media, report=self.damage)   # kept for telling speakers apart
+        self.last_audio = audio = decode_audio(media, report=self.damage, stopped=self.stopped)   # kept for telling speakers apart
         if denoise:
             from .denoise import reduce_noise
             audio = reduce_noise(audio)
@@ -1971,6 +2113,44 @@ def _with_duration(info, duration: float):
 # --------------------------------------------------------------------------- #
 # Batch runner
 # --------------------------------------------------------------------------- #
+def plain_problem(exc: BaseException, media: Path, folder: Path, model: str = '') -> str:
+    """What went wrong with *media*, and what to do about it. *folder*: where its transcript goes."""
+    kept = "Everything transcribed so far is kept."
+    if looks_like_no_memory(exc):
+        smaller = "choose a smaller model" if model not in ('tiny', 'base') else "split the recording"
+        return (f"This computer ran out of memory{f' with the {model_label(model)} model' if model else ''}. Close other "
+                f"programs, or {smaller}, and press Start again. {kept}")
+    if not isinstance(exc, OSError):
+        return str(exc) or type(exc).__name__
+    if exc.errno == errno.ENOSPC or getattr(exc, 'winerror', None) in (39, 112):
+        return f"The disk is full, so the transcript can't be saved in “{folder}”. Free some space and press Start. {kept}"
+    if not os.path.exists(media):
+        return "This file can't be found any more. If it is on a USB stick or a network drive, connect it again."
+    if not os.path.isdir(folder):
+        return (f"The folder “{folder}” can't be reached. If it is on a USB stick or a network drive, connect it again; "
+                "otherwise choose another folder to save in.")
+    if exc.errno == errno.ENAMETOOLONG or (sys.platform == 'win32' and len(str(exc.filename or '')) > 250):
+        return ("The name of the file and its folders together are too long to save the transcript. Shorten the file's "
+                "name, or choose another folder to save in.")
+    if isinstance(exc, PermissionError) or exc.errno == errno.EROFS:
+        return f"Transcriptor isn't allowed to save in “{folder}”. Choose another folder to save in and press Start."
+    return f"The transcript can't be saved in “{folder}”: {exc.strerror or exc}."
+
+
+def _check_folder(folder: Path) -> None:
+    """Fails now if nothing can be written there, not after minutes of work."""
+    folder.mkdir(parents=True, exist_ok=True)
+    probe = folder / f".transcriptor-{uuid.uuid4().hex[:8]}.tmp"
+    with contextlib.suppress(OSError):
+        with open(probe, 'wb'):
+            pass
+        probe.unlink()
+        return
+    with open(probe, 'wb'):                    # once more: a folder just synced or scanned can refuse once
+        pass
+    probe.unlink(missing_ok=True)
+
+
 class FileCancelled(Exception):
     """The file being transcribed was removed from the queue."""
 
@@ -2030,6 +2210,7 @@ def _label_speakers(settings: Settings, writer: TranscriptWriter, engine, media:
     """Tell the speakers apart and attach their numbers to the writer's segments. Problems only
     cost the labels, never the transcript."""
     from . import speakers
+    stopped = getattr(engine, 'stopped', None) or stop.is_set
     if not speakers.available():
         emit('file_note', media=media, text="Speaker labels need the speaker library, which isn't installed.")
         return
@@ -2040,14 +2221,20 @@ def _label_speakers(settings: Settings, writer: TranscriptWriter, engine, media:
         audio = getattr(engine, 'last_audio', None)
         if audio is None:
             audio = decode_audio(media)
-        turns = speakers.diarize(audio, settings.speakers,
-                                 lambda f: emit('diarizing', media=media, pct=f * 100), stop)
+        turns = speakers.diarize_apart(audio, settings.speakers,
+                                       lambda f: emit('diarizing', media=media, pct=f * 100), stopped)
     except StopTranscription:
         raise
     except Exception as exc:
-        emit('file_note', media=media, text=f"Speaker labels were skipped: {exc}")
+        why = exc
+        if 'load model' in str(exc).lower():               # damaged on the disk since it was checked
+            why = "their models were damaged. They are downloaded again the next time."
+            for file in speakers.models_dir().glob('*.onnx'):
+                with contextlib.suppress(OSError):
+                    file.unlink()
+        emit('file_note', media=media, text=f"Speaker labels were skipped: {why}")
         return
-    if stop.is_set():
+    if stopped():
         raise StopTranscription
     writer.segments, writer.words = speakers.split_by_voice(writer.segments, writer.words, turns)
     writer.speakers = speakers.assign(writer.segments, turns)
@@ -2093,7 +2280,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
         for name in names:
             paths = [_norm_path(output_path(media, settings.out_dir, f, name)) for f in FORMAT_KEYS]
             others = [claimed[p] for p in paths if p in claimed and _norm_path(claimed[p]) != _norm_path(media)]
-            if not any(m.exists() for m in others):
+            if not any(os.path.exists(m) for m in others):
                 break
         claimed.update((p, media) for p in paths)
         return name
@@ -2118,9 +2305,9 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
         stem = stem_of(media)
         wanted = [(output_path(media, settings.out_dir, f, stem), f) for f in settings.all_formats]
         redo = settings.overwrite or media in settings.redo
-        todo = [(p, f) for p, f in wanted if redo or not p.exists()]
+        todo = [(p, f) for p, f in wanted if redo or not os.path.exists(p)]     # (never fails)
 
-        if not media.exists():
+        if not os.path.exists(media):
             emit('file_skipped', media=media, reason="file no longer exists", total=total)
             continue
         if not todo:
@@ -2157,7 +2344,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 stopped = True
                 break
             except Exception as exc:
-                msg = str(exc) if "model" in str(exc) else f"Could not load the {model_label(settings.model)} model: {exc}"
+                msg = (plain_problem(exc, media, media.parent, settings.model) if looks_like_no_memory(exc) else str(exc)
+                       if "model" in str(exc) else f"Could not load the {model_label(settings.model)} model: {exc}")
                 emit('fatal', message=msg)
                 return
             loaded = True
@@ -2171,6 +2359,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
         if service:
             engine.on_progress = lambda stage, media=media, service=service, **d: emit(
                 'online_progress', media=media, service=service, stage=stage, **d)
+        engine.stopped = lambda: stop.is_set() or jobs.cancelled
         started += 1
         writer = None
         state = resume_path(media, settings.out_dir)
@@ -2182,6 +2371,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                                or settings.speakers >= 0), guard=settings.guard)
             guard = Guard() if settings.guard else None
             try:
+                _check_folder(out.parent)
                 status, resume = read_resume(media, settings.out_dir)
                 if status == 'stale':
                     emit('file_note', media=media, text="The file changed since it was paused, "
@@ -2214,6 +2404,13 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 if lost > 0.5:
                     emit('file_note', media=media, text=f"The file is damaged: about {format_duration(max(lost, 1))} "
                                                         "of it can't be read and is missing from the transcript.")
+                heard = getattr(engine, 'damage', None) or {}
+                if heard.get('track', 1) > 1:
+                    emit('file_note', media=media, text=f"The first sound track is silent, so track {heard['track']} "
+                                                        "is transcribed.")
+                elif heard.get('tracks', 1) > 1:
+                    emit('file_note', media=media, text=f"This file has {heard['tracks']} sound tracks; the first one "
+                                                        "is transcribed.")
                 duration = max(info.duration, 0.001)
                 emit('info', language=info.language,
                      probability=info.language_probability, duration=info.duration)
@@ -2253,12 +2450,15 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                         raise StopTranscription
                 if settings.speakers >= 0 and writer.segments:
                     _label_speakers(settings, writer, engine, media, emit, stop)
+                if not writer.segments:
+                    emit('file_note', media=media, text="No speech was found in this recording, so its transcript "
+                                                        "is empty.")
                 main = writer.finish()
                 emit('file_done', media=media, path=main, paths=[main] + [p for p, _ in todo[1:]])
                 ok += 1
             except (StopTranscription, FileCancelled) as why:
                 count = writer.abort() if writer else 0
-                if isinstance(why, FileCancelled):
+                if isinstance(why, FileCancelled) or (jobs.cancelled and not stop.is_set()):
                     emit('file_cancelled', media=media, count=count,
                          path=writer.partial if writer else None)
                     break
@@ -2284,7 +2484,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                     retry = True
                 else:
                     import traceback
-                    emit('file_error', media=media, name=media.name, message=str(exc) or type(exc).__name__,
+                    emit('file_error', media=media, name=media.name, message=plain_problem(exc, media, out.parent, '' if service else settings.model),
                          details=traceback.format_exc())
                     if count:
                         emit('file_partial', media=media, count=count, path=writer.partial,

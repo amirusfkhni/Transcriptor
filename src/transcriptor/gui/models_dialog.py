@@ -38,6 +38,11 @@ class Downloads(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._cancel: dict[str, threading.Event] = {}
+        self.finished.connect(self._let_sleep)
+
+    @staticmethod
+    def _let_sleep(name: str, _error: str):
+        winfx.awake_while(f"download {name}", False)
 
     def active(self, name: str) -> bool:
         return name in self._cancel
@@ -46,6 +51,7 @@ class Downloads(QObject):
         if name in self._cancel:
             return
         cancel = self._cancel[name] = threading.Event()
+        winfx.awake_while(f"download {name}", True)
 
         def work():
             error = ""

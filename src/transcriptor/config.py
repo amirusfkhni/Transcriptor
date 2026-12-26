@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -42,6 +43,19 @@ def _fits(value, default) -> bool:
     if isinstance(default, (int, float)):
         return isinstance(value, (int, float))
     return isinstance(value, type(default))
+
+
+def _read(path: Path) -> str:
+    """The settings file. An antivirus or a backup may hold it for a moment: starting with the usual
+    settings then would soon write them over the user's own."""
+    for wait in (0.05, 0.2, 0.5):
+        try:
+            return path.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            raise
+        except OSError:
+            time.sleep(wait)
+    return path.read_text(encoding="utf-8-sig")
 
 
 @dataclass
@@ -118,7 +132,7 @@ class AppConfig:
         cfg = cls()
         path = config_dir() / "settings.json"
         try:
-            raw = json.loads(path.read_text(encoding="utf-8-sig"))
+            raw = json.loads(_read(path))
         except (OSError, ValueError):
             cfg.is_new = not path.exists()
             return cfg
@@ -144,6 +158,8 @@ class AppConfig:
         if not isinstance(self.formats, list):
             self.formats = d.formats
         self.formats = [f for f in dict.fromkeys(self.formats) if f in core.FORMAT_KEYS] or d.formats
+        if self.language is not None and self.language not in list(core.LANGUAGE_NAMES):
+            self.language = None
         if self.theme not in THEMES:
             self.theme = d.theme
         if self.task not in core.TASKS:
@@ -236,7 +252,7 @@ class AppConfig:
         if not isinstance(values, dict):
             return False
         for k in self.PRESET_FIELDS:
-            if k in values:
+            if k in values and _fits(values[k], getattr(AppConfig, k, None)):
                 setattr(self, k, values[k])
         self._validate()
         return True
@@ -261,8 +277,11 @@ class AppConfig:
         try:
             path = config_dir() / "settings.json"
             tmp = path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
-            os.replace(tmp, path)               # never leave a half-written settings file
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(json.dumps(asdict(self), indent=2))
+                f.flush()
+                os.fsync(f.fileno())
+            core._move(tmp, path, 3)            # never leave a half-written settings file
         except OSError:
             pass
 

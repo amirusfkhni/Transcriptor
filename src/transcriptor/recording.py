@@ -510,7 +510,9 @@ def save_notes(media: Path, marks, active: str) -> None:
     try:
         path = _notes_path(media)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"marks": list(marks), "active": active}), encoding="utf-8")
+        tmp = path.with_suffix(".tmp")                    # a crash while writing leaves the earlier ones
+        tmp.write_text(json.dumps({"marks": list(marks), "active": active}), encoding="utf-8")
+        os.replace(tmp, path)
     except OSError:
         pass
 
@@ -531,6 +533,8 @@ def enrich(media: Path, outputs, you: str = "You", others: str = "Others") -> bo
     try:
         notes = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return False
+    if not isinstance(notes, dict):
         return False
     found = core.load_review(media, outputs)
     if not found or not found.segments:

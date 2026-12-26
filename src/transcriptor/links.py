@@ -5,6 +5,7 @@ sites that change their pages keep working without a new Transcriptor release. O
 is downloaded, in a format PyAV decodes directly: no ffmpeg needed.
 """
 
+import errno
 import os
 import re
 import subprocess
@@ -18,6 +19,7 @@ from . import core
 from .i18n import tr
 
 RELEASES = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
+HELPER_MB = {"win32": 23, "darwin": 36}   # about how big it is, for the progress shown
 UPDATE_EVERY = 24 * 3600                 # ask the helper to update itself at most once a day
 _URL = re.compile(r"^(https?://)?([\w-]+\.)+[a-z]{2,}(/\S*)?$", re.I)
 _PROGRESS = re.compile(r"\[download\]\s+([\d.]+)%")
@@ -76,34 +78,31 @@ def ensure_helper(progress: Callable[[int, int], None] | None = None,
                 pass
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
+    new = path.with_name(path.name + ".new")
+    done, total = [0], HELPER_MB.get(sys.platform, 40) << 20
     try:
-        wanted = _published_sum()
-        with core._open(RELEASES + helper_name(), timeout=60) as r, open(part, "wb") as f:
-            total, done = int(r.headers.get("Content-Length") or 0), 0
-            while True:
-                if cancel is not None and cancel.is_set():
-                    raise core.DownloadCancelled("Cancelled")
-                block = r.read(256 * 1024)
-                if not block:
-                    break
-                f.write(block)
-                done += len(block)
-                if progress:
-                    progress(done, total)
-        if done < 1_000_000 or (total and done != total):
-            raise LinkError(tr("The download of the link helper was cut off. Please try again."))
-        if core.sha256_of(part, cancel) != wanted:         # it is a program: run only what its makers published
-            part.unlink(missing_ok=True)
-            raise LinkError(tr("The link helper arrived damaged. Please try again."))
+        wanted = core._with_retries(_published_sum, cancel)
+        part = path.with_name(new.name + ".part")
+        done[0] = part.stat().st_size if part.exists() else 0
+
+        def on_bytes(n):
+            done[0] += n
+            if progress:
+                progress(min(max(done[0], 0), total), total)
+        core._with_retries(lambda: core._fetch(RELEASES + helper_name(), new, on_bytes, cancel, None, wanted),
+                           cancel, None, lambda: done[0])     # it is a program: only what its makers published
         if sys.platform != "win32":
-            part.chmod(0o755)
-        os.replace(part, path)
-    except core.DownloadCancelled:
-        part.unlink(missing_ok=True)
+            new.chmod(0o755)
+        core._move(new, path)
+    except (core.StopTranscription, LinkError):
         raise
-    except OSError as exc:
-        part.unlink(missing_ok=True)
+    except core.IncompleteDownload as exc:
+        raise LinkError(tr("The link helper arrived damaged. Please try again.") if "damaged" in str(exc) else
+                        tr("The download of the link helper was cut off. Please try again.")) from exc
+    except Exception as exc:
+        if getattr(exc, "errno", None) == errno.ENOSPC:
+            raise LinkError(tr("There isn't enough disk space for the helper that reads video links. Free some space "
+                               "and try again.")) from exc
         raise LinkError(tr("Could not download the helper that reads video links. Check your internet connection and try again.")) from exc
 
 
@@ -167,11 +166,8 @@ def _run(url, folder, args, on_progress, cancel, what="the audio") -> Path | Non
     except OSError as exc:
         raise LinkError(tr("The link helper could not be started.")) from exc
     title, path, errors = "", None, []
-    for line in proc.stdout:
+    for line in _lines(proc, cancel):
         line = line.strip()
-        if cancel is not None and cancel.is_set():
-            proc.kill()
-            raise core.DownloadCancelled("Cancelled")
         if line.startswith("title:"):
             title = line[6:]
             if on_progress:
@@ -198,6 +194,26 @@ def _run(url, folder, args, on_progress, cancel, what="the audio") -> Path | Non
             raise LinkError(tr("Could not reach that site. Check your internet connection and try again."))
         raise LinkError(tr("Could not get {what} from that link.").format(what=what) + (f" ({detail[:160]})" if detail else ""))
     return path
+
+
+def _lines(proc, cancel):
+    """What the helper prints, line by line. Stop works too while it is waiting for a site and prints nothing."""
+    over = threading.Event()
+
+    def watch():
+        while not over.wait(0.1):
+            if cancel is not None and cancel.is_set():
+                proc.kill()
+                return
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        yield from proc.stdout
+    finally:
+        over.set()
+        proc.stdout.close()
+    if cancel is not None and cancel.is_set():
+        proc.wait()
+        raise core.DownloadCancelled("Cancelled")
 
 
 def default_folder() -> Path:
