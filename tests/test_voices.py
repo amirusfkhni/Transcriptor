@@ -251,6 +251,7 @@ def test_naming_offers_to_remember_and_never_does_so_by_itself(review, monkeypat
 
 def test_settings_list_the_people_and_ask_when_turned_off(window, data, monkeypatch):
     from PySide6.QtWidgets import QMessageBox, QPushButton
+
     from transcriptor.gui import voice_widgets
     panel = window.settings_panel
     assert not window.cfg.remember_voices and not panel.voices.isChecked()        # off by default

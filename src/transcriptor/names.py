@@ -346,7 +346,7 @@ def hidden_copy(pairs: dict, segments, words=None, speakers=None, meta: dict | N
         out_words.append(_splice_words(t, own, cuts[i]) if own else None)
         out_who.append(speakers[i] if speakers and i < len(speakers) else 0)
     keep = {k: meta[k] for k in ("language", "duration", "task") if meta.get(k)}
-    if called := core.speaker_names(meta):
+    if called := core.speaker_names(meta, marked=False):
         keep["speaker_names"] = {k: hider.hide(normal(v)) for k, v in called.items()}
     keep["file"] = hider.hide_in_name(name) + ".x"               # the documents' title is the name without its ending
     for i, own in enumerate(out_words):                          # never a name in the words that isn't in the text

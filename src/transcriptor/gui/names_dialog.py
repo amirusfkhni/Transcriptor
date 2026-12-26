@@ -137,7 +137,7 @@ class NamesDialog(_Dialog):
         self.src, self.cfg, self.outputs = source, cfg, [Path(p) for p in outputs]
         self.lines = [t for _s, _e, t in source.segments]
         language = source.meta.get("language")
-        speakers = core.speaker_names(source.meta)
+        speakers = core.speaker_names(source.meta, marked=False)
         used = {str(w) for w in source.speakers or ()}
         self.model = NamesModel(names.find(self.lines, [n for k, n in speakers.items() if k in used], language), self)
 
