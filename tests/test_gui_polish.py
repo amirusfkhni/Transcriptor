@@ -149,13 +149,13 @@ def test_browsing_search_results_with_the_arrows(window, tmp_path):
 def test_a_large_library_is_searched_in_the_background(window, tmp_path, monkeypatch):
     library(tmp_path, 40)
     history._texts.clear()
-    real, on = core.load_transcript, []
+    real, on = history.text_of, []
 
-    def slow(outputs):
+    def slow(entry):
         on.append(threading.current_thread() is threading.main_thread())
         time.sleep(0.02)
-        return real(outputs)
-    monkeypatch.setattr(core, "load_transcript", slow)
+        return real(entry)
+    monkeypatch.setattr(history, "text_of", slow)
     model = window.history.model
     model.reload()
     t = time.monotonic()

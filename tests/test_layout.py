@@ -214,8 +214,10 @@ def test_buttons_with_only_a_picture_have_names(window):
     from PySide6.QtWidgets import QLineEdit
 
     from transcriptor.gui.widgets import IconButton
+    asks = window.review.voice_bar                         # its buttons get their words with the question
     nameless = [b.toolTip() or b._icon_name for b in window.findChildren(IconButton)
-                if not b.text() and not b.accessibleName() and not b.isHidden() and b is not window.review.banner_btn]
+                if not b.text() and not b.accessibleName() and not b.isHidden() and b is not window.review.banner_btn
+                and not asks.isAncestorOf(b)]
     assert not nameless
     assert not [f for f in window.findChildren(QLineEdit) if f.placeholderText() and not f.accessibleName()]
 

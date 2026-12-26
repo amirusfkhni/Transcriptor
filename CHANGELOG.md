@@ -50,6 +50,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - Damaged settings or a damaged line in the Library list no longer stop the app from opening.
 - Pressing Enter in the Models window no longer changes the model.
 - Long file names no longer push messages out of the window.
+- Marking a moment when the recording is missing marks the selected line, not 0:00, and removing one of two marks at the
+  same time leaves the other.
 - A mistyped email address no longer keeps a problem report from being sent, and the same error happening over and over no
   longer keeps opening the problem window. The Mac app keeps a log, so its reports can say what went wrong.
 - Ollama and LM Studio on this computer are reached directly when the system uses a proxy.
