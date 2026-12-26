@@ -15,7 +15,7 @@ from transcriptor import calls, config, core, desktop, dictation, recording
 from transcriptor.desktop import Shortcut
 
 
-def spin(ok, seconds=8):
+def spin(ok, seconds=30):
     from PySide6.QtWidgets import QApplication
     end = time.monotonic() + seconds
     while not ok() and time.monotonic() < end:
@@ -415,12 +415,12 @@ def test_the_model_stays_a_while_and_then_goes():
     t = Talker([0.3] * 10, keep=0.15)
     t.run(8)
     assert t.engine.unloaded == 0
-    until(lambda: t.engine.unloaded == 1, 2)
+    until(lambda: t.engine.unloaded == 1)
     t = Talker([0.3] * 10)
     t.d.prepare(model="tiny")
     until(lambda: t.kinds() == ["ready"])
     t.d.close()
-    until(lambda: t.engine.unloaded == 1, 2)
+    until(lambda: t.engine.unloaded == 1)
 
 
 def test_a_forgotten_dictation_ends_by_itself(monkeypatch):

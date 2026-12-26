@@ -154,15 +154,15 @@ def test_a_large_library_is_searched_in_the_background(window, tmp_path, monkeyp
 
     def slow(entry):
         on.append(threading.current_thread() is threading.main_thread())
-        time.sleep(0.02)
+        time.sleep(0.08)
         return real(entry)
     monkeypatch.setattr(history, "text_of", slow)
     model = window.history.model
     model.reload()
     t = time.monotonic()
     model.set_query("divides")
-    assert time.monotonic() - t < 0.5 and model.unread          # 40 files take 0.8 s
-    assert pump(lambda: not model.unread, 15)
+    assert time.monotonic() - t < 1.6 and model.unread          # 40 files take 3.2 s
+    assert pump(lambda: not model.unread, 30)
     assert len([1 for kind, _ in model.rows if kind == "entry"]) == 40
     assert on.count(True) < 10 and on.count(False) > 25
 

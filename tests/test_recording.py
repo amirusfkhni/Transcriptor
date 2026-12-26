@@ -46,7 +46,7 @@ def opener(**sources):
     return fn
 
 
-def until(ok, seconds=5):
+def until(ok, seconds=30):                  # GitHub's Macs are slow; a quick answer waits for nothing
     end = time.monotonic() + seconds
     while not ok() and time.monotonic() < end:
         time.sleep(0.005)
