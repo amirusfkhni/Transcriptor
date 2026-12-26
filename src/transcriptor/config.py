@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import APP_NAME, core
+from .desktop import Shortcut, default_shortcut
 
 THEMES = ("system", "light", "dark")
 PAUSE_LENGTHS = (0.3, 0.5, 1.0, 2.0, 3.0)
@@ -90,6 +91,18 @@ class AppConfig:
     online: str = ""                  # "" = on this computer, else an online.SERVICES key
     online_models: dict = field(default_factory=dict)     # online service -> model
     online_agreed: list = field(default_factory=list)     # services the user agreed to upload to
+    # beside other programs (Settings > Calls and dictation)
+    offer_calls: bool = False         # ask whether to record when a call seems to begin
+    call_never: dict = field(default_factory=dict)        # programs not to ask about: key -> name
+    call_tip: bool = False            # the Record window has mentioned that offer
+    dictate: bool = False             # the shortcut below types what is said into any program
+    dictate_keys: str = field(default_factory=default_shortcut)
+    dictate_code: int = -1            # the key's number on this keyboard (-1: go by its name)
+    dictate_hold: bool = True         # hold the keys while speaking; else press to start and to stop
+    dictate_mic: str = ""             # the microphone's id ("" = the default one)
+    dictate_language: str = ""        # "" = like the recordings, "auto" = detect, or a language
+    background: bool = False          # closing the window leaves an icon, and all this goes on
+    background_told: bool = False     # ...which was explained once
     # output
     formats: list = field(default_factory=lambda: ["txt"])
     out_dir: str = ""
@@ -205,6 +218,11 @@ class AppConfig:
                 setattr(self, name, "")
         if not self.name_pattern.strip():
             self.name_pattern = d.name_pattern
+        if not Shortcut.read(self.dictate_keys):
+            self.dictate_keys, self.dictate_code = d.dictate_keys, -1
+        if self.dictate_language not in ("", "auto", *core.LANGUAGE_NAMES):
+            self.dictate_language = ""
+        self.call_never = {str(k): v for k, v in self.call_never.items() if isinstance(v, str)}
         from .assistant import LOCAL_MODELS, SERVICES
         if self.assistant not in ("local", "account"):
             self.assistant = d.assistant

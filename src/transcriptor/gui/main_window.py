@@ -43,6 +43,7 @@ from ..config import AppConfig
 from ..i18n import here, keys, tr
 from . import icons, winfx
 from .assistant_view import Helper
+from .background import Background
 from .captions import Captions
 from .export_dialog import ExportDialog, Source
 from .history_panel import HistoryPanel
@@ -182,6 +183,7 @@ class MainWindow(QMainWindow):
         self.review.slider.setAccessibleName(tr("Position in the recording"))
 
         self.settings_panel.load(cfg)
+        self.background.refresh()
         self.model.default_engine = cfg.online
         self.updater = Updater(self, self.update_bar, self._unfinished)
         self.updater.checked.connect(self.settings_panel.say_update)
@@ -253,6 +255,10 @@ class MainWindow(QMainWindow):
         self.in_settings = False
         self.stage_fade = PageFade(self.stage)
         root.addWidget(self.stage, 1)
+
+        self.background = Background(self)
+        self.background.changed.connect(lambda: self.settings_panel.beside.show_state(self.background))
+        self.settings_panel.beside.attach(self.background)
 
         self.update_bar = UpdateBar(self)
         root.addWidget(self.update_bar)
@@ -804,6 +810,7 @@ class MainWindow(QMainWindow):
 
     def _on_settings_changed(self):
         self._sync_engine_default()
+        self.background.refresh()
         self._refresh_watch()
         self._attach_resume()
         self._update_summary()
@@ -1187,7 +1194,7 @@ class MainWindow(QMainWindow):
             self._idle_status()
 
     # -- recording ---------------------------------------------------------------- #
-    def record(self):
+    def record(self, what: str = ""):
         """Ask what to record, then begin. While recording, the button brings the panel back."""
         if self.recording.active or self.recording.saving:
             self.close_settings()
@@ -1195,15 +1202,20 @@ class MainWindow(QMainWindow):
             return
         idle = not self.runner.is_running()
         dlg = RecordDialog(self.cfg, self, live_ok=idle)
+        if isinstance(what, str) and what:                   # (a button hands over whether it is checked)
+            dlg.what.set_value(what)
+            dlg._refresh()
         ok = dlg.exec() == QDialog.Accepted
         title, folder = dlg.name.text(), dlg.folder
         dlg.deleteLater()
+        self.settings_panel.beside.load(self.cfg)            # the offer for calls can be turned on there
+        self.background.refresh()
         if ok:
             self.begin_recording(recording.new_path(folder, title), idle and self.cfg.record_live)
 
-    def begin_recording(self, path: Path, live_text: bool = True):
+    def begin_recording(self, path: Path, live_text: bool = True, what: str = ""):
         c = self.cfg
-        mic, system = WHAT[c.record_what]
+        mic, system = WHAT[what or c.record_what]
         text = None
         if live_text:
             from ..core import gpu_available
@@ -1228,10 +1240,12 @@ class MainWindow(QMainWindow):
             self.transcript.add_file(self._record_title)
         self.captions.clear()
         self.record_panel.begin()
+        self.background.recording_began()
         self._arrange()
 
     def _on_record_failed(self, reason: str):
         self.record_btn.setEnabled(True)
+        self.background.recording_ended()
         QMessageBox.warning(self, tr("Couldn't start recording"),
                             here(tr("Check that a microphone is connected, and that Windows lets apps use it: Settings › "
                                     "Privacy & security › Microphone."),
@@ -1240,6 +1254,7 @@ class MainWindow(QMainWindow):
 
     def _on_no_record_file(self, reason: str):
         self.record_btn.setEnabled(True)
+        self.background.recording_ended()
         QMessageBox.warning(self, tr("Couldn't start recording"),
                             tr("The recording can't be written there. Choose another folder in Record › Change.")
                             + f"\n\n({reason})")
@@ -1289,6 +1304,7 @@ class MainWindow(QMainWindow):
         self.recording.stop()
         self.captions.close()
         self.record_panel.finish()
+        self.background.recording_ended()
         self.transcript.clear_drafts()
         self._arrange()
         self.record_btn.setText(tr("Saving…"))
@@ -2424,6 +2440,9 @@ class MainWindow(QMainWindow):
             return
         if MAC:                                             # its Dock icon jumps once
             QApplication.alert(self)
+        if self.background.tray:                            # its icon is there already
+            self.background.notify(text, show)
+            return
         tray = QSystemTrayIcon(icons.app_icon(), self)
         tray.show()
         tray.messageClicked.connect(show)
@@ -2433,7 +2452,24 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(60000, tray.deleteLater)          # kept a while: the message can be clicked later
 
     # ================================================================= close == #
+    def close(self) -> bool:
+        """Really ends Transcriptor (to restart, for an update), also when closing the window only hides it."""
+        self.background.leaving = True
+        self.background.leaving = super().close()
+        return self.background.leaving
+
+    def close_window(self):
+        """What the window's own close button does."""
+        super().close()
+
     def closeEvent(self, e):
+        if self.background.stays():
+            e.ignore()
+            self.review.player.pause()
+            self._remember_window()
+            self.hide()
+            self.background.window_hidden()
+            return
         if self.reviewing and not self.review.confirm_leave():
             e.ignore()
             return
@@ -2458,6 +2494,7 @@ class MainWindow(QMainWindow):
                 tr("A video link is still being downloaded. Quit and cancel it?")) != QMessageBox.Yes:
             e.ignore()
             return
+        self.background.close()
         self.library.stop()
         self.captions.close()
         self.recording.abandon()
@@ -2467,9 +2504,12 @@ class MainWindow(QMainWindow):
         for worker in self._burning:
             worker.cancel.set()
         winfx.keep_awake(False)
+        self._remember_window()
+        e.accept()
+
+    def _remember_window(self):
         g = self.normalGeometry() if self.isMaximized() else self.geometry()
         self.cfg.maximized = self.isMaximized()
         self.cfg.window = [g.x(), g.y(), g.width(), g.height()]
         self._remember_split()
         self.cfg.save()
-        e.accept()

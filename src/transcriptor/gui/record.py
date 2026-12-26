@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core, live, macos, recording
+from .. import calls, core, live, macos, recording
 from ..i18n import here, tr
 from .theme import theme
 from .widgets import ComboBox, IconButton, Segmented, label
@@ -163,6 +163,17 @@ class RecordDialog(QDialog):
         root.addLayout(where)
         root.addWidget(label(tr("Tell everyone they are being recorded. In many places the law requires it."),
                              "warn", wrap=True))
+        self.tip = QWidget()                                     # said once: Settings has it from then on
+        tip = QHBoxLayout(self.tip)
+        tip.setContentsMargins(0, 2, 0, 0)
+        self.tip_text = label(tr("New: Transcriptor can offer to record when a call begins, in Zoom, Teams or your "
+                                 "browser."), "caption", wrap=True)
+        self.tip_on = IconButton(tr("Turn it on"), variant="link", color="accent")
+        self.tip_on.clicked.connect(self._offer_calls)
+        tip.addWidget(self.tip_text, 1)
+        tip.addWidget(self.tip_on)
+        root.addWidget(self.tip)
+        self.tip.setVisible(calls.available() and not cfg.offer_calls and not cfg.call_tip)
         root.addSpacing(6)
         row = QHBoxLayout()
         row.addStretch()
@@ -212,6 +223,11 @@ class RecordDialog(QDialog):
         self._check_access(ask=True)
         QDesktopServices.openUrl(QUrl(macos.SOUND_SETTINGS))
 
+    def _offer_calls(self):
+        self.cfg.offer_calls = True
+        self.tip_text.setText(tr("It is on. Settings › Calls and dictation turns it off again."))
+        self.tip_on.hide()
+
     def _listen(self):
         """Hears the chosen microphone while this window is open, to show that it works."""
         if self.listener:
@@ -230,6 +246,9 @@ class RecordDialog(QDialog):
             self.heard.setText(tr("You are heard."))
 
     def done(self, result):
+        if not self.tip.isHidden():
+            self.cfg.call_tip = True
+            self.cfg.save()
         self._timer.stop()
         self._access.stop()
         if self.listener:

@@ -82,6 +82,13 @@ jobs:
           QT_QPA_PLATFORM: windows
           REQUIRE_REAL_FONTS: "1"
         run: python -m pytest -q tests/test_gui_features.py -k "fit_their_buttons or taskbar_com"
+      - name: The shortcut, typing and who uses the microphone, on a real Windows desktop
+        continue-on-error: true            # tells us how it went; needs a desktop a build machine may not give
+        timeout-minutes: 3
+        env:
+          QT_QPA_PLATFORM: windows
+          PYTHONIOENCODING: utf-8
+        run: python scripts/desktop-check.py
 
   build:
     needs: test

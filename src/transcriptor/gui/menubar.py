@@ -48,7 +48,7 @@ class MenuBar(QMenuBar):
         take(file, tr("Export…"), "Ctrl+E")
         add(file, tr("Convert a Transcript or Subtitle File…"), window.convert_file)
         file.addSeparator()
-        add(file, tr("Close Window"), window.close, "Ctrl+W")
+        add(file, tr("Close Window"), window.close_window, "Ctrl+W")
         # macOS moves these two to the Transcriptor menu
         take(file, tr("Settings…"), "Ctrl+,", QAction.MenuRole.PreferencesRole)
         add(file, tr("About Transcriptor"), lambda: window.open_settings("about"), role=QAction.MenuRole.AboutRole)

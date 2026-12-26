@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from .. import REPO_URL, __version__, assistant, core, i18n, keys, online, speakers, updates
 from ..config import AppConfig, config_dir
 from ..i18n import here, tr
-from . import icons
+from . import background_page, icons
 from .widgets import (
     AccentSwatches,
     ChipGroup,
@@ -113,7 +113,8 @@ class SettingsPanel(QFrame):
     closed = Signal()
 
     SECTIONS = {"transcription": (tr("Transcription"), "wave"), "accuracy": (tr("Accuracy"), "target"),
-                "output": (tr("Files"), "file-audio"), "assistant": (tr("Assistant"), "sparkle"),
+                "output": (tr("Files"), "file-audio"), "beside": (tr("Calls and dictation"), "mic"),
+                "assistant": (tr("Assistant"), "sparkle"),
                 "general": (tr("General"), "sliders"), "appearance": (tr("Appearance"), "palette"),
                 "about": (tr("About"), "info")}
 
@@ -153,8 +154,9 @@ class SettingsPanel(QFrame):
         self._col.addWidget(self.lock_note)
         self.lock_note.hide()
         self._pages = {}
+        self.beside = background_page.BackgroundPage(self.changed.emit)
         for key, groups in (("transcription", self._transcription()), ("accuracy", self._accuracy()),
-                            ("output", self._output()), ("assistant", self._assistant()),
+                            ("output", self._output()), ("beside", self.beside.groups), ("assistant", self._assistant()),
                             ("general", self._general()), ("appearance", self._appearance()),
                             ("about", self._about())):
             self._pages[key] = self._page(self.SECTIONS[key][0], groups)
@@ -190,6 +192,7 @@ class SettingsPanel(QFrame):
             b.clicked.connect(lambda _=False, k=key: self.show_section(k))
             side.addWidget(b)
             self._side[key] = b
+        self._side["beside"].setVisible(background_page.available())
         side.addStretch()
         return side
 
@@ -228,6 +231,7 @@ class SettingsPanel(QFrame):
             whole = bool(words) and all(w in self.SECTIONS[key][0].casefold() for w in words)
             found = [g.match([] if whole else words) for g in page.groups]
             on = any(found) if words else key == self.section
+            on = on and (key != "beside" or background_page.available())
             page.setVisible(on)
             any_found = any_found or on
             self._side[key].setChecked(not words and key == self.section)
@@ -652,6 +656,7 @@ class SettingsPanel(QFrame):
             w.blockSignals(False)
         self._ai_load()
         self._online_load()
+        self.beside.load(cfg)
         self._fill_presets()
         self.appearance.set_value(cfg.theme)
         self.accent.set_value(cfg.accent)

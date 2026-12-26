@@ -346,6 +346,7 @@ QSlider::handle:horizontal:disabled {{ background: {t.text_disabled}; }}
 
 #Toast {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 10px; }}
 #Toast QLabel {{ font-size: 14px; }}
+#Floating {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 12px; }}
 
 QDialog, QMessageBox {{ background: {t.window}; }}
 QMessageBox {{ background: {t.surface}; }}

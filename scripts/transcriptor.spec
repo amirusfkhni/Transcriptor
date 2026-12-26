@@ -154,7 +154,7 @@ if MAC:
             "NSHighResolutionCapable": True,
             "NSRequiresAquaSystemAppearance": False,      # follows Light and Dark mode
             "NSHumanReadableCopyright": "MIT License",
-            "NSMicrophoneUsageDescription": "Transcriptor uses the microphone when you press Record. "
+            "NSMicrophoneUsageDescription": "Transcriptor uses the microphone when you press Record or your dictation shortcut. "
                                             "Recordings stay on this Mac.",
             "CFBundleDocumentTypes": [{
                 "CFBundleTypeName": "Audio and video",
