@@ -114,7 +114,15 @@ def open_source(kind: str, device: str = ""):
         if device:
             source = next((m for m in sc.all_microphones() if str(m.id) == device), None)
         source = source or sc.default_microphone()
-    return source.recorder(samplerate=RATE, blocksize=BLOCK // 2)
+    if sys.platform != "darwin":
+        return source.recorder(samplerate=RATE, blocksize=BLOCK // 2)
+    refused = None
+    for size in (512, None, 256, 1024, 4096):            # a Mac takes 512 at most, unless the microphone says otherwise
+        try:                                             # (None: what it uses now)
+            return source.recorder(samplerate=RATE, blocksize=size)
+        except TypeError as exc:
+            refused = exc
+    raise OSError(str(refused))
 
 
 # --------------------------------------------------------------------------- #

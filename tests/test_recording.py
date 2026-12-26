@@ -53,6 +53,28 @@ def until(ok, seconds=30):                  # GitHub's Macs are slow; a quick an
     assert ok()
 
 
+def test_a_mac_microphone_is_asked_for_blocks_it_can_give(monkeypatch):
+    asked = []
+
+    class Microphone:
+        id, most = "a", 512
+
+        def recorder(self, samplerate, blocksize=None):
+            asked.append(blocksize)
+            if (blocksize or 480) > self.most:
+                raise TypeError("blocksize must be between 14.0 and 512")
+            return "open"
+    mic = Microphone()
+    monkeypatch.setattr(recording, "_soundcard", lambda: SimpleNamespace(all_microphones=lambda: [mic], default_microphone=lambda: mic))
+    monkeypatch.setattr(recording.sys, "platform", "darwin")
+    assert recording.open_source(recording.MIC) == "open" and asked == [512]
+    mic.most = 480
+    assert recording.open_source(recording.MIC, "a") == "open" and asked[-1] is None
+    mic.most = 0
+    with pytest.raises(OSError, match="blocksize"):
+        recording.open_source(recording.MIC)
+
+
 def test_two_sources_become_one_file_that_is_whole_at_every_moment(tmp_path):
     rec = recording.Recorder(tmp_path / "call.m4a", "", True,
                              opener=opener(mic=Source([0.2] * 20 + [0.0]), system=Source([0.0] * 20 + [0.3])))

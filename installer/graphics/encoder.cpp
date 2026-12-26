@@ -16,6 +16,8 @@
 #include "ggml-cpu.h"
 #ifdef __APPLE__
 #include "ggml-metal.h"
+#include <sys/sysctl.h>
+extern "C" void * MTLCreateSystemDefaultDevice(void);
 #else
 #include "ggml-vulkan.h"
 #endif
@@ -59,6 +61,18 @@ static ggml_backend_reg_t chips() {
 #endif
 }
 
+#ifdef __APPLE__
+// Every Apple Silicon Mac has one chip. Asking ggml would first prepare its whole Metal library, which
+// can take 20 seconds the first time.
+static int list() {
+    if (!MTLCreateSystemDefaultDevice()) return 0;
+    char name[128] = "Apple graphics";
+    size_t size = sizeof name;
+    sysctlbyname("machdep.cpu.brand_string", name, &size, nullptr, 0);
+    printf("0\tgpu\t0\t%s\n", name);
+    return 0;
+}
+#else
 static int list() {
     ggml_backend_reg_t reg = chips();
     for (size_t i = 0; reg && i < ggml_backend_reg_dev_count(reg); i++) {
@@ -70,6 +84,7 @@ static int list() {
     }
     return 0;
 }
+#endif
 
 // ------------------------------------------------------------------ the model file (CTranslate2's format)
 

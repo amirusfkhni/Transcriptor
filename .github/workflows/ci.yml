@@ -323,6 +323,11 @@ jobs:
       - name: The computer's sound is really recorded
         timeout-minutes: 3
         run: python scripts/mac-check.py --sound
+      - name: Whisper on the Mac's graphics chip
+        if: matrix.arch == 'apple-silicon'
+        continue-on-error: true            # a build machine only has a make-believe chip
+        timeout-minutes: 8
+        run: PYTHONPATH=src python scripts/graphics-check.py --chip
       - name: The app updates itself
         timeout-minutes: 15
         run: |

@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - Clearer focus rings and better contrast in dark mode, names for screen readers, and every shortcut on one page (`F1`).
 
 ### Fixed
+- **On a Mac, recording from a microphone works.** In 1.13 the microphone couldn't be opened.
 - **Stereo recordings whose two channels cancel each other out** are no longer transcribed as silence.
 - One file with a very long name, or on a drive that stopped answering, no longer ends the whole batch.
 - A damaged model download is always noticed and fetched again.

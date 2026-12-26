@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
 from pathlib import Path
@@ -49,6 +50,21 @@ def sound(app: Path) -> float | None:
     say(f"microphone: {macos.microphone_access()}  computer sound: {macos.sound_access()}")
     say(f"reduce motion: {macos.reduce_motion()}  performance cores: {macos.fast_cores()}")
     say(f"microphones: {recording.microphones()}")
+    heard = []
+
+    def microphone():
+        try:
+            with recording.open_source(recording.MIC) as source:
+                heard.append("opened")
+                heard.append(f"gave {len(source.record(48000))} of 48000 frames")
+        except Exception as exc:
+            heard.append(exc)
+    listening = threading.Thread(target=microphone, daemon=True)     # without permission it may never answer
+    listening.start()
+    listening.join(20)
+    say(f"microphone recording: {heard}")
+    if recording.microphones() and any(isinstance(h, Exception) for h in heard):
+        raise SystemExit("The microphone can't be opened")
     tone = Path(tempfile.mkdtemp()) / "tone.wav"
     with wave.open(str(tone), "wb") as w:
         w.setparams((1, 2, 48000, 0, "NONE", ""))

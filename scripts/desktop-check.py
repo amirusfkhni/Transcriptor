@@ -65,14 +65,21 @@ def microphone_users():
         return f"{there}; in use now: {calls._windows_users()}"
     from transcriptor import recording
     before = calls._mac_processes()
-    try:                                                             # our own use must show up, and be left out
-        with recording.open_source(recording.MIC) as source:
-            source.record(4800)
-            own = [listening for pid, _bundle, listening in calls._mac_processes() if pid == os.getpid()]
-            source.record(4800)
-        own = f"our own use of the microphone shows as {own}, reported {calls._mac_users()}"
-    except Exception as exc:
-        own = f"no microphone to try it with ({exc!r})"
+    said = ["the microphone never answered"]
+
+    def use():                                                       # our own use must show up, and be left out
+        try:
+            with recording.open_source(recording.MIC) as source:
+                source.record(4800)
+                own = [listening for pid, _bundle, listening in calls._mac_processes() if pid == os.getpid()]
+                source.record(4800)
+            said[0] = f"our own use of the microphone shows as {own}, reported {calls._mac_users()}"
+        except Exception as exc:
+            said[0] = f"no microphone to try it with ({exc!r})"
+    user = threading.Thread(target=use, daemon=True)
+    user.start()
+    user.join(15)
+    own = said[0]
     return f"{len(before)} programs listed, e.g. {[b for _p, b, _l in before if b][:3]}; {own}"
 
 
