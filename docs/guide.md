@@ -13,6 +13,7 @@
 - [Editing tools](#editing-tools)
 - [Summaries, questions and translations](#summaries-questions-and-translations)
 - [Speaker labels](#speaker-labels)
+- [Remembering voices](#remembering-voices)
 - [Video links](#video-links)
 - [Watching a folder](#watching-a-folder)
 - [Stop and resume](#stop-and-resume)
@@ -327,6 +328,29 @@ take turns. If labelling fails for any reason, the transcript is still saved, ju
 When two people talk within one line, the line is split where the voice changes. If you know how many people speak,
 choose the number: left to work it out, the app is often one off, mostly when someone says only a few words.
 
+## Remembering voices
+
+The app can suggest the names of people it has heard before. This is off until you turn on *Settings → Accuracy →
+Remember voices* (it appears when *Label speakers* is on).
+
+1. Open a transcript, choose *Edit → Name the speakers* and give the names. Above the transcript the app asks whether
+   to remember each voice. Nothing is remembered unless you press **Remember**. About 20 seconds of that person's
+   speech are needed.
+2. In later recordings, a voice that is clearly alike gets the name with a question mark, such as *Ana?*. The question
+   mark is in the saved files too, so a suggestion never passes for a fact.
+3. Open the transcript to check: press play to hear the voice, then **Yes** or **No**. *Yes* also makes that person's
+   voiceprint better. Then press **Save** to update the files.
+
+When the app isn't sure, it leaves *Speaker 1*. Suggestions can be wrong, mostly between people with similar voices
+recorded in the same room, so check them. A voice remembered from a clear recording may not be recognised on the phone.
+
+**Privacy.** What is kept is a voiceprint: a list of numbers that says how a voice sounds, not the sound itself. It can
+still identify a person, so it is personal data, and in many countries the law protects it specially: ask people before
+you remember their voice. Voiceprints stay in one file on this computer. They are never uploaded, and never part of
+transcripts, exports, logs or problem reports. In *Settings → Accuracy → Remembered voices* you can rename or forget one
+person, or forget everyone. When you turn the setting off, the app asks whether to delete them. If an update brings a
+different voice model, the old voiceprints are deleted and the app shows who to remember again.
+
 ## Video links
 
 Press `Ctrl+L` (or the arrow beside *Add files*, then *Video link…*), paste a link to a video on YouTube or most other video sites, and press
@@ -518,17 +542,18 @@ On Windows:
 | Settings, Library and logs | `%APPDATA%\Transcriptor` | `data\` next to the .exe |
 | Speech models | `%LOCALAPPDATA%\Transcriptor\models` (changeable in *Manage models*) | `data\models\` |
 | Speaker models and the link helper | `%LOCALAPPDATA%\Transcriptor\speakers` and `…\tools` | `data\speakers\`, `data\tools\` |
+| Remembered voices, if you use them | `%LOCALAPPDATA%\Transcriptor\voices` | `data\voices\` |
 | Assistant and translation models | `%LOCALAPPDATA%\Transcriptor\assistant` | `data\assistant\` |
 | Summaries, answers and translations | `%LOCALAPPDATA%\Transcriptor\assistant-results` | `data\assistant-results\` |
 | API keys for AI accounts | Windows Credential Manager | Windows Credential Manager |
 | Transcripts | next to each recording, or the folder you chose | same |
 
-The uninstaller offers to remove all this too: the models, your settings and saved API keys, and the Library with its
-folders, tags, summaries, answers and translations. A models folder you chose yourself stays. Your recordings and
+The uninstaller offers to remove all this too: the models, remembered voices, your settings and saved API keys, and the
+Library with its folders, tags, summaries, answers and translations. A models folder you chose yourself stays. Your recordings and
 transcripts are never touched.
 
 On a Mac, everything is in one folder, `~/Library/Application Support/Transcriptor` (in the Finder: *Go → Go to
-Folder…*), with the same subfolders: `models`, `speakers`, `tools`, `assistant` and `assistant-results`. API keys are in
+Folder…*), with the same subfolders: `models`, `speakers`, `voices`, `tools`, `assistant` and `assistant-results`. API keys are in
 your login keychain, and transcripts are next to each recording or in the folder you chose.
 
 ## Troubleshooting

@@ -95,6 +95,7 @@ src/transcriptor/
   assistant.py    summaries, questions and translation, here or online
   library.py      search by meaning and questions across the Library
   speakers.py     speaker labels (sherpa-onnx)
+  voices.py       remembered voices: voiceprints and whose voice it is
   documents.py    Word and PDF                exports.py     every other export format
   video.py        clips and subtitled videos  links.py       audio from video links (yt-dlp)
   history.py      what is in the Library      config.py      saved preferences

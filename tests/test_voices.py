@@ -50,7 +50,7 @@ def test_a_voiceprint_takes_only_what_fits(data):
     with pytest.raises(voices.VoiceError, match="doesn't sound like"):
         voices.remember("Ana", BEN)
     for i in range(8):
-        voices.remember("Ana", like((ANA, 1), (BEN, .3 * (i % 2)), (EVA, .1 * i)))
+        voices.remember("Ana", like((ANA, 1), (BEN, .4 * (i % 3 - 1)), (EVA, .4 * (i // 3 - 1))))
     assert len(voices.find("Ana").prints) == voices.KEEP
     voices.forget_all()
     with pytest.raises(voices.VoiceError):                                   # forgotten meanwhile: stays forgotten

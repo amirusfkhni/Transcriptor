@@ -37,6 +37,7 @@ transcriptor-cli                                        # no arguments: a short 
 | `--prompt` | Names and terms that help recognition. |
 | `--quality` | Search width: `fast`, `balanced` (default) or `accurate`. |
 | `--speakers` | Label who is talking. Add `--people N` if you know how many people speak. |
+| `--known-voices` | With `--speakers`: suggest the names of people whose voice is [remembered in the app](guide.md#remembering-voices). A suggested name ends in a question mark: `Ana?`. |
 | `--keep-all` | Keep lines that may have been made up over silence (they are left out by default). |
 | `--device` | `auto` (default), `cpu` or `cuda`. |
 | `--threads` | Processor threads. Default: automatic. |
