@@ -7,9 +7,11 @@ It types only into a window of its own. Each line says ok, FAILED, or why it cou
 Ends with an error if anything FAILED.
 """
 
+import ctypes
 import os
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -19,7 +21,7 @@ os.environ["TRANSCRIPTOR_CONFIG_DIR"] = tempfile.mkdtemp()
 
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QWidget  # noqa: E402
 
 from transcriptor import calls, desktop, macos  # noqa: E402
 
@@ -74,6 +76,16 @@ def microphone_users():
     return f"{len(before)} programs listed, e.g. {[b for _p, b, _l in before if b][:3]}; {own}"
 
 
+def keys_down() -> str:
+    """What Windows thinks is held: now, and as far as this thread's messages have come."""
+    if not WINDOWS:
+        return ""
+    lib, names = desktop._user32(), {"Shift": 0x10, "Ctrl": 0x11, "Alt": 0x12, "Space": 0x20}
+    lib.GetKeyState.restype = ctypes.c_int16
+    return (f"held now {[n for n, k in names.items() if lib.GetAsyncKeyState(k) & 0x8000]}, "
+            f"for this thread {[n for n, k in names.items() if lib.GetKeyState(k) & 0x8000]}")
+
+
 def tap(shortcut, held=0.3):
     """Presses the shortcut the way a keyboard does, holds it, and lets go."""
     if WINDOWS:
@@ -96,7 +108,13 @@ def tap(shortcut, held=0.3):
     for n in numbers:
         key(n, False)
         QTest.qWait(20)
-    QTest.qWait(int(held * 1000))
+    began, seen = time.monotonic(), []
+    while time.monotonic() - began < held:
+        if not seen or seen[-1][1] != keys_down():
+            seen.append((round(time.monotonic() - began, 2), keys_down()))
+        QTest.qWait(10)
+    if WINDOWS:
+        say(f"  while held: {seen}")
     for n in reversed(numbers):
         key(n, True)
         QTest.qWait(20)
@@ -117,14 +135,52 @@ def shortcut():
         tap(wanted)
         if not wait(lambda: len(heard) == 2, 3):
             raise AssertionError(f"registered, but pressing it gave {heard}")
-        return f"pressed, held for {heard[1][1] - heard[0][1]:.2f} s (0.3 meant) and let go"
+        long = heard[1][1] - heard[0][1]
+        assert 0.25 < long < 1, f"held for {long:.2f} s, 0.3 meant"
+        return f"pressed, held for {long:.2f} s (0.3 meant) and let go"
     finally:
         key.stop()
         desktop.Hotkey(wanted, None, None).stop()                    # free again
 
 
+class Field(QLineEdit):
+    """Remembers what reached it, for when something didn't."""
+
+    def __init__(self):
+        super().__init__()
+        self.got = []
+
+    def keyPressEvent(self, e):
+        self.got.append((e.text(), e.modifiers().value, e.nativeVirtualKey()))
+        super().keyPressEvent(e)
+
+
+def native_typing():
+    """Into a text box of Windows itself, as in Notepad."""
+    if not WINDOWS:
+        return "only on Windows"
+    lib, ptr = desktop._user32(), ctypes.c_void_p
+    window = QWidget()
+    window.resize(500, 60)
+    window.show()
+    window.activateWindow()
+    if not wait(lambda: window.isActiveWindow() and desktop.front() == int(window.winId()), 6):
+        return "not tried: our window didn't come to the front"
+    lib.CreateWindowExW.restype = lib.SetFocus.restype = ptr
+    lib.CreateWindowExW.argtypes = [ctypes.c_uint32, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32, *[ctypes.c_int] * 4,
+                                    ptr, ptr, ptr, ptr]
+    lib.SetFocus.argtypes, lib.GetWindowTextW.argtypes = [ptr], [ptr, ctypes.c_wchar_p, ctypes.c_int]
+    edit = lib.CreateWindowExW(0, "EDIT", "", 0x50000080, 0, 0, 480, 40, int(window.winId()), None, None, None)
+    lib.SetFocus(edit)
+    box, text = [], ctypes.create_unicode_buffer(500)
+    threading.Thread(target=lambda: box.append(desktop.type_text(TEXT)), daemon=True).start()
+    wait(lambda: lib.GetWindowTextW(edit, text, 500) and box and len(text.value) >= len(TEXT))
+    assert box == [True] and text.value == TEXT, (box, text.value, keys_down())
+    return "typed into a Windows text box, letter for letter"
+
+
 def typing():
-    field = QLineEdit()
+    field = Field()
     field.setWindowTitle("Transcriptor desktop check")
     field.resize(500, 60)
     field.show()
@@ -140,11 +196,10 @@ def typing():
     if WINDOWS:
         assert not desktop._raised(os.getpid()), "our own program counts as out of reach"
         assert desktop.obstacle(front) == "", desktop.obstacle(front)
-    import threading
-    box = []
+    before, box = keys_down(), []
     threading.Thread(target=lambda: box.append(desktop.type_text(TEXT)), daemon=True).start()
     wait(lambda: box and len(field.text()) >= len(TEXT))
-    assert box == [True] and field.text() == TEXT, (box, field.text())
+    assert box == [True] and field.text() == TEXT, (box, field.text(), before, keys_down(), field.got[:8])
     return "typed into our own window, letter for letter"
 
 
@@ -176,7 +231,7 @@ def main() -> int:
 
     def run():
         nonlocal bad
-        for test in (microphone_users, shortcut, typing, floating):
+        for test in (microphone_users, typing, native_typing, shortcut, typing, floating):
             try:
                 say(f"{test.__name__.replace('_', ' ')}: ok, {test()}")
             except Exception as exc:
