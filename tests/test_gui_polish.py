@@ -1,6 +1,7 @@
 """Details of the window that were wrong once: what it says after a failure, places kept in lists,
 keyboard use, long names, colours that can be read, and nothing that makes it stand still."""
 
+import os
 import threading
 import time
 
@@ -219,7 +220,18 @@ def test_a_message_never_leaves_the_window(window, text):
     assert not button.isHidden() and button.geometry().right() <= toast.width()
 
 
+def real_letters():
+    """Widths mean nothing where there are no fonts (Qt's offscreen platform on Windows). CI also runs these
+    tests on the real Windows display."""
+    from transcriptor.gui.theme import pick_font_family
+    if pick_font_family() == "Sans Serif":
+        if os.environ.get("REQUIRE_REAL_FONTS"):
+            pytest.fail("no real UI font found, but this run must check the layout with one")
+        pytest.skip("no real UI font on this display platform")
+
+
 def test_the_library_buttons_fit_the_narrowest_list(window, tmp_path):
+    real_letters()
     entries = library(tmp_path, 2)
     window.resize(window.minimumSize())
     window.show()
@@ -293,6 +305,7 @@ def test_menu_icons_follow_the_theme(window):
 
 
 def test_the_shortcuts_page_fits_a_small_laptop(window):
+    real_letters()
     from transcriptor.gui.shortcuts import ShortcutsDialog
     size = ShortcutsDialog(window).sizeHint()
     assert size.width() <= 900 and size.height() <= 620

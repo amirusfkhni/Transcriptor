@@ -203,6 +203,7 @@ def test_export_remembers_the_pauses(window, finished, monkeypatch):  # noqa: F8
         pump(lambda: self.worker is None, 5)
         return 1
     monkeypatch.setattr(export_dialog.ExportDialog, "exec", run)
+    monkeypatch.setattr(export_dialog.QMessageBox, "question", lambda *a, **k: export_dialog.QMessageBox.Yes)  # replace it
     window.export_transcript()
     assert "friend. (.)" in media.with_suffix(".md").read_text(encoding="utf-8")
     window.export_transcript()
