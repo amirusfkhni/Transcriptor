@@ -4,6 +4,7 @@
 
 - [Adding recordings](#adding-recordings)
 - [Recording](#recording)
+- [Calls and dictation](#calls-and-dictation)
 - [Settings](#settings)
 - [Quality and models](#quality-and-models)
 - [Transcribing online](#transcribing-online)
@@ -76,12 +77,52 @@ recording waits in the queue until you press **Start online**: nothing is upload
 The sound is written to disk as it is recorded. If the app or the computer crashes, the recording is found and added
 to the queue the next time you open Transcriptor.
 
+## Calls and dictation
+
+Both are off until you turn them on in *Settings → Calls and dictation*. They work on Windows and on a Mac while
+Transcriptor is open.
+
+### Offer to record calls
+
+When a call begins in Zoom, Teams, Webex, Slack, WhatsApp, a browser or another program, a small window in the corner
+asks whether to record it:
+
+- **Record** starts an *Online call* recording: your microphone and the other people. Tell everyone. Press **Stop**
+  when the call is over.
+- **Not now** leaves this call alone.
+- **Never for this app** stops asking about that program. **Ask again** in Settings undoes it.
+
+Nothing is recorded until you press **Record**. Transcriptor only looks, every few seconds, at which programs are using
+the microphone. It doesn't listen, and it needs no new permission for this. A call that was already going on when you
+opened Transcriptor isn't offered.
+
+### Dictate into any program
+
+Click where you want the text, in an email or a document, hold the shortcut, speak, and let go. The text is typed there.
+The shortcut is `Ctrl+Alt+Space` on Windows and `⌃⇧Space` on a Mac; you can choose another, or press once to start and
+once to stop. You can also choose the microphone and the language you speak: choosing the language is quicker than
+detecting it.
+
+The text is made on your computer with a small, quick model (145 MB, downloaded once), so it is less exact than a
+transcript. A small window shows when it is listening and writing. If the text can't be typed, for example because you
+moved to another program or that program runs as administrator, it goes to the clipboard and the window says so. It is
+never typed into Transcriptor's own fields for keys and passwords.
+
+**On a Mac**, macOS lets a program type into others only when you allow it: click **Allow it…** and turn Transcriptor on
+under *System Settings → Privacy & Security → Accessibility*. Until then the text goes to the clipboard. After an update
+macOS may ask again: if Transcriptor is already in the list but can't type, remove it with **−** and allow it once more.
+
+### Keep running when I close the window
+
+With this on, closing the window leaves a small icon by the clock (in the menu bar on a Mac), so that calls and dictation
+keep working. **Quit** in the icon's menu closes Transcriptor completely.
+
 ## Settings
 
 The choices you change most are beside **Start**: quality, spoken language, formats and where transcripts are saved.
 
 Everything else is in **Settings**, at the bottom left (`Ctrl+,`), in sections: Transcription, Accuracy, Files,
-Assistant, General, Appearance and About. Not sure where something is? Type a word in **Search settings**, such as
+Calls and dictation, Assistant, General, Appearance and About. Not sure where something is? Type a word in **Search settings**, such as
 *noise* or *folder*, and only the settings about it are shown.
 
 **Saved settings**, under Transcription, switch everything in one click. Set things up for a kind of recording (say, Persian
@@ -107,6 +148,7 @@ Pick it from the list next time; the bin deletes it.
 | **Keep the computer awake** | Stops the computer from going to sleep in the middle of a long batch. |
 | **Notify me when done** | A desktop notification when a batch finishes while the window is in the background. |
 | **Watch a folder** | See [watching a folder](#watching-a-folder). |
+| **Calls and dictation** | See [calls and dictation](#calls-and-dictation). All off by default. |
 | **Appearance** | **Theme** (light, dark or the same as your computer), **Accent colour** and **Transcript text size**. |
 
 Transcription settings are locked while a batch runs. Press Stop to change them.
@@ -543,6 +585,10 @@ your login keychain, and transcripts are next to each recording or in the folder
   later: the link helper updates itself once a day.
 - **The transcript has odd repeated lines or text during music.** Make sure *Remove made-up text* is on. For
   difficult audio, try *Best* quality.
+- **The dictation shortcut does nothing.** Another program may use the same keys: choose others in *Settings → Calls and
+  dictation*. Transcriptor has to be open, or *Keep running when I close the window* on.
+- **Dictated text goes to the clipboard instead of being typed.** On a Mac, allow Transcriptor under *Accessibility*. On
+  Windows, it can't type into programs that run as administrator.
 - **A summary or translation fails with "not enough free memory".** Close other programs, or choose the
   **Standard** model in *Settings → Assistant*.
 - **"Couldn't reach Ollama" (or LM Studio).** Start it first, and check the address in *Settings → Assistant*.

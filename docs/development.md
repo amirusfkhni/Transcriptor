@@ -98,11 +98,15 @@ src/transcriptor/
   documents.py    Word and PDF                exports.py     every other export format
   video.py        clips and subtitled videos  links.py       audio from video links (yt-dlp)
   history.py      what is in the Library      config.py      saved preferences
+  calls.py        which programs use the microphone, and when that is a call
+  desktop.py      the shortcut heard everywhere, and typing into other programs (Windows and macOS)
+  dictation.py    from the shortcut to text
   cli.py          the command-line tool
   gui/            the PySide6 interface: main window, queue, Library, review and player, recording,
                   settings, theme and widgets
 tests/            pytest suite
-scripts/          build script, PyInstaller spec, icon and screenshot generators
+scripts/          build script, PyInstaller spec, icon and screenshot generators; desktop-check.py tries the
+                  shortcut and typing on a real Windows or Mac desktop
 installer/        Inno Setup script for the Windows installer
 licenses/         the licences of everything the download contains
 ```
