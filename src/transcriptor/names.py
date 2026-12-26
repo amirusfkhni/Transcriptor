@@ -35,7 +35,7 @@ _STARTERS = frozenset(
     "the a an and but or so because if when while then there here this that these those it he she we you they my your"
     " his her our their its what which who why how where well yes yeah no not oh ah um uh right now also just maybe"
     " actually basically sometimes however although though after before since until as at in on for from with to of by"
-    " do does did is are was were have has had can could would should will let let's thank thanks please hello hi good"
+    " do does did is are was were have has had can could would should let let's thank thanks please hello hi good"
     " great sure exactly like really some many most every all any both one two three first second another other people"
     " everyone everybody nobody something nothing anyway and-so once even still only more very it's that's there's he's"
     " she's we're they're you're don't didn't i'm we've you've they've what's who's how's welcome sorry absolutely"
