@@ -34,6 +34,7 @@ class TranscriptView(QTextEdit):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setReadOnly(True)
+        self.setAccessibleName(tr("Live transcript"))
         self.setFrameShape(QTextEdit.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.document().setDocumentMargin(18)

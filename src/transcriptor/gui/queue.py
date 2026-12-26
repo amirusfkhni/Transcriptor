@@ -53,6 +53,15 @@ class Item:
         self.pct = self.resume_pct if self.resume_at else 0.0
 
 
+def spoken_status(it: Item) -> str:
+    """What the row shows with colours and a bar, in words for a screen reader."""
+    if it.status == PENDING:
+        return tr("paused at {time}").format(time=core.format_clock(it.resume_at)) if it.resume_at else tr("waiting")
+    name = {RUNNING: tr("transcribing, {pct}%").format(pct=int(it.pct)), DONE: tr("done"), ERROR: tr("failed"),
+            SKIPPED: tr("skipped")}[it.status]
+    return f"{name}: {it.note}" if it.note and it.status in (ERROR, SKIPPED) else name
+
+
 def human_size(path: Path) -> str:
     try:
         n = float(path.stat().st_size)
@@ -88,6 +97,8 @@ class QueueModel(QAbstractListModel):
             return item
         if role == Qt.DisplayRole:
             return item.path.name
+        if role == Qt.AccessibleTextRole:
+            return f"{item.path.name}, {spoken_status(item)}"
         if role == Qt.ToolTipRole:
             tip = f"{item.path}\n{human_size(item.path)}"
             if item.status == DONE and item.outputs:
@@ -282,6 +293,13 @@ class ListenMixin:
             self.setToolTip(tr("Listen and correct") if row >= 0 else "")
             self.viewport().update()
 
+    def leaveEvent(self, e):
+        if self._hot_row >= 0:
+            self._hot_row = -1
+            self.setToolTip("")
+            self.viewport().update()
+        super().leaveEvent(e)
+
 
 class QueueDelegate(QStyledItemDelegate):
     ROW_H = 60
@@ -359,7 +377,7 @@ class QueueDelegate(QStyledItemDelegate):
         meta_font = self._font(base, 12)
         meta_w = QFontMetrics(meta_font).horizontalAdvance(meta) + 4
         p.setFont(meta_font)
-        p.setPen(QColor(t.text3))
+        p.setPen(QColor(t.text2 if selected else t.text3))
         p.drawText(m.rect(QRectF(right - meta_w, r.top() + 9, meta_w, 20)),
                    m.align(Qt.AlignRight | Qt.AlignVCenter), meta)
         # name
@@ -394,7 +412,7 @@ class QueueDelegate(QStyledItemDelegate):
             room = right - left - (LISTEN_ROOM if listen else 0)
             f = self._font(base, 12)
             p.setFont(f)
-            p.setPen(QColor(color))
+            p.setPen(QColor(t.text2 if selected and color == t.text3 else color))
             p.drawText(m.rect(QRectF(left, y2 - 4, room, 16)), m.align(Qt.AlignLeft | Qt.AlignVCenter),
                        QFontMetrics(f).elidedText(text, Qt.ElideRight, int(room)))
             if listen:
@@ -441,6 +459,7 @@ class QueueView(ListenMixin, QListView):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setAccessibleName(tr("Queue"))
         self.setItemDelegate(QueueDelegate(self))
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)

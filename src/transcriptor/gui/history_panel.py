@@ -1,13 +1,18 @@
 """The History tab: every file transcribed, newest first, grouped by day."""
 
+import contextlib
 import sys
+import threading
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import (
     QAbstractListModel,
+    QItemSelection,
+    QItemSelectionModel,
     QModelIndex,
+    QObject,
     QPoint,
     QPointF,
     QRectF,
@@ -77,8 +82,43 @@ def describe(e: history.Entry) -> str:
     return "  ·  ".join(parts)
 
 
+class _Reader(QObject):
+    """Reads transcripts for the search away from the window, which would stand still meanwhile:
+    a thousand long ones take ten seconds."""
+
+    more = Signal()                        # some were read
+    done = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.busy = False
+        self.done.connect(self._on_done)
+
+    def _on_done(self):
+        self.busy = False
+        self.more.emit()
+
+    def read(self, entries):
+        if self.busy:                      # what is still missing is asked for again when it's done
+            return
+        self.busy = True
+
+        def work():
+            told = time.monotonic()
+            with contextlib.suppress(RuntimeError):          # the window was closed
+                for e in entries:
+                    history.text_of(e)
+                    if time.monotonic() - told > 0.6:
+                        self.more.emit()
+                        told = time.monotonic()
+                self.done.emit()
+        threading.Thread(target=work, name="library-search", daemon=True).start()
+
+
 class HistoryModel(QAbstractListModel):
     """Rows are ("day", label) headers and ("entry", Entry) items."""
+
+    AT_ONCE = 0.06                         # seconds a search may read files before it goes on in the background
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -88,6 +128,10 @@ class HistoryModel(QAbstractListModel):
         self.folder = ""                   # show only this folder ("" = everything)
         self.hidden: set = set()           # entry ids to leave out (still shown in the queue)
         self.snippets: dict = {}           # entry id -> where the search words are in its transcript
+        self.unread: list = []             # entries whose words the search hasn't seen yet
+        self._until, self._read = 0.0, 0
+        self._reader = _Reader(self)
+        self._reader.more.connect(self._read_more)
 
     def rowCount(self, parent=QModelIndex()):
         return 0 if parent.isValid() else len(self.rows)
@@ -143,14 +187,29 @@ class HistoryModel(QAbstractListModel):
                 or any(rest in t for t in own):
             return True
         if len(rest) >= 3:
-            found = history.snippet(history.text_of(e), rest)
+            found = history.snippet(self._words(e), rest)
             if found:
                 self.snippets[e.id] = found
                 return True
         return False
 
-    def visible_entries(self):
-        self.snippets = {}
+    def _read_more(self):
+        """The background read some of the transcripts: list what they add."""
+        if self.query:
+            self._rebuild(wait=0)
+
+    def _words(self, e) -> str:
+        text = history.known_text(e)
+        if text is None and self._until and (self._read < 5 or time.monotonic() < self._until):
+            self._read += 1
+            text = history.text_of(e)
+        if text is None:
+            self.unread.append(e)
+        return text or ""
+
+    def visible_entries(self, wait: float = AT_ONCE):
+        self.snippets, self.unread = {}, []
+        self._until, self._read = time.monotonic() + wait if wait else 0, 0
         return [e for e in self.entries if e.id not in self.hidden and (not self.folder or e.folder == self.folder)
                 and self._matches(e)]
 
@@ -158,16 +217,18 @@ class HistoryModel(QAbstractListModel):
         """The words searched for inside transcripts, without #tags."""
         return " ".join(w for w in self.query.split() if not w.startswith("#"))
 
-    def _rebuild(self):
+    def _rebuild(self, wait: float = AT_ONCE):
         self.beginResetModel()
         self.rows, last = [], None
-        for e in self.visible_entries():
+        for e in self.visible_entries(wait):
             day = day_label(e.finished)
             if day != last:
                 self.rows.append(("day", day))
                 last = day
             self.rows.append(("entry", e))
         self.endResetModel()
+        if self.unread:
+            self._reader.read(self.unread)
 
     def entry_at(self, row: int):
         if 0 <= row < len(self.rows) and self.rows[row][0] == "entry":
@@ -229,8 +290,9 @@ class HistoryDelegate(QStyledItemDelegate):
         meta = core.format_duration(e.duration) if e.duration else ""
         meta_font = self._font(option.font, 12)
         meta_w = QFontMetrics(meta_font).horizontalAdvance(meta) + 4
+        quiet = QColor(t.text2 if selected else t.text3)
         p.setFont(meta_font)
-        p.setPen(QColor(t.text3))
+        p.setPen(quiet)
         p.drawText(m.rect(QRectF(right - meta_w, r.top() + 9, meta_w, 20)), m.align(Qt.AlignRight | Qt.AlignVCenter), meta)
 
         out = e.existing_output() or (e.output_paths[0] if e.outputs else Path(e.media))
@@ -255,7 +317,7 @@ class HistoryDelegate(QStyledItemDelegate):
         room = right - left - (LISTEN_ROOM if listen else 0)
         f = self._font(option.font, 12)
         p.setFont(f)
-        p.setPen(QColor(t.warning if missing else t.text3))
+        p.setPen(QColor(t.warning) if missing else quiet)
         p.drawText(m.rect(QRectF(left, r.top() + 29, room, 16)), m.align(Qt.AlignLeft | Qt.AlignVCenter),
                    QFontMetrics(f).elidedText(sub, Qt.ElideRight, int(room)))
         if listen:
@@ -271,6 +333,7 @@ class HistoryView(ListenMixin, QListView):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setAccessibleName(tr("Library"))
         self.setItemDelegate(HistoryDelegate(self))
         self.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
@@ -312,7 +375,7 @@ class HistoryView(ListenMixin, QListView):
         p = QPainter(self.viewport())
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.viewport().width(), self.viewport().height()
-        searching = bool(self.model().query)
+        searching, reading = bool(self.model().query), bool(self.model().unread)
         p.drawPixmap(int(w / 2 - 22), int(h / 2 - 74),
                      icons.pixmap("search" if searching else "clock", t.text3, 44, 1.5))
         f = self.font()
@@ -321,12 +384,13 @@ class HistoryView(ListenMixin, QListView):
         p.setFont(f)
         p.setPen(QColor(t.text2))
         p.drawText(QRectF(0, h / 2 - 16, w, 26), Qt.AlignCenter,
-                   tr("No matches") if searching else tr("Your Library is empty"))
+                   tr("Searching…") if reading else tr("No matches") if searching else tr("Your Library is empty"))
         f.setPixelSize(13)
         f.setWeight(QFont.Normal)
         p.setFont(f)
         p.setPen(QColor(t.text3))
         p.drawText(QRectF(24, h / 2 + 12, w - 48, 44), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap,
+                   tr("Looking inside your transcripts") if reading else
                    tr("Try other words, or fewer of them") if searching else
                    tr("Everything you transcribe is kept here"))
         p.end()
@@ -337,6 +401,7 @@ class HistoryPanel(QWidget):
 
     requeue = Signal(list)                 # media paths to transcribe again
     message = Signal(str, str)             # toast text, kind
+    removed = Signal(list)                 # entries taken out, so they can be put back
     renamed = Signal(object, list)         # recording, its transcript files under their new names
     ask_library = Signal(str)              # ask a question to the folder on show ("" = everything)
 
@@ -365,8 +430,8 @@ class HistoryPanel(QWidget):
 
         self.actions = QWidget()                   # for the recording selected
         bar = QHBoxLayout(self.actions)
-        bar.setContentsMargins(10, 8, 10, 12)
-        bar.setSpacing(6)
+        bar.setContentsMargins(8, 8, 8, 12)
+        bar.setSpacing(4)
         self.open_btn = IconButton(tr("Open file"), "external", size=15, color="text", tooltip=tr("Open the transcript in its own program"))
         self.out_btn = IconButton(tr("Folder"), "folder", size=15, color="text",
                                   tooltip=tr("Show the transcript in its folder"))
@@ -376,6 +441,7 @@ class HistoryPanel(QWidget):
         self.out_btn.clicked.connect(lambda: self.reveal_output())
         self.in_btn.clicked.connect(lambda: self.reveal_input())
         for b in (self.open_btn, self.out_btn, self.in_btn):
+            b.setProperty("square", "true")                 # all three fit the narrowest list
             bar.addWidget(b)
         bar.addStretch()
         col.addWidget(self.actions)
@@ -395,9 +461,33 @@ class HistoryPanel(QWidget):
         self.view.contextRequested.connect(self._show_menu)
         self.view.deleteRequested.connect(self.remove_selected)
         self.view.selectionModel().selectionChanged.connect(lambda *_: self._update_buttons())
+        self._kept = (set(), None)
+        self.model.modelAboutToBeReset.connect(self._keep_place)
+        self.model.modelReset.connect(self._back_to_place)
         self.model.modelReset.connect(self._update_buttons)
         self.model.modelReset.connect(self._fill_folders)
         self._update_buttons()
+
+    # -- the place in the list -------------------------------------------------------- #
+    def _keep_place(self):
+        """A tag, a rename or a finished file fills the list anew: remember what was selected."""
+        at = self.model.entry_at(self.view.currentIndex().row())
+        self._kept = ({e.id for e in self.selected()}, at.id if at else None)
+
+    def _back_to_place(self):
+        chosen, at = self._kept
+        sel, current = QItemSelection(), QModelIndex()
+        for row, (kind, e) in enumerate(self.model.rows):
+            if kind == "entry" and e.id in chosen:
+                sel.select(self.model.index(row), self.model.index(row))
+            if kind == "entry" and e.id == at:
+                current = self.model.index(row)
+        model = self.view.selectionModel()
+        model.blockSignals(True)                            # nothing new was chosen: don't open it again
+        model.setCurrentIndex(current, QItemSelectionModel.NoUpdate)
+        model.select(sel, QItemSelectionModel.ClearAndSelect)
+        model.blockSignals(False)
+        self.view.viewport().update()
 
     # -- folders -------------------------------------------------------------------- #
     def _fill_folders(self):
@@ -532,15 +622,24 @@ class HistoryPanel(QWidget):
         tags = history.clean_tags(text)
         for e in sel:
             e.tags = tags if len(sel) == 1 else list(dict.fromkeys((e.tags or []) + tags))
-            history.update(e)
+        history.update_many(sel)
         self.model.reload()
 
     def remove_selected(self):
         sel = self.selected()
-        if sel:
-            history.remove(e.id for e in sel)
-            library.forget(sel)
-            self.model.reload()
+        if not sel:
+            return
+        row = self.view.selectionModel().selectedRows()[0].row()
+        history.remove(e.id for e in sel)
+        library.forget(sel)
+        self.model.reload()
+        near = next((r for r in (*range(row, len(self.model.rows)), *range(row, -1, -1)) if self.model.entry_at(r)), -1)
+        self.view.selectionModel().setCurrentIndex(self.model.index(near), QItemSelectionModel.NoUpdate)   # arrows go on from here
+        self.removed.emit(sel)
+
+    def put_back(self, entries):
+        history.restore(entries)
+        self.model.reload()
 
     def clear(self):
         if not self.model.entries:

@@ -77,6 +77,7 @@ class LinkDialog(QDialog):
         root.addWidget(label(tr("Paste a link to a video or recording on YouTube or most other video sites. Only the audio is downloaded."), "muted", wrap=True))
         root.addSpacing(6)
         self.url = QLineEdit()
+        self.url.setAccessibleName(tr("Video link"))
         self.url.setPlaceholderText("https://…")
         self.url.setClearButtonEnabled(True)
         clip = QGuiApplication.clipboard().text().strip()

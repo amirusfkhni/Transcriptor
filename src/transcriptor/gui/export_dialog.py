@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QProgressBar,
     QVBoxLayout,
 )
@@ -87,6 +88,7 @@ class ExportDialog(QDialog):
         self.list = QListWidget()
         self.list.setObjectName("ExportList")
         self.list.setMinimumHeight(260)
+        self.list.setAccessibleName(tr("Kind of file"))
         self.can_video = bool(source.media and source.timed and video.has_video(source.media))
         for key, _suffix, name, desc in exports.EXPORTS + [(VIDEO, ".mp4", tr("Video with subtitles"), "")]:
             if key == VIDEO and not self.can_video:
@@ -116,6 +118,8 @@ class ExportDialog(QDialog):
         root.addWidget(label(tr("Save as"), "label"))
         row = QHBoxLayout()
         self.path = QLineEdit()
+        self.path.setAccessibleName(tr("Save as"))
+        self._agreed = ""                                # a file the user already said may be replaced
         browse = IconButton(tr("Browse"), "folder", size=16, color="text")
         browse.clicked.connect(self._browse)
         row.addWidget(self.path, 1)
@@ -193,6 +197,13 @@ class ExportDialog(QDialog):
                 name = name.removesuffix(" (subtitled)")
             self.path.setText(str(current.with_name(name + self._suffix(fmt))))
         self.status.setText(tr("Making the video takes about as long as playing it, or less.") if fmt == VIDEO else "")
+        self._fit()
+
+    def _fit(self):
+        """Tall enough for a long name, which takes two lines."""
+        if self.isVisible():
+            self.layout().activate()
+            self.setMinimumHeight(self.layout().totalHeightForWidth(self.width()))
 
     def _browse(self):
         fmt = self.fmt
@@ -201,11 +212,15 @@ class ExportDialog(QDialog):
             if not path.endswith(self._suffix(fmt)):
                 path += self._suffix(fmt)
             self.path.setText(path)
+            self._agreed = path                          # the system's own window has asked
 
     # -- exporting ------------------------------------------------------------------ #
     def export(self):
         out = Path(self.path.text().strip())
         if not self.path.text().strip():
+            return
+        if out.exists() and out != self.saved and str(out) != self._agreed and QMessageBox.question(
+                self, tr("Export"), tr("“{name}” already exists. Replace it?").format(name=out.name)) != QMessageBox.Yes:
             return
         fmt, src = self.fmt, self.src
         include_audio = self.audio.isVisible() and self.audio.isChecked()
@@ -277,4 +292,5 @@ class ExportDialog(QDialog):
 
     def showEvent(self, e):
         super().showEvent(e)
+        self._fit()
         self._style_titlebar()

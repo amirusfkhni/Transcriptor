@@ -135,6 +135,10 @@ class RecentRow(QAbstractButton):
             p.setPen(Qt.NoPen)
             p.setBrush(t.row_hover)
             p.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        if self.hasFocus():
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(t.accent_ring, 2))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 7, 7)
         p.drawPixmap(12, 9, icons.pixmap("file-audio", t.text3, 16, 1.7))
         f = self.font()
         f.setPixelSize(12)
@@ -191,7 +195,7 @@ class HomePage(QWidget):
         cards = QHBoxLayout()
         cards.setSpacing(12)
         for text, about, icon, color, tip, sig in (
-                (tr("Record"), tr("A lecture, meeting or call"), "mic", "danger", tr("Ctrl+Shift+R"), self.record),
+                (tr("Record"), tr("A lecture, meeting or call"), "mic", "record", tr("Ctrl+Shift+R"), self.record),
                 (tr("Video link"), tr("From YouTube and other sites"), "link", "accent", tr("Ctrl+L"), self.add_link),
                 (tr("Folder"), tr("Every recording in it"), "folder", "accent", tr("Ctrl+Shift+O"), self.add_folder)):
             card = ActionCard(text, about, icon, color, tip)

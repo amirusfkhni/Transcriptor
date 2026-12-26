@@ -532,16 +532,28 @@ class _Layouts:
 
     def __init__(self, view: "ReviewTable"):
         self.view = view
+        self._heights, self._font = {}, None
+
+    def height(self, text: str, width: float) -> float:
+        """How tall a line is. Remembered: a new theme or an edit asks again for every line."""
+        if self._font != self.view.font() or len(self._heights) > 20000:
+            self._heights, self._font = {}, QFont(self.view.font())
+        key = (text, width)
+        if key not in self._heights:
+            self._heights[key] = self.make(text, width)[1]
+        return self._heights[key]
 
     def make(self, text: str, width: float) -> tuple[QTextLayout, float]:
         layout = QTextLayout(text, self.view.font())
         opt = QTextOption()
         opt.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
-        opt.setTextDirection(Qt.RightToLeft if _rtl(text) else Qt.LeftToRight)
-        opt.setAlignment(Qt.AlignRight if _rtl(text) else Qt.AlignLeft)
+        rtl = _rtl(text)
+        opt.setTextDirection(Qt.RightToLeft if rtl else Qt.LeftToRight)
+        opt.setAlignment(Qt.AlignRight if rtl else Qt.AlignLeft)
         layout.setTextOption(opt)
         layout.beginLayout()
-        height, leading = 0.0, QFontMetricsF(self.view.font()).leading() + 3
+        fm = QFontMetricsF(self.view.font())
+        height, leading = 0.0, fm.leading() + 3
         while True:
             line = layout.createLine()
             if not line.isValid():
@@ -550,10 +562,12 @@ class _Layouts:
             line.setPosition(QPointF(0, height))
             height += line.height() + leading
         layout.endLayout()
-        return layout, max(height - leading, QFontMetricsF(self.view.font()).height())
+        return layout, max(height - leading, fm.height())
 
 
 def _rtl(text: str) -> bool:
+    if text.isascii():
+        return False
     from .. import documents
     return documents.is_rtl(text)
 
@@ -581,8 +595,11 @@ class TextDelegate(QStyledItemDelegate):
         return self._box(0, self.view.columnWidth(1), "")[1]
 
     def sizeHint(self, option, index):
-        _layout, height = self.layouts.make(index.data(), self._width())
-        return QSize(int(self._width()), int(height + 2 * PAD_Y + 1))
+        width = self._width()
+        return QSize(int(width), self.row_height(index.data(), width))
+
+    def row_height(self, text: str, width: float) -> int:
+        return int(self.layouts.height(text, width) + 2 * PAD_Y + 1)
 
     def paint(self, painter: QPainter, option, index):
         model: ReviewModel = index.model()
@@ -705,12 +722,12 @@ class TimeDelegate(QStyledItemDelegate):
     clicked = Signal(int)
 
     def sizeHint(self, option, index):
-        fm = QFontMetricsF(self._font(option))
-        model: ReviewModel = index.model()
-        lines = 2 if model.turn(index.row()) else 1
-        return QSize(70, int(lines * fm.height() + 2 * PAD_Y + 2))
+        return QSize(70, self.row_height(2 if index.model().turn(index.row()) else 1))
 
-    def _font(self, option):
+    def row_height(self, lines: int) -> int:
+        return int(lines * QFontMetricsF(self._font()).height() + 2 * PAD_Y + 2)
+
+    def _font(self, option=None):
         f = QFont(self.parent().font())
         f.setPixelSize(max(11, int(f.pixelSize() * 0.82)) if f.pixelSize() > 0 else 12)
         return f
@@ -857,6 +874,20 @@ class ReviewTable(QTableView):
         self.viewport().setCursor(Qt.PointingHandCursor)
         self._relayout = QTimer(self, singleShot=True, interval=60)
         self._relayout.timeout.connect(self.resizeRowsToContents)
+
+    def resizeRowsToContents(self):
+        """What Qt does, without asking about every cell through the model: a long recording has
+        thousands of lines, and the window stands still meanwhile."""
+        model = self.model()
+        if model is None:
+            return
+        times, texts = self.itemDelegateForColumn(0), self.itemDelegateForColumn(1)
+        beside = [0, 0] if self.isColumnHidden(0) else [times.row_height(1), times.row_height(2)]
+        width, least = texts._width(), self.verticalHeader().minimumSectionSize()
+        for row, line in enumerate(model.rows):
+            high = max(texts.row_height(line["text"], width), beside[bool(model.turn(row))], least)
+            if high != self.rowHeight(row):
+                self.setRowHeight(row, high)
 
     def keyPressEvent(self, e):
         index = self.currentIndex()
@@ -1473,7 +1504,7 @@ class ReviewView(QWidget):
             return
         self._fit_names()
         touched, self.model.touched = self.model.touched, set()
-        if touched is None:
+        if touched is None or len(touched) > 200:
             self.table.resizeRowsToContents()
         else:
             for row in touched:

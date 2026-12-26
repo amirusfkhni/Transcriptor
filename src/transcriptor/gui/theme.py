@@ -79,7 +79,7 @@ def make_tokens(dark: bool, accent: QColor) -> SimpleNamespace:
     # Keep the accent readable: darker on light surfaces, lighter on dark ones.
     a.setHslF(a.hslHueF() if a.hslHueF() >= 0 else 0.6, min(a.hslSaturationF(), 0.95),
               max(a.lightnessF(), 0.64) if dark else min(a.lightnessF(), 0.40))
-    page = QColor("#25272B" if dark else "#F4F5F7")
+    page = QColor("#2C2E33" if dark else "#F4F5F7")
     while contrast(a.toRgb(), page) < 4.6 and 0.05 < a.lightnessF() < 0.95:      # orange and teal need more
         a.setHslF(max(a.hslHueF(), 0), a.hslSaturationF(), a.lightnessF() + (0.01 if dark else -0.01))
     accent = a.toRgb()
@@ -93,26 +93,26 @@ def make_tokens(dark: bool, accent: QColor) -> SimpleNamespace:
             border="#34373D", divider="#31343A",
             control="#303339", control_hover="#393C43", control_pressed="#2A2C31",
             control_border="#454951", control_disabled="#282A2E",
-            text="#F2F3F5", text2="#C8CCD3", text3="#9DA3AD", text_disabled="#6A6F79",
+            text="#F2F3F5", text2="#C8CCD3", text3="#A3A9B3", text_disabled="#6A6F79",
             track="#42464E", sunken="#1D1F22", raised="#3A3D45", success="#6CCB5F", error="#FF99A4", warning="#F5CF5B",
-            danger="#C42B1C", danger_hover="#D8483A", danger_pressed="#A8271A",
-            row_hover=QColor(255, 255, 255, 14), sel_alpha=0.20)
+            danger="#C42B1C", danger_hover="#D23F31", danger_pressed="#A8271A", record="#FF6B5E",
+            row_hover=QColor(255, 255, 255, 14), sel_alpha=0.18)
     else:
         base = dict(
             window="#F4F5F7", surface="#FFFFFF", surface_alt="#F8F9FA",
             border="#E4E6EA", divider="#ECEEF1",
             control="#FFFFFF", control_hover="#F4F5F7", control_pressed="#EBEDF0",
             control_border="#D5D8DE", control_disabled="#F4F5F7",
-            text="#1A1C20", text2="#4C515A", text3="#686E79", text_disabled="#A9AEB8",
+            text="#1A1C20", text2="#4C515A", text3="#636974", text_disabled="#A9AEB8",
             track="#E2E5EA", sunken="#ECEEF2", raised="#FFFFFF", success="#107C10", error="#C42B1C", warning="#8A5200",
-            danger="#C42B1C", danger_hover="#B02418", danger_pressed="#962015",
-            row_hover=QColor(20, 30, 50, 11), sel_alpha=0.10)
+            danger="#C42B1C", danger_hover="#B02418", danger_pressed="#962015", record="#C42B1C",
+            row_hover=QColor(20, 30, 50, 11), sel_alpha=0.09)
     base.update(
         dark=dark,
         accent=accent.name(), accent_hover=hover.name(), accent_pressed=pressed.name(),
         on_accent=on_accent, accent_qcolor=accent,
         accent_soft=_alpha(accent, base["sel_alpha"]),
-        accent_ring=_alpha(accent, 0.55))
+        accent_ring=accent)                          # solid: a paler one is hard to see around a button
     return SimpleNamespace(**base)
 
 
@@ -273,7 +273,7 @@ QComboBox QAbstractItemView::item:selected {{ background: {css(t.accent_soft)}; 
 
 QMenu {{ background: {t.surface}; border: 1px solid {t.control_border}; border-radius: 8px; padding: 4px; }}
 QMenu::item {{ padding: 7px 28px 7px 12px; border-radius: 5px; margin: 1px 2px; }}
-QMenu::item:selected {{ background: {css(t.row_hover)}; }}
+QMenu::item:selected {{ background: {css(t.accent_soft)}; }}
 QMenu::item:disabled {{ color: {t.text_disabled}; }}
 QMenu::icon {{ padding-left: 8px; }}
 QMenu::separator {{ height: 1px; background: {t.divider}; margin: 4px 8px; }}
@@ -315,6 +315,7 @@ QSlider::sub-page:horizontal {{ background: {t.accent}; border-radius: 2px; marg
 QSlider::handle:horizontal {{ width: 14px; height: 14px; margin: -5px 0; border-radius: 7px;
     background: {t.accent}; border: 2px solid {t.surface}; }}
 QSlider::handle:horizontal:hover {{ background: {t.accent_hover}; }}
+QSlider::handle:horizontal:focus {{ border: 2px solid {t.text}; }}
 QSlider::groove:horizontal:disabled {{ background: {t.control_disabled}; }}
 QSlider::sub-page:horizontal:disabled {{ background: {t.control_disabled}; }}
 QSlider::handle:horizontal:disabled {{ background: {t.text_disabled}; }}
@@ -376,7 +377,9 @@ class ThemeManager(QObject):
         self.t = make_tokens(self.dark, self.accent)
         arrow = icons.write_support_icons(self._asset_dir, self.t.text2)
         check = icons.write_support_icons(self._asset_dir, self.t.on_accent, "check")
-        app.setStyleSheet(build_qss(self.t, self.font_family, arrow, check))
+        qss = build_qss(self.t, self.font_family, arrow, check)
+        if qss != app.styleSheet():                    # half a second of work: not for the same look again
+            app.setStyleSheet(qss)
         self._apply_palette(app)
         self.changed.emit()
 

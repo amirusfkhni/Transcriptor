@@ -179,7 +179,7 @@ class NavButton(QAbstractButton):
     """One place in the bar on the left: an icon above its name."""
 
     def __init__(self, text, icon, tooltip="", color="", parent=None):
-        """color: for an action rather than a place, e.g. "danger" for Record."""
+        """color: for an action rather than a place, e.g. "record" for Record."""
         super().__init__(parent)
         self.setText(text)
         self._icon, self._color = icon, color
@@ -299,11 +299,22 @@ class Menu(QMenu):
         super().__init__(parent)
         self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self._icons = []                              # (action, icon name): in the colours of the theme it opens in
+        self.aboutToShow.connect(self._paint_icons)
+
+    def _paint_icons(self):
+        for act, name in self._icons:
+            act.setIcon(icons.icon(name, theme.t.text2, 16))
+
+    def set_icon(self, act, name: str):
+        self._icons.append((act, name))
+        act.setIcon(icons.icon(name, theme.t.text2, 16))
 
     def add(self, text, callback, icon="", shortcut="", enabled=True):
+        text = text.replace("&", "&&")                       # a folder's name, not a key to press
         act = self.addAction(f"{text}\t{shortcut}" if shortcut else text)
         if icon:
-            act.setIcon(icons.icon(icon, theme.t.text2, 16))
+            self.set_icon(act, icon)
         act.setEnabled(enabled)
         act.triggered.connect(lambda *_: callback())
         return act
@@ -822,13 +833,13 @@ def label(text="", role="", wrap=False, parent=None) -> QLabel:
 
 
 class ElidedLabel(QLabel):
-    """A one-line label that shortens its text in the middle when there isn't room, instead of clipping it."""
+    """A one-line label that shortens its text when there isn't room, instead of clipping it."""
 
-    def __init__(self, text="", role="", parent=None):
+    def __init__(self, text="", role="", parent=None, elide=Qt.ElideMiddle):
         super().__init__(parent)
         if role:
             self.setProperty("role", role)
-        self._full = text
+        self._full, self._tip, self._elide = text, "", elide
         self.setMinimumWidth(40)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
         super().setText(text)
@@ -855,9 +866,14 @@ class ElidedLabel(QLabel):
         self._fit()
 
     def _fit(self):
-        shown = self.fontMetrics().elidedText(self._full, Qt.ElideMiddle, max(self.width(), 40))
+        room = self.contentsRect().width() - 2 * self.margin()
+        shown = self.fontMetrics().elidedText(self._full, self._elide, max(room, 30))
         if shown != super().text():
             super().setText(shown)
+        tip = self._full if shown != self._full else ""        # shortened: the whole text is in the tooltip
+        if self.toolTip() == self._tip and tip != self._tip:   # unless it has a tooltip of its own
+            self.setToolTip(tip)
+            self._tip = tip
 
 
 class Toast(QFrame):
@@ -902,9 +918,8 @@ class Toast(QFrame):
         color = {"info": theme.t.accent, "ok": theme.t.success, "error": theme.t.error}[kind]
         glyph = {"info": "info", "ok": "check", "error": "alert"}[kind]
         self._icon.setPixmap(icons.pixmap(glyph, color, 18, 2.0))
-        self._text.setText("\u200e" + text)             # left to right, also around a Persian file name
-        self.adjustSize()
         p = self.parentWidget()
+        self._fit("\u200e" + text, p.width() - 32)      # left to right, also around a Persian file name
         bottom = min([p.height()] + [y for w in self.avoid if w.isVisible()
                                      and (y := w.mapTo(p, QPoint(0, 0)).y()) > p.height() / 2])
         self.move((p.width() - self.width()) // 2, bottom - self.height() - 14)
@@ -917,6 +932,24 @@ class Toast(QFrame):
         self._hiding = False
         self._fade.start()
         self._timer.start(ms)
+
+    def _fit(self, text: str, room: int):
+        """No wider than the window: long messages wrap, and very long names are shortened."""
+        self._text.ensurePolished()
+        fm, gaps = self._text.fontMetrics(), self.layout().contentsMargins()
+        room -= gaps.left() + gaps.right() + 18 + self.layout().spacing() + 2
+        if not self._action.isHidden():
+            room -= self._action.sizeHint().width() + self.layout().spacing()
+        room = max(min(room, 620), 120)
+        text = "\n".join(" ".join(fm.elidedText(w, Qt.ElideMiddle, room) for w in line.split(" "))
+                         for line in text.split("\n"))
+        wide = max(fm.horizontalAdvance(line) for line in text.split("\n")) + 4
+        self._text.setText(text)
+        self._text.setWordWrap(wide > room)
+        self._text.setFixedWidth(min(wide, room))
+        self._text.setFixedHeight(self._text.heightForWidth(room) if wide > room else self._text.sizeHint().height())
+        self.layout().activate()
+        self.resize(self.sizeHint())
 
     def _fade_out(self):
         self._hiding = True

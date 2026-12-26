@@ -142,6 +142,7 @@ class RecordDialog(QDialog):
         root.addSpacing(4)
         root.addWidget(label(tr("Name (optional)"), "label"))
         self.name = QLineEdit()
+        self.name.setAccessibleName(tr("Name of the recording"))
         self.name.setPlaceholderText(tr("e.g. Cell biology, lecture 4"))
         root.addWidget(self.name)
         root.addSpacing(4)
@@ -420,7 +421,7 @@ class RecordPanel(QFrame):
             return
         self._blink = (self._blink + 1) % 16
         on = not rec.paused and self._blink < 10
-        self.dot.setStyleSheet(f"color: {theme.t.danger if on else theme.t.track};")
+        self.dot.setStyleSheet(f"color: {theme.t.record if on else theme.t.track};")
         self.time.setText(core.format_clock(rec.seconds))
         for kind, (_text, meter) in self.meters.items():
             level = rec.levels.get(kind, 0.0)
