@@ -73,6 +73,20 @@ def speaker_color(who: int, dark: bool) -> QColor:
     return QColor(SPEAKER_COLORS[(who - 1) % len(SPEAKER_COLORS)][dark])
 
 
+# The six label colours for highlights: their marks on a light and a dark page, and a name for each.
+# Behind the text goes the bright one, faint enough to read through (tests check it).
+LABEL_COLORS = {"yellow": ("#8A6500", "#F2CF4A"), "green": ("#0F6E3C", "#6FD39B"), "blue": ("#0B5CAD", "#7DB8F5"),
+                "purple": ("#7A35B0", "#C9A0F0"), "pink": ("#B3195E", "#F78FBC"), "orange": ("#B54300", "#F79A5B")}
+
+
+def label_color(key: str, dark: bool) -> QColor:
+    return QColor(LABEL_COLORS.get(key, LABEL_COLORS["yellow"])[dark])
+
+
+def label_tint(key: str, dark: bool) -> QColor:
+    return _alpha(label_color(key, True), 0.24 if dark else 0.38)
+
+
 def make_tokens(dark: bool, accent: QColor) -> SimpleNamespace:
     """All colours the UI uses, for one appearance."""
     a = accent.toHsl()
@@ -300,6 +314,16 @@ QListWidget#ExportList::item:hover, QListWidget#IssueList::item:hover {{ backgro
 QListWidget#ExportList::item:selected, QListWidget#IssueList::item:selected {{ background: {css(t.accent_soft)};
     color: {t.text}; }}
 QListWidget#ExportList::item:disabled {{ color: {t.text_disabled}; }}
+#NamesTable {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 8px; outline: 0;
+    selection-background-color: transparent; selection-color: {t.text}; }}
+#NamesTable::item {{ padding: 4px 8px; border: 0; }}
+#NamesTable::item:selected {{ background: {css(t.accent_soft)}; color: {t.text}; }}
+#NamesTable QLineEdit {{ padding: 2px 7px; }}
+#NamesTable QHeaderView, #NamesTable QHeaderView::section {{ background: transparent; border: 0; color: {t.text3};
+    font-size: 12px; font-weight: 600; padding: 0 3px; }}
+#NamesTable::indicator {{ width: 16px; height: 16px; border: 1px solid {t.text3}; border-radius: 4px;
+    background: {t.control}; }}
+#NamesTable::indicator:checked {{ background: {t.accent}; border: 1px solid {t.accent}; image: url({check}); }}
 #ReviewTable {{ background: transparent; border: 0; outline: 0; }}
 #ReviewTable {{ selection-background-color: transparent; selection-color: {t.text}; }}
 #TranslationTable {{ background: transparent; border: 0; outline: 0; }}

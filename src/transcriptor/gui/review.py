@@ -45,7 +45,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
-    QInputDialog,
     QMessageBox,
     QPlainTextEdit,
     QSlider,
@@ -63,8 +62,10 @@ from ..i18n import keys, keys_label, tr
 from . import icons
 from .assistant_view import SummaryPage, TranslationPage
 from .edit_dialogs import SpeakersDialog, SubtitleCheckDialog, TimesDialog, clock
+from .marks import HighlightsDialog, MarkDialog, dot
+from .names_dialog import NamesDialog
 from .player import RATES, AudioPlayer
-from .theme import speaker_color, theme
+from .theme import label_color, label_tint, speaker_color, theme
 from .widgets import ComboBox, Divider, IconButton, Menu, Pivot, label, wheel_steps
 
 PAD_X, PAD_Y = 10, 7                 # room around each line's text
@@ -80,20 +81,9 @@ def word_spans(text: str, words, start: float, end: float) -> list:
     """Where each word is in *text* and when it is said: (first char, end char, start, end).
     Uses the word timings while the text still matches them; otherwise (a corrected line, or
     a transcript without word timings) the line's time is shared out by word length."""
-    if words:
-        spans, pos = [], 0
-        for w in words:
-            w_start, w_end, word = w[0], w[1], w[2].strip()
-            if not word:
-                continue
-            i = text.find(word, pos)
-            if i < 0:
-                break
-            spans.append((i, i + len(word), w_start, w_end))
-            pos = i + len(word)
-        else:
-            if spans:
-                return spans
+    placed = editing.place_words(text, words)
+    if placed:
+        return [(a, b, w[0], w[1]) for a, b, w in placed]
     tokens = [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
     if start < 0:
         return [(a, b, -1.0, -1.0) for a, b in tokens]
@@ -104,6 +94,11 @@ def word_spans(text: str, words, start: float, end: float) -> list:
         spans.append((a, b, t, t + step))
         t += step
     return spans
+
+
+def mark_text(mark: dict) -> str:
+    """A mark in a few words: its label and its note."""
+    return "  ·  ".join(x for x in (mark.get("label"), mark["note"]) if x) or tr("Marked")
 
 
 class ReviewModel(QAbstractTableModel):
@@ -137,6 +132,7 @@ class ReviewModel(QAbstractTableModel):
         self.current, self.word = -1, -1          # the line and word being played
         self.query = ""                           # text being searched for, highlighted
         self._spans = {}
+        self._marked = None
 
     # -- Qt model -------------------------------------------------------------- #
     def rowCount(self, parent=QModelIndex()):
@@ -152,9 +148,11 @@ class ReviewModel(QAbstractTableModel):
                 return core.format_clock(row["start"]) if row["start"] >= 0 else ""
             return row["text"]
         if role == Qt.ToolTipRole and index.column() == 0 and row["start"] >= 0:
-            notes = [f"{core.format_clock(m['at'])}  {m['note'] or tr('Marked')}" for m in self.moments_in(index.row())]
+            notes = [f"{core.format_clock(m['at'])}  {mark_text(m)}" for m in self.moments_in(index.row())]
             who = self.names.get(str(row["who"]))
             return "\n".join(([who] if who else []) + [tr("Play from here") + (tr("  ·  corrected") if self.corrected(index.row()) else "")] + notes)
+        if role == Qt.ToolTipRole and index.column() == 1 and any(m.get("label") for m in self.moments_in(index.row())):
+            return "\n".join(mark_text(m) for m in self.moments_in(index.row()))
         if role == Qt.ToolTipRole and index.column() == 1 and self.show_unsure and self.unsure(index.row()):
             return tr("Words underlined with dots may be wrong: Whisper wasn't sure of them. Click one to hear it.")
         return None
@@ -418,29 +416,58 @@ class ReviewModel(QAbstractTableModel):
     def speaker_ids(self) -> list:
         return sorted({r["who"] for r in self.rows if r["who"]})
 
-    # -- moments ----------------------------------------------------------------- #
+    # -- moments and highlights --------------------------------------------------- #
+    def _marks(self) -> tuple:
+        """(the marks in order, line -> its marks, label -> colour), worked out once per change."""
+        key = (self.meta.get("moments"), self.meta.get("labels"), self.starts)
+        if self._marked is None or any(a is not b for a, b in zip(key, self._marked[0], strict=True)):
+            marks, rows = editing.marks_of(self.meta), {}
+            for m in marks:
+                for row in editing.marked_lines(m, self.starts):
+                    rows.setdefault(row, []).append(m)
+            self._marked = key, (marks, rows, editing.labels_of(self.meta))
+        return self._marked[1]
+
     @property
     def moments(self) -> list:
-        m = self.meta.get("moments")
-        return sorted((x for x in m if isinstance(x, dict) and isinstance(x.get("at"), (int, float))),
-                      key=lambda x: x["at"]) if isinstance(m, list) else []
+        return list(self._marks()[0])
 
-    def add_moment(self, at: float, note: str):
-        self.remember()
-        self.meta["moments"] = self.moments + [{"at": round(at, 2), "note": note.strip()}]
-        self.layoutChanged.emit()
-        self.edited.emit()
+    @property
+    def labels(self) -> dict:
+        return dict(self._marks()[2])
 
-    def remove_moment(self, at: float):
-        self.remember()
-        self.meta["moments"] = [m for m in self.moments if abs(m["at"] - at) > 1e-3]
-        self.layoutChanged.emit()
-        self.edited.emit()
+    def mark_color(self, mark: dict) -> str:
+        """The colour of a mark's flag, as #rrggbb."""
+        name = mark.get("label")
+        return label_color(self._marks()[2][name], theme.dark).name() if name else theme.t.warning
 
     def moments_in(self, row: int) -> list:
-        lo = self.rows[row]["start"]
-        hi = self.rows[row + 1]["start"] if row + 1 < len(self.rows) else float("inf")
-        return [m for m in self.moments if lo - 1e-3 <= m["at"] < hi]
+        return self._marks()[1].get(row, [])
+
+    def _set_moments(self, marks: list, labels: dict | None = None):
+        self.remember()
+        self.meta["moments"] = marks
+        used = {m["label"] for m in marks if m.get("label")}
+        colors = {k: v for k, v in {**self.labels, **(labels or {})}.items() if k in used}
+        if colors or "labels" in self.meta:
+            self.meta["labels"] = colors
+        self.layoutChanged.emit()
+        self.edited.emit()
+
+    def add_moment(self, at: float, note: str, name: str = "", color: str = "", end: float | None = None):
+        mark = {"at": round(at, 2), "note": note.strip()}
+        if name:
+            mark["label"] = name
+        if end is not None:
+            mark["end"] = round(end, 2)
+        self._set_moments([*self.moments, mark], {name: color} if name and color else None)
+
+    def change_moment(self, mark: dict, note: str, name: str = "", color: str = ""):
+        new = {k: v for k, v in mark.items() if k != "label"} | {"note": note.strip()} | ({"label": name} if name else {})
+        self._set_moments([new if m is mark else m for m in self.moments], {name: color} if name and color else None)
+
+    def remove_moment(self, mark: dict):
+        self._set_moments([m for m in self.moments if m is not mark])
 
     def flags(self, index):
         base = Qt.ItemIsEnabled | Qt.ItemIsSelectable
@@ -595,6 +622,15 @@ class TextDelegate(QStyledItemDelegate):
         x, width = self._box(option.rect.x(), option.rect.width(), text)
         layout, _h = self.layouts.make(text, width)
         origin = QPointF(x, option.rect.y() + PAD_Y)
+        names = [m["label"] for m in model.moments_in(row) if m.get("label")]
+        if names:                                          # highlighted: its first label's colour behind the text
+            colors = model.labels
+            self._mark(painter, layout, origin, 0, len(text), label_tint(colors[names[0]], theme.dark))
+            painter.setPen(Qt.NoPen)
+            for i, name in enumerate(list(dict.fromkeys(names))[:3]):       # and a stripe for each
+                painter.setBrush(label_color(colors[name], theme.dark))
+                painter.drawRoundedRect(QRectF(option.rect.x() + 3 * i, option.rect.y() + PAD_Y, 2,
+                                               option.rect.height() - 2 * PAD_Y), 1, 1)
         if model.query:                                    # what Find is looking for
             for a, b in matching.spans(text, model.query):
                 self._mark(painter, layout, origin, a, b, QColor(255, 196, 0, 110))
@@ -730,10 +766,11 @@ class TimeDelegate(QStyledItemDelegate):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(t.accent))
             painter.drawEllipse(QPointF(option.rect.x() + 7, text_top + fm.height() / 2), 2.5, 2.5)
-        if model.moments_in(row):                         # a moment marked here: a flag before the time
+        marks = [m for m in model.moments_in(row) if row == editing.marked_lines(m, model.starts)[0]]
+        if marks:                                         # a moment marked here: a flag before the time
             x = r.right() - fm.horizontalAdvance(index.data() or "") - 16
             painter.drawPixmap(int(x), int(text_top + (fm.height() - 12) / 2),
-                               icons.pixmap("flag", t.warning, 12, 2.0))
+                               icons.pixmap("flag", model.mark_color(marks[0]), 12, 2.0))
         name = model.turn(row)
         if name:
             f.setWeight(QFont.DemiBold)
@@ -794,7 +831,8 @@ class SeekSlider(QSlider):
     """A time bar that jumps to where it is clicked (and can still be dragged from there), with a
     small mark at each moment the user noted."""
 
-    marks: list = []
+    marks: list = []                         # milliseconds
+    colors: list = []                        # and the colour of each
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -807,9 +845,9 @@ class SeekSlider(QSlider):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(theme.t.warning))
         span = groove.width() - handle.width()
-        for ms in self.marks:
+        for ms, color in zip(self.marks, self.colors, strict=True):
+            p.setBrush(QColor(color))
             x = groove.x() + handle.width() / 2 + span * min(max(ms / self.maximum(), 0), 1)
             p.drawRoundedRect(QRectF(x - 1.5, groove.center().y() - 8, 3, 5), 1.5, 1.5)
         p.end()
@@ -834,6 +872,7 @@ class ReviewTable(QTableView):
     space_pressed = Signal()                 # play / pause, like any player (Ctrl+Space works while typing)
     menu_requested = Signal(int, int, QPoint)    # row, character, where (right-click on a line)
     mark_pressed = Signal()                  # M: mark this moment
+    highlight_pressed = Signal()             # H: highlight the selected lines
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -862,6 +901,9 @@ class ReviewTable(QTableView):
             return
         if e.key() == Qt.Key_M and not e.modifiers() and self.state() != QAbstractItemView.EditingState:
             self.mark_pressed.emit()
+            return
+        if e.key() == Qt.Key_H and not e.modifiers() and self.state() != QAbstractItemView.EditingState:
+            self.highlight_pressed.emit()
             return
         if (e.key() in (Qt.Key_Return, Qt.Key_Enter) and index.isValid()
                 and self.state() != QAbstractItemView.EditingState):
@@ -1027,6 +1069,7 @@ class ReviewView(QWidget):
         self.table.space_pressed.connect(self.toggle_play)
         self.table.menu_requested.connect(self._line_menu)
         self.table.mark_pressed.connect(self.mark_moment)
+        self.table.highlight_pressed.connect(lambda: self.highlight(self.table.selected_rows()))
         self.table.zoom.connect(self.zoom.emit)
         self.back_to_line = IconButton(tr("Back to the playing line"), "arrow-down", variant="primary",
                                        color="on_accent", size=14, parent=self.table)
@@ -1393,6 +1436,8 @@ class ReviewView(QWidget):
     # -- view ------------------------------------------------------------------ #
     def _on_theme(self):
         """A new style sheet resets the table's font: put the chosen text size back."""
+        if self.model is not None:
+            self.slider.colors = [self.model.mark_color(m) for m in self.model.moments]
         if self._view:
             self._new_theme.start()
 
@@ -1462,7 +1507,9 @@ class ReviewView(QWidget):
     # -- correcting tools ---------------------------------------------------------- #
     def _changed(self):
         """After any edit: the save bar, undo buttons and the other tabs follow."""
-        self.slider.marks = [int(m["at"] * 1000) for m in self.model.moments] if self.model else []
+        moments = self.model.moments if self.model else []
+        self.slider.marks = [int(m["at"] * 1000) for m in moments]
+        self.slider.colors = [self.model.mark_color(m) for m in moments]
         self.slider.update()
         self._refresh_save()
         self._refresh_undo()
@@ -1540,10 +1587,12 @@ class ReviewView(QWidget):
         m.add(tr("Find and replace…"), self.replace_requested.emit, "search", tr("Ctrl+R"))
         m.add(tr("Remove filler words…"), self.remove_fillers, "wand")
         m.add(tr("Name the speakers…"), self.name_speakers, "edit", enabled=bool(self.model.speaker_ids()))
+        m.add(tr("Hide names…"), self.hide_names, "eye-off", enabled=bool(self.model.rows))
         act = m.add(tr("Underline words Whisper wasn't sure of"), self._toggle_unsure, "info")
         act.setCheckable(True)
         act.setChecked(self.model.show_unsure)
         m.addSeparator()
+        m.add(tr("Highlights and quotes…"), self.show_highlights, "flag", enabled=bool(self.model.moments))
         m.add(tr("Check the subtitles…"), self.check_subtitles, "check", enabled=self.model.timed)
         rows = self.table.selected_rows()
         m.add(tr("Save the selected lines as audio…") if len(rows) > 1 else tr("Save this line as audio…"),
@@ -1598,10 +1647,20 @@ class ReviewView(QWidget):
         m.add(tr("Mark this moment…"), lambda: self.mark_moment(r["start"] if not self.player.loaded or
                                                             not r["start"] <= self.playhead < r["end"]
                                                             else self.playhead), "flag", "M")
-        for note in self.model.moments_in(row):
-            m.add(tr("Remove the mark at {format_clock}").format(format_clock=core.format_clock(note['at'])),
-                  lambda a=note["at"]: self._remove_moment(a), "close")
         rows = self.table.selected_rows() or [row]
+        if timed:
+            sub = m.addMenu(icons.icon("wand", theme.t.text2, 16), tr("Highlight as"))
+            has = {x.get("label") for x in self.model.moments_in(row)}
+            for name, color in self._known_labels().items():
+                sub.addAction(dot(color), f"{name}\t✓" if name in has else name,
+                              lambda n=name, c=color: self.highlight(rows, n, c))
+            sub.addSeparator()
+            sub.addAction(tr("New label…") + "\tH", lambda: self.highlight(rows))
+        for mark in self.model.moments_in(row):
+            text = mark_text(mark)
+            what = f"{core.format_clock(mark['at'])} ({text[:30] + '…' if len(text) > 30 else text})"
+            m.add(tr("Change the mark at {what}…").format(what=what), lambda x=mark: self.change_mark(x), "edit")
+            m.add(tr("Remove the mark at {what}").format(what=what), lambda x=mark: self._remove_moment(x), "close")
         m.add(tr("Save the selected lines as audio…") if len(rows) > 1 else tr("Save this line as audio…"),
               self.save_clip, "scissors", enabled=timed and self.player.loaded)
         m.exec(where)
@@ -1695,24 +1754,74 @@ class ReviewView(QWidget):
             self.find(query)
         return n
 
+    def _known_labels(self) -> dict:
+        """The labels of this transcript, then those used in others lately."""
+        return dict(list({**self.model.labels, **{k: v for k, v in (self.cfg.labels if self.cfg else {}).items()
+                                                  if k not in self.model.labels}}.items())[:20])
+
+    def _ask_mark(self, title: str, at: float, end=None, mark=None, parent=None, on_label=False) -> MarkDialog | None:
+        """The window for a mark's note and label; the recording waits meanwhile."""
+        rows = editing.marked_lines(mark or {"at": at, **({"end": end} if end else {})}, self.model.starts)
+        quote = " ".join(self.model.rows[i]["text"] for i in rows)
+        playing = self.player.is_playing
+        self.player.pause()
+        d = MarkDialog(title, quote, self._known_labels(), mark, parent or self, on_label)
+        ok = d.exec()
+        if playing:
+            self.player.play(self.player.current())
+        if ok and d.values()["label"]:
+            self._remember_label(d.values()["label"], d.color)
+        return d if ok else None
+
+    def _remember_label(self, name: str, color: str):
+        if self.cfg is not None and next(iter(self.cfg.labels.items()), None) != (name, color):
+            self.cfg.labels = dict([(name, color), *((k, v) for k, v in self.cfg.labels.items() if k != name)][:20])
+            self.cfg.save()
+
     def mark_moment(self, at: float | None = None):
         if self.model is None or not self.model.timed:
             return
-        at = self.playhead if at is None or isinstance(at, bool) else at
-        playing = self.player.is_playing
-        self.player.pause()
-        note, ok = QInputDialog.getText(self, tr("Mark this moment"), tr("A note for {clock} (optional):").format(clock=clock(at)))
-        if ok:
-            self.model.add_moment(at, note)
+        if at is None or isinstance(at, bool):
+            row = max(self.table.currentIndex().row(), 0)      # without its recording there is no playhead
+            at = self.playhead if self.player.loaded else self.model.rows[row]["start"]
+        if d := self._ask_mark(tr("Mark {clock}").format(clock=clock(at)), at):
+            self.model.add_moment(at, d.values()["note"], d.values()["label"], d.color)
             self._changed()
-            self.slider.update()
-        if playing:
-            self.player.play(self.player.current())
 
-    def _remove_moment(self, at):
-        self.model.remove_moment(at)
+    def highlight(self, rows: list, name: str = "", color: str = ""):
+        """Give lines a label; the same label a second time takes it off again."""
+        if self.model is None or not self.model.timed or not rows:
+            return
+        start, end = self.model.rows[rows[0]]["start"], self.model.rows[rows[-1]]["end"]
+        note = ""
+        if not name:
+            d = self._ask_mark(tr("Highlight"), start, end, on_label=True)
+            if d is None:
+                return
+            note, name, color = d.values()["note"], d.values()["label"], d.color
+        else:
+            lines = range(rows[0], rows[-1] + 1)
+            same = next((m for m in self.model.moments_in(rows[0]) if m.get("label") == name
+                         and editing.marked_lines(m, self.model.starts) == lines), None)
+            if same:
+                self._remove_moment(same)
+                return
+            self._remember_label(name, color)
+        self.model.add_moment(start, note, name, color, end)
         self._changed()
-        self.slider.update()
+
+    def change_mark(self, mark: dict, parent=None) -> bool:
+        d = self._ask_mark(tr("Change the mark at {clock}").format(clock=clock(mark["at"])), mark["at"], mark=mark,
+                           parent=parent)
+        if d is None:
+            return False
+        self.model.change_moment(mark, d.values()["note"], d.values()["label"], d.color)
+        self._changed()
+        return True
+
+    def _remove_moment(self, mark: dict):
+        self.model.remove_moment(mark)
+        self._changed()
 
     def _show_moments(self):
         if self.model is None:
@@ -1721,11 +1830,31 @@ class ReviewView(QWidget):
         m.add(tr("Mark this moment…"), lambda: self.mark_moment(), "flag", "M", enabled=self.model.timed)
         moments = self.model.moments
         if moments:
+            m.add(tr("Highlights and quotes…"), self.show_highlights, "download")
             m.addSeparator()
-            for x in moments:
-                note = x["note"] or tr("Marked")
-                m.add(f"{core.format_clock(x['at'])}   {note[:48]}", lambda a=x["at"]: self._play_at(a), "play")
+            near = max(bisect.bisect_right([x["at"] for x in moments], self.playhead) - 6, 0)     # a menu has room for a few
+            near = min(near, max(len(moments) - 12, 0))
+            for x in moments[near:near + 12]:
+                act = m.add(f"{core.format_clock(x['at'])}   {mark_text(x)[:48]}", lambda a=x["at"]: self._play_at(a))
+                act.setIcon(icons.icon("flag", self.model.mark_color(x), 16))
         m.exec(self.mark_btn.mapToGlobal(self.mark_btn.rect().topLeft()) - QPoint(0, m.sizeHint().height()))
+
+    def show_highlights(self):
+        if self.model is None or not self.model.moments:
+            return
+        self.commit_typing()
+        d = HighlightsDialog(self)
+        d.play.connect(self._play_at)
+        d.exec()
+
+    def hide_names(self):
+        """Save a copy of the transcript with names and places replaced."""
+        if self.model is None:
+            return
+        self.commit_typing()
+        d = NamesDialog(self.export_source(), self.outputs, self.cfg, self)
+        d.problem.connect(self.problem.emit)
+        d.exec()
 
     def check_subtitles(self):
         if self.model is None or not self.model.timed:

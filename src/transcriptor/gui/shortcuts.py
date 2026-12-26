@@ -14,7 +14,7 @@ GROUPS = [
         ("Ctrl+V", tr("Add copied files or a copied link")), ("Esc", tr("Go back"))]),
     (tr("Reading and listening"), [
         ("Space", tr("Play or pause")), ("Ctrl+Space", tr("Play or pause while typing")),
-        ("↑  ↓", tr("Move between lines")), ("M", tr("Mark this moment")),
+        ("↑  ↓", tr("Move between lines")), ("M", tr("Mark this moment")), ("H", tr("Highlight the selected lines")),
         ("Ctrl+F", tr("Find")), ("F3", tr("Find the next one")), ("Ctrl++  Ctrl+−", tr("Larger or smaller text"))]),
     (tr("Correcting"), [
         ("Enter", tr("Correct the line, and keep the change")), ("Tab", tr("Keep it and go to the next line")),

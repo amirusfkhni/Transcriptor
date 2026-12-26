@@ -150,10 +150,10 @@ def test_name_speakers_and_change_who_said_a_line(window, media_dir, monkeypatch
 
 
 def test_moments_are_marked_listed_and_kept(window, finished, monkeypatch):  # noqa: F811
-    from PySide6.QtWidgets import QInputDialog
+    from transcriptor.gui.marks import MarkDialog
     media, outs = finished
     review = open_review(window, media, outs)
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Check this name", True))
+    monkeypatch.setattr(MarkDialog, "exec", lambda self: self.note.setText("Check this name") or 1)
     review.mark_moment(3.0)
     assert review.model.moments == [{"at": 3.0, "note": "Check this name"}]
     assert review.model.moments_in(1) and review.slider.marks == [3000]

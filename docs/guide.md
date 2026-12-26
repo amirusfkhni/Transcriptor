@@ -267,11 +267,43 @@ correcting it. Nothing is written to your files until you press **Save**, and ev
 | **Find and replace** | `Ctrl+R`, or *Edit → Find and replace*. **Replace** changes the match being shown and goes on to the next; **Replace all** changes every one. |
 | **Remove filler words** | *Edit → Remove filler words* takes out hesitations such as "um", "uh", "euh" or "äh" (in the recording's language) and tidies the commas around them. Real words such as "well" or "like" are left alone. |
 | **Name the speakers** | *Edit → Name the speakers*: give Speaker 1, Speaker 2… their real names, with a play button to hear who is who. The names appear in every format. To say a line was spoken by someone else, right-click it and choose *Speaker*. |
+| **Hide names** | *Edit → Hide names* saves a copy with names and places replaced. See [hiding names](#hiding-names). |
 | **Split and join lines** | Right-click where a line should break and choose *Split the line here*; the time is divided where that word is said. *Join with the next line* does the opposite. |
 | **Adjust the times** | Right-click a line: *Start it at* or *End it at* the moment being played, or *Adjust the times…* to type them. |
 | **Mark a moment** | Press `M` (or the flag button beside the time bar) to mark the moment being played, with an optional note. A flag shows on its line and a mark on the time bar; the flag button lists them all to jump back. |
+| **Highlight with labels** | Select a line (or several with Shift+click), right-click and choose *Highlight as*, or press `H`. A label such as "Night shifts" has one of six colours. See [highlights and quotes](#highlights-and-quotes). |
 | **Save as audio** | Right-click a line, or select several with Shift+click, and choose *Save … as audio* for an M4A, MP3 or WAV clip at the recording's own quality. |
 | **Check the subtitles** | *Edit → Check the subtitles* lists subtitles that would be hard to read: too fast, too short or long on screen, or overlapping. Double-click one to hear it. |
+
+### Hiding names
+
+*Edit → Hide names…* saves a **copy** of the transcript with people, places, email addresses and phone numbers replaced,
+for example by *Person 1* and *[place]*. Your transcript and the recording stay as they are.
+
+1. The window suggests what to replace: the speakers' names, words with a capital letter in the middle of a sentence,
+   and anything that looks like an email address or a phone number. Untick what may stay. Select a line to see where it is said.
+2. Double-click the last column to write something else. **Change** says that the selected ones are a place, an
+   organisation, or all the same person. **Add** anything that is missing.
+3. Choose the formats and press **Save the copy**.
+
+Each name is replaced everywhere in the same way: *Maria*, *MARIA* and *Maria's*, in the speakers' names and in the
+file's name too. **Suggestions can miss names**, and people can also be recognised by what they tell, so read the copy
+through before you share it. In languages without capital letters (Persian, Arabic, Hebrew, Chinese, Japanese…) names
+aren't suggested: add them yourself.
+
+The copy holds only the transcript. The summary, the answers and the translation aren't in it, nor are your marks and
+notes, and the sound isn't changed: people can still be recognised by their voice. *Also save a list of who is who*
+makes a separate spreadsheet with every replacement. Keep it private.
+
+### Highlights and quotes
+
+Highlighted lines get their label's colour, and one passage can have several labels. *Highlight as* offers the labels you
+used before, in other transcripts too; choosing one a second time takes it off. Marked moments can have a label as well.
+
+*Edit → Highlights and quotes…* lists them all: filter by label, double-click one to hear it, change or remove it.
+**Export quotes…** saves the ones listed as Word, a spreadsheet (CSV) or Markdown, grouped by label, each with its speaker,
+time and note. For the quotes of several recordings together, select them in the Library, right-click and choose
+**Export quotes…**.
 
 ## Summaries, questions and translations
 
@@ -392,6 +424,11 @@ names, in any of these:
 | oTranscribe, ELAN | To carry on in oTranscribe, or for linguistic annotation |
 | **Video with subtitles** | For a video: a copy with the subtitles burned into the picture, so they show everywhere, even on sites that don't take subtitle files. Choose the text size. It takes about as long as playing the video, or less. |
 
+**Mark pauses** writes the silences into the text, as verbatim transcripts do: `(.)` for a pause under a second and
+`(2 s)` for a longer one. Choose how long a pause must be to be written. It is for text, Word, PDF, Markdown, web pages
+and MAXQDA/ATLAS.ti/f4, never for subtitles, and is off until you tick it. Pauses inside a line need the time of each
+word; without them (after transcribing with Gemini, or where a line was reworded) only pauses between lines are marked.
+
 On the Translation tab, Export saves the translation instead.
 
 **Convert a transcript or subtitle file** (the arrow beside *Add files*, then *Convert a transcript or subtitle file…*) opens a transcript made anywhere (SRT, WebVTT,
@@ -462,6 +499,7 @@ next and previous match **`⌘G`** and **`⇧⌘G`**, all shortcuts **`⌘/`**. 
 | `Ctrl+R` | In a finished transcript: find and replace |
 | `Ctrl+E` | In a finished transcript: export |
 | `M` (or `Ctrl+M`) | In a finished transcript: mark the moment being played |
+| `H` | In a finished transcript: highlight the selected lines |
 
 ## Graphics cards
 

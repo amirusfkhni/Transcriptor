@@ -906,10 +906,11 @@ class MainWindow(QMainWindow):
                             Path(path).name), converting=True)
 
     def _export(self, source, converting):
-        d = ExportDialog(source, self, converting, self.cfg.last_export)
+        d = ExportDialog(source, self, converting, self.cfg.last_export, (self.cfg.mark_pauses, self.cfg.pause_length))
         d.problem.connect(self.problem)
         d.exec()
         self.cfg.last_export = d.chosen
+        self.cfg.mark_pauses, self.cfg.pause_length = d.pauses.choice
         self.cfg.save()
 
     # -- a video's own subtitles, and subtitled videos ------------------------------------ #

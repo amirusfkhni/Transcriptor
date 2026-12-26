@@ -527,6 +527,9 @@ def speaker_names(meta) -> dict:
     return {str(k): str(v) for k, v in names.items() if str(v).strip()} if isinstance(names, dict) else {}
 
 
+_PAUSE = re.compile(r" \((?:\.|\d+ s)\)$")               # a pause written after a sentence: see editing.mark_pauses
+
+
 def paragraphs(segments: List[Segment], pause_gap: float = 1.4,
                max_chars: int = 400, speakers=None, names=None) -> str:
     """Join segments into flowing paragraphs. Nothing is dropped; a new
@@ -537,7 +540,7 @@ def paragraphs(segments: List[Segment], pause_gap: float = 1.4,
     for i, (start, end, text) in enumerate(segments):
         who = speakers[i] if speakers and i < len(speakers) else None
         gap = start - prev_end if prev_end is not None else 0.0
-        sentence_end = bool(current) and current[-1].endswith(('.', '!', '?', '…', '؟', '。'))
+        sentence_end = bool(current) and _PAUSE.sub("", current[-1]).endswith(('.', '!', '?', '…', '؟', '。'))
         turn = bool(who) and who != prev_who
         if current and (turn or gap >= pause_gap or (sentence_end and size > max_chars)):
             out.append(" ".join(current))
