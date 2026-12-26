@@ -358,3 +358,13 @@ def test_settings_keep_the_new_choices(tmp_path, monkeypatch):
                                                         "mark_pauses": "yes"}))
     cfg = config.AppConfig.load()
     assert (cfg.labels, cfg.pause_length, cfg.mark_pauses) == ({"A": "blue"}, 0.5, False)
+
+
+def test_a_name_only_suggested_by_voice_is_hidden_too():
+    from transcriptor import core
+    meta = {"file": "talk.mp3", "speaker_names": {"1": "Ana Paz"}, "speaker_guesses": ["1"]}
+    called = core.speaker_names(meta, marked=False)
+    assert core.speaker_names(meta) == {"1": "Ana Paz?"} and called == {"1": "Ana Paz"}
+    pairs = names.replacements(names.find(["Then Ana spoke."], called.values(), "en"))
+    copy = names.hidden_copy(pairs, [(0, 1, "Then Ana spoke.")], None, [1], meta, "talk")
+    assert "Ana" not in str((copy.segments, copy.meta)) and "speaker_guesses" not in copy.meta

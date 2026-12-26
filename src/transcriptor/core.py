@@ -2252,7 +2252,7 @@ def _label_speakers(settings: Settings, writer: TranscriptWriter, engine, media:
     writer.segments, writer.words = speakers.split_by_voice(writer.segments, writer.words, turns)
     writer.speakers = speakers.assign(writer.segments, turns)
     found = len(set(writer.speakers) - {0})
-    named = _suggest_names(writer, audio, turns, stop.is_set) if settings.voices and found else 0
+    named = _suggest_names(writer, audio, turns, stopped) if settings.voices and found else 0
     known = f" {named} recognised by voice: please check." if named else ""         # no names: this is logged
     emit('file_note', media=media, text=f"{found} speaker{'s' if found != 1 else ''} found.{known}" if found
          else "No speakers could be told apart in this recording.")
