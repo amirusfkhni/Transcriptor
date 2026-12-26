@@ -170,6 +170,7 @@ class Settings:
     redo: set = field(default_factory=set)              # media to re-transcribe even if done
     guard: bool = True                  # drop text Whisper invents from silence and noise
     speakers: int = -1                  # label speakers: -1 off, 0 work out how many, n = n people
+    voices: bool = False                # suggest the names of people whose voice is remembered
     keep_review: bool = False           # keep a private copy of the timings (see write_review)
     denoise: bool = False               # turn down steady background noise first
     online: str = ''                    # '' = on this computer, else an online.SERVICES key
@@ -493,9 +494,17 @@ def speaker_label(n, names=None) -> str:
     return (names or {}).get(str(n)) or f"Speaker {n}"
 
 
-def speaker_names(meta) -> dict:
+def speaker_names(meta, marked: bool = True) -> dict:
+    """{"2": "Lucía"}. A name suggested by voice that nobody confirmed yet is *marked*: "Lucía?"."""
     names = (meta or {}).get("speaker_names")
-    return {str(k): str(v) for k, v in names.items() if str(v).strip()} if isinstance(names, dict) else {}
+    names = {str(k): str(v) for k, v in names.items() if str(v).strip()} if isinstance(names, dict) else {}
+    return names | {k: names[k] + "?" for k in speaker_guesses(meta) if k in names} if marked else names
+
+
+def speaker_guesses(meta) -> list:
+    """The speakers whose name was only recognised by voice (see voices.py)."""
+    found = (meta or {}).get("speaker_guesses")
+    return [str(x) for x in found] if isinstance(found, list) else []
 
 
 def paragraphs(segments: List[Segment], pause_gap: float = 1.4,
@@ -1077,7 +1086,8 @@ class TranscriptWriter:
             if fmt in DOCUMENT_FORMATS:
                 from . import documents
                 make = documents.docx_bytes if fmt == 'docx' else documents.pdf_bytes
-                data = make(paragraphs(self.segments, speakers=self.speakers).split("\n\n"), self.meta)
+                data = make(paragraphs(self.segments, speakers=self.speakers,
+                                       names=speaker_names(self.meta)).split("\n\n"), self.meta)
             else:
                 data = render(self.segments, fmt, self.meta, self.words, self.speakers).encode('utf-8')
             tmp = path.with_name(path.name + '.tmp')
@@ -2052,8 +2062,25 @@ def _label_speakers(settings: Settings, writer: TranscriptWriter, engine, media:
     writer.segments, writer.words = speakers.split_by_voice(writer.segments, writer.words, turns)
     writer.speakers = speakers.assign(writer.segments, turns)
     found = len(set(writer.speakers) - {0})
-    emit('file_note', media=media, text=f"{found} speaker{'s' if found != 1 else ''} found." if found
+    named = _suggest_names(writer, audio, turns, stop.is_set) if settings.voices and found else 0
+    known = f" {named} recognised by voice: please check." if named else ""         # no names: this is logged
+    emit('file_note', media=media, text=f"{found} speaker{'s' if found != 1 else ''} found.{known}" if found
          else "No speakers could be told apart in this recording.")
+
+
+def _suggest_names(writer: TranscriptWriter, audio, turns, stopped: Callable[[], bool]) -> int:
+    """Name the speakers whose voice is remembered, as suggestions. Returns how many."""
+    from . import voices
+    try:
+        names = voices.recognise(audio, turns, writer.segments, writer.speakers, stopped)
+    except StopTranscription:
+        raise
+    except Exception:                                      # only a convenience: never in the way
+        return 0
+    if names:
+        writer.meta['speaker_names'] = {str(n): name for n, name in sorted(names.items())}
+        writer.meta['speaker_guesses'] = [str(n) for n in sorted(names)]
+    return len(names)
 
 
 def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Event,
