@@ -79,7 +79,7 @@ class AppConfig:
     overwrite: bool = False
     # performance
     quality: str = "balanced"         # fast / balanced / accurate (beam size)
-    device: str = "auto"              # auto / cpu / cuda
+    device: str = "auto"              # auto / cpu / cuda / graphics
     threads: int = 0                  # 0 = automatic
     vad: bool = False
     models_dir: str = ""              # "" = default location

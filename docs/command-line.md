@@ -38,7 +38,7 @@ transcriptor-cli                                        # no arguments: a short 
 | `--quality` | Search width: `fast`, `balanced` (default) or `accurate`. |
 | `--speakers` | Label who is talking. Add `--people N` if you know how many people speak. |
 | `--keep-all` | Keep lines that may have been made up over silence (they are left out by default). |
-| `--device` | `auto` (default), `cpu` or `cuda`. |
+| `--device` | `auto` (default), `cpu`, `cuda` (NVIDIA) or `graphics` (experimental: Intel, AMD or Apple graphics). |
 | `--threads` | Processor threads. Default: automatic. |
 | `--models-dir` | Where models are stored. |
 | `--overwrite` | Transcribe again even when a transcript exists. |

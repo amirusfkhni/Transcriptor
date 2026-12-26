@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 
 from .. import APP_NAME, assistant, core, exports, history, links, live, online, recording, terms, video
 from ..config import AppConfig
+from ..graphics import NOTES as GRAPHICS_NOTES
 from ..i18n import here, keys, tr
 from . import icons, winfx
 from .assistant_view import Helper
@@ -2170,7 +2171,11 @@ class MainWindow(QMainWindow):
             elif d["device"].startswith("cpu"):
                 self.engine_key = ""
                 why = tr("  (the graphics card could not be used)") if d["note"] else ""
-                self.transcript.add_meta(tr("Using the processor{why}").format(why = why))
+                self.transcript.add_meta(tr(d["note"]) if d["note"] in GRAPHICS_NOTES
+                                         else tr("Using the processor{why}").format(why = why))
+            elif d["device"].startswith("graphics/"):
+                self.engine_key = ""
+                self.transcript.add_meta(tr("Using the graphics chip ({name})").format(name=d["device"].split("/", 1)[1]))
             else:
                 self.engine_key = ""
                 self.transcript.add_meta(tr("Using the graphics card"))

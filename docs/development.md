@@ -20,6 +20,11 @@ processor, rather than the ready-made wheels, which target the processor they we
 `scripts/llama-wheel.sh` instead (it needs the Xcode command line tools: `xcode-select --install`): Metal on Apple
 Silicon, AVX2 on Intel.
 
+*Run on: Graphics chip* needs a small program, `build/transcriptor-graphics`, made by `scripts\graphics.ps1` (Windows,
+with the [Vulkan SDK](https://vulkan.lunarg.com)) or `scripts/graphics.sh` (Apple Silicon, or Linux for testing). Its
+source is in `installer/graphics`; `scripts/graphics-check.py` compares its answers with the processor's. The app runs
+without it from source, but the downloads can't be built without it.
+
 ## Tests
 
 ```bash
@@ -90,6 +95,7 @@ the user guide.
 ```
 src/transcriptor/
   core.py         the engine: models and downloads, queue, cleanup, subtitles, writers (no GUI code)
+  graphics.py     the listening half of Whisper on the graphics chip
   live.py         text while recording        recording.py   recording, marks and recovery
   online.py       transcribing with OpenAI, Gemini or Groq
   assistant.py    summaries, questions and translation, here or online
@@ -103,7 +109,7 @@ src/transcriptor/
                   settings, theme and widgets
 tests/            pytest suite
 scripts/          build script, PyInstaller spec, icon and screenshot generators
-installer/        Inno Setup script for the Windows installer
+installer/        Inno Setup script for the Windows installer, the Mac and graphics helpers
 licenses/         the licences of everything the download contains
 ```
 

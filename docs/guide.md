@@ -101,7 +101,7 @@ Pick it from the list next time; the bin deletes it.
 | **File name** | How transcripts are named. See [naming](#naming-and-saving-transcripts). |
 | **Save to** | Next to each recording (default), or one folder for everything. Also on the main screen. |
 | **Re-transcribe existing** | Replace transcripts that already exist instead of skipping those recordings. |
-| **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. Macs always use the processor. |
+| **Run on** | *Automatic* uses an NVIDIA graphics card if it works, otherwise the processor. *Graphics chip (experimental)* appears when an Intel, AMD or Apple graphics chip is found: see [Graphics cards](#graphics-cards). |
 | **Processor threads** | How many CPU cores to use. Automatic is right for almost everyone. |
 | **Skip silence** | Faster on recordings with long pauses, but may drop very quiet speech. Off by default. |
 | **Keep the computer awake** | Stops the computer from going to sleep in the middle of a long batch. |
@@ -463,7 +463,19 @@ works. That needs NVIDIA's CUDA 12 libraries (`cublas` and `cudnn`: install
 missing it quietly uses the processor and says so, and if the card fails part-way through a file it carries on from
 the same point on the processor.
 
-On a Mac, Whisper always runs on the processor, since Macs have no NVIDIA cards. If transcribing is slow on an
+### Intel, AMD and Apple graphics (experimental)
+
+If your computer has an Intel or AMD graphics chip (Windows) or an Apple Silicon processor (Mac), *Run on* also offers
+**Graphics chip (experimental)**. The chip then does the listening part of the work and the processor writes the words.
+It helps most with *Balanced* (the Turbo model), where listening is about three quarters of the work, less with *Best*,
+and only a little with *Fast*. Nothing extra is downloaded.
+
+Each time a model is loaded, the chip is first tested against the processor. It is used only if its answer is right and
+it is clearly faster; the first test of a model takes a little longer. If the chip stops working halfway, the processor
+carries on with the same file from the same place, and the transcript says so. If anything seems wrong, go back to
+*Automatic*.
+
+With *Automatic*, a Mac always uses its processor. If transcribing is slow on an
 older Intel Mac, try *Fast* quality. On Apple Silicon, the on-this-computer assistant runs on the GPU, through Metal.
 
 ## Installing, updating and uninstalling
