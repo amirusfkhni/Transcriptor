@@ -16,7 +16,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import __version__, core, online
+from . import __version__, core, graphics, online
 
 
 def _ask(prompt, default=""):
@@ -121,9 +121,10 @@ class Console:
         elif kind == "online_failed":
             self._say(f"! {d['message']}\n  Progress is kept: run again without --online to finish on this computer.")
         elif kind == "device":
-            where = "the graphics card" if d["device"].startswith("cuda") else "the processor"
-            why = f" (GPU not usable: {d['note']})" if d["note"] else ""
-            self._say(f"Using {where}{why}")
+            kind, _, chip = d["device"].partition("/")
+            where = {"cuda": "the graphics card", "graphics": f"the graphics chip ({chip})"}.get(kind, "the processor")
+            why = f" (GPU not usable: {d['note']})" if d["note"] and kind != "graphics" else ""
+            self._say(d["note"] if d["note"] in graphics.NOTES else f"Using {where}{why}")
         elif kind == "file_partial":
             at = f", paused at {core.format_clock(d['resume_at'])}" if d.get("resume_at") else ""
             self._say(f"  kept {d['count']} segment(s) in {d['path']}{at}. Run again to continue.")
@@ -180,7 +181,8 @@ def build_parser():
     p.add_argument("--keep-all", action="store_true",
                    help="Keep everything Whisper writes, even lines it may have made up over silence.")
     p.add_argument("--device", choices=core.DEVICES, default="auto",
-                   help="auto (default: the graphics card if it works), cpu or cuda.")
+                   help="auto (default: the NVIDIA graphics card if it works), cpu, cuda or graphics "
+                        "(experimental: Intel, AMD or Apple graphics).")
     p.add_argument("--threads", type=int, default=0, help="CPU threads (default: automatic).")
     p.add_argument("--models-dir", type=Path, help="Where models are stored.")
     p.add_argument("--overwrite", action="store_true", help="Redo files that already have a transcript.")

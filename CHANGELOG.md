@@ -23,6 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
   them and when, as Word, a spreadsheet or Markdown.
 - **Pauses marked in the text**, `(.)` and `(2 s)`, for verbatim transcripts.
 - **Both languages in one file**: subtitles or a Word document with the original and its translation.
+- **A graphics chip can help on ordinary laptops (experimental).** *Settings → General → Run on → Graphics chip* lets an
+  Intel, AMD or Apple graphics chip do the listening part of the work. It is tested first and used only when it is right
+  and clearly faster, and the processor takes over if it stops working. Off unless you choose it.
 - Transcriptor can keep running as a small icon when you close its window. Off by default.
 - If Transcriptor crashes, it offers to report what happened the next time you open it.
 

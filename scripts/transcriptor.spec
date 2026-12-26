@@ -12,6 +12,7 @@
 # it the app is signed ad hoc, which Apple Silicon needs to run it at all.
 
 import os
+import platform
 import re
 import sys
 from pathlib import Path
@@ -55,6 +56,12 @@ hiddenimports += collect_submodules("keyring.backends")  # found by entry point,
 hiddenimports += ["anthropic"]
 if sys.platform == "darwin":                             # records the Mac's own sound (build-macos.sh compiles it)
     binaries += [(str(ROOT / "build" / "transcriptor-sound"), ".")]
+MAC_INTEL = sys.platform == "darwin" and platform.machine() != "arm64"
+if not MAC_INTEL:                                        # the graphics chip's helper (scripts/graphics.ps1 or .sh)
+    helper = ROOT / "build" / ("transcriptor-graphics" + (".exe" if sys.platform == "win32" else ""))
+    if not helper.is_file():
+        raise SystemExit(f"{helper} is missing: run scripts/graphics.ps1 (Windows) or scripts/graphics.sh first")
+    binaries += [(str(helper), ".")]
 if sys.platform == "win32":
     hiddenimports += ["win32ctypes.core"]
 
@@ -101,6 +108,7 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+a.binaries = [b for b in a.binaries if Path(b[0]).name.lower() != "vulkan-1.dll"]   # belongs to the graphics driver
 pyz = PYZ(a.pure)
 
 MAC = sys.platform == "darwin"

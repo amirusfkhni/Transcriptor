@@ -1,7 +1,9 @@
 """The Settings page: sections on the left, their cards on the right, and a search over all of them."""
 
+import contextlib
 import os
 import sys
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QUrl, Signal
@@ -17,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import REPO_URL, __version__, assistant, core, i18n, keys, online, speakers, updates
+from .. import REPO_URL, __version__, assistant, core, graphics, i18n, keys, online, speakers, updates
 from ..config import AppConfig, config_dir
 from ..i18n import here, tr
 from . import background_page, icons
@@ -112,6 +114,7 @@ class SettingsPanel(QFrame):
     check_updates = Signal()
     restart_requested = Signal()
     closed = Signal()
+    _chip_found = Signal(object)        # the graphics chip (or None), from the thread that looks for it
 
     SECTIONS = {"transcription": (tr("Transcription"), "wave"), "accuracy": (tr("Accuracy"), "target"),
                 "output": (tr("Files"), "file-audio"), "beside": (tr("Calls and dictation"), "mic"),
@@ -124,6 +127,7 @@ class SettingsPanel(QFrame):
         self.setObjectName("Root")
         self.cfg = cfg
         self._gpu = None                # detected lazily: importing CUDA bits is slow
+        self._chip = self._chip_search = None
         self._ai_job = None
         self.setFocusPolicy(Qt.ClickFocus)
         self.section = "transcription"
@@ -474,6 +478,7 @@ class SettingsPanel(QFrame):
         self.device.addItem(tr("Processor (CPU)"), "cpu")
         if sys.platform != "darwin":                          # no Mac has one
             self.device.addItem(tr("Graphics card (NVIDIA)"), "cuda")
+        self._chip_found.connect(self._show_chip)
         self.device_hint = label("", "caption", wrap=True)
         device = SettingRow(tr("Run on"), self.device_hint, self.device, words="gpu cuda performance speed")
         self.threads = ComboBox()
@@ -631,6 +636,8 @@ class SettingsPanel(QFrame):
             w.blockSignals(True)
         self.model.setCurrentIndex(max(0, self.model.findData(cfg.model)))
         self.language.setCurrentIndex(max(0, self.language.findData(cfg.language)))
+        if cfg.device == "graphics":
+            self._offer_graphics()
         self.device.setCurrentIndex(max(0, self.device.findData(cfg.device)))
         threads = self.threads.findData(cfg.threads)
         if threads < 0:
@@ -1097,6 +1104,26 @@ class SettingsPanel(QFrame):
             self.changed.emit()
         self._refresh_names()
 
+    def _look_for_chip(self):
+        """Look for an ordinary graphics chip, once, without holding up the window."""
+        if self._chip_search is None and graphics.program() is not None:
+            def work():
+                found = graphics.chip()
+                with contextlib.suppress(RuntimeError):        # the window has closed meanwhile
+                    self._chip_found.emit(found)
+            self._chip_search = threading.Thread(target=work, name="graphics-chip", daemon=True)
+            self._chip_search.start()
+
+    def _show_chip(self, chip):
+        self._chip = chip
+        if chip is not None:
+            self._offer_graphics()
+        self._refresh_device_hint()
+
+    def _offer_graphics(self):
+        if self.device.findData("graphics") < 0:
+            self.device.addItem(tr("Graphics chip (experimental)"), "graphics")
+
     def _refresh_device_hint(self):
         c = self.cfg
         if self._gpu is None and not self.isVisible():
@@ -1104,7 +1131,11 @@ class SettingsPanel(QFrame):
             return
         if self._gpu is None:
             self._gpu = core.gpu_available()
-        if sys.platform == "darwin":
+        if c.device == "graphics":
+            text = (tr("{name} helps with the listening, mostly with the Turbo and Large models. It is tested first, "
+                       "and used only if it is faster and works well here.").format(name=self._chip.name)
+                    if self._chip else tr("Used only if a working graphics chip is found; if not, the processor is used."))
+        elif sys.platform == "darwin":
             text = tr("Transcribes on the Mac's own processor.")
         elif c.device == "cpu":
             text = tr("Works on every computer.")
@@ -1118,6 +1149,7 @@ class SettingsPanel(QFrame):
     def showEvent(self, e):
         super().showEvent(e)
         self.people.refresh()                     # somebody may have been remembered from a transcript
+        self._look_for_chip()
         self.refresh_hints()
 
     def _on_theme(self, value):

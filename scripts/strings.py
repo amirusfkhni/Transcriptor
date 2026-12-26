@@ -26,9 +26,10 @@ def found_in_code() -> list:
 
 def found_in_tables() -> list:
     """Text the code passes to tr() from a table (names of formats, presets, models, exports)."""
-    from transcriptor import core, exports
+    from transcriptor import core, exports, graphics
     out = [d for _k, d in core.MODELS] + list(core.PRESET_LABELS.values()) + [n for n, _c in core.LANGUAGES]
     out += [d for _k, _s, d in core.FORMATS]
+    out += graphics.NOTES
     for _k, _s, name, desc in exports.EXPORTS:
         out += [name, desc]
     out += ["Skipped", "Already has a transcript", "File no longer exists"]      # core's reasons, capitalised

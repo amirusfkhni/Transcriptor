@@ -19,6 +19,7 @@ them freely. The complete source of Transcriptor, with the scripts that build th
 | ONNX Runtime | Runs the voice and search models | MIT | <https://github.com/microsoft/onnxruntime> |
 | sherpa-onnx | Speaker labels | Apache-2.0 | <https://github.com/k2-fsa/sherpa-onnx> |
 | llama.cpp, llama-cpp-python | Run the assistant's models | MIT | <https://github.com/ggml-org/llama.cpp>, <https://github.com/abetlen/llama-cpp-python> |
+| ggml, from whisper.cpp | Runs part of Whisper on the graphics chip | MIT ([whisper.cpp-MIT.txt](whisper.cpp-MIT.txt)) | <https://github.com/ggml-org/whisper.cpp> |
 | tokenizers, huggingface_hub | Model files and word pieces | Apache-2.0 | <https://github.com/huggingface> |
 | SoundCard | Recording | BSD-3-Clause | <https://github.com/bastibe/SoundCard> |
 | Python, NumPy and the other Python packages | | Their own licences, in the `packages` folder | <https://pypi.org> |

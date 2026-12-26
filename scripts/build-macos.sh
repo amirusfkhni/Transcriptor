@@ -67,6 +67,9 @@ step "Compiling the helper that records the Mac's own sound"
 mkdir -p build
 swiftc -O -target "$(uname -m)-apple-macos14.0" installer/macos/system-sound.swift -o build/transcriptor-sound
 
+step "Building the program for the graphics chip"
+scripts/graphics.sh
+
 if [[ $SKIP_TESTS == 0 ]]; then
     step "Running the tests"
     QT_QPA_PLATFORM=offscreen limit 1200 python -m pytest -q

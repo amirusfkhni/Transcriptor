@@ -1,6 +1,7 @@
 """Application entry point for the desktop app."""
 
 import faulthandler
+import platform
 import sys
 import threading
 import traceback
@@ -214,6 +215,22 @@ def self_test(argv) -> int:
             return "ok"
         results = {p: check(p) for p in made}
         lines += [f"{p.name}: {r}" for p, r in results.items()]
+        try:                                     # the graphics chip's helper came along, and is right
+            from .. import graphics
+            if not getattr(sys, "frozen", False):
+                helper = True
+                lines.append("graphics program: only checked in the built app")
+            elif graphics.program() is None:
+                helper = sys.platform == "darwin" and platform.machine() != "arm64"      # not made for Intel Macs
+                lines.append("graphics program: " + ("not on Intel Macs" if helper else "MISSING"))
+            else:
+                lines.append(graphics.self_test(core.locate_model("tiny", work / "models"), "cpu"))
+                helper = True
+                chip = graphics.chip()
+                lines.append(f"graphics chip: {chip.name if chip else 'none here'}")
+        except Exception as exc:
+            helper = False
+            lines.append(f"graphics program: FAILED {exc!r}")
         try:                                     # speaker labels: a real model download and run
             from .. import speakers
             os.environ["TRANSCRIPTOR_DATA_DIR"] = str(work / "data")
@@ -314,7 +331,7 @@ def self_test(argv) -> int:
         except Exception as exc:                         # said, but no reason to stop a release: both are extras
             lines.append(f"calls and dictation: FAILED {exc!r}")
         ok = (records and "file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
-              and helped and filmed)
+              and helper and helped and filmed)
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:
         lines.append(traceback.format_exc())

@@ -93,7 +93,7 @@ FORMAT_KEYS = [k for k, _, _ in FORMATS]
 DOCUMENT_FORMATS = ('docx', 'pdf')       # binary files, written once at the end
 _FORMAT_SUFFIX = {k: s for k, s, _ in FORMATS}
 
-DEVICES = ('auto', 'cpu', 'cuda')
+DEVICES = ('auto', 'cpu', 'cuda', 'graphics')
 # Speed vs accuracy: the beam search width handed to Whisper.
 QUALITY = {'fast': 1, 'balanced': 3, 'accurate': 5}
 TASKS = ('transcribe', 'translate')
@@ -161,7 +161,7 @@ class Settings:
     overwrite: bool = False
     out_dir: Path | None = None      # None = next to each media file
     vad: bool = False                   # skip silence: faster, but may drop quiet speech
-    device: str = 'auto'                # auto / cpu / cuda
+    device: str = 'auto'                # auto / cpu / cuda / graphics (see graphics.py)
     threads: int = 0                    # CPU threads, 0 = automatic
     quality: str = 'balanced'           # a QUALITY key
     prompt: str = ''                    # names / jargon that help recognition
@@ -1925,10 +1925,11 @@ class Engine:
     def __init__(self):
         self._model = None
         self._key = None               # (name, device preference, threads, models folder)
-        self.device = None             # e.g. 'cpu/int8' or 'cuda/float16'
+        self.device = None             # e.g. 'cpu/int8', 'cuda/float16' or 'graphics/<the chip>'
         self.gpu_note = ""             # why the GPU was not used, if it was skipped
         self.allow_gpu = True
         self.stopped = None            # asked while a recording is read: True ends it at once
+        self._graphics = self._cancel = None    # the graphics chip's helper (graphics.py); stops its start
 
     @property
     def on_gpu(self) -> bool:
@@ -1944,6 +1945,7 @@ class Engine:
         if self._key == key and self._model is not None:
             return
         self.unload()
+        self._cancel = cancel
         path = self._resolve(name, models_dir, progress, cancel, on_retry, on_check)
         threads = threads or auto_threads()
         try:
@@ -1968,7 +1970,7 @@ class Engine:
 
     def _load_from(self, path, key, device, threads) -> None:
         self.gpu_note = ""
-        if device != 'cpu' and self.allow_gpu and self._gpu_present():
+        if device not in ('cpu', 'graphics') and self.allow_gpu and self._gpu_present():
             for compute in GPU_TYPES:
                 model = None
                 try:
@@ -1986,10 +1988,16 @@ class Engine:
         elif device == 'cuda':
             self.gpu_note = "No compatible NVIDIA graphics card was found"
         self._set(self._create(path, 'cpu', 'int8', threads), key, 'cpu/int8')
+        if device == 'graphics':
+            from . import graphics
+            self._graphics = graphics.attach(self, self._model, path, threads, self._cancel)
 
     def unload(self) -> None:
         """Free the model's memory (it is loaded again on the next run)."""
         self._model, self._key = None, None
+        if self._graphics is not None:
+            self._graphics.close()
+            self._graphics = None
 
     def use_cpu(self) -> None:
         """Switch to the CPU for good (used when the GPU fails part-way through)."""
@@ -2474,6 +2482,9 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                         writer.add(seg.start, seg.end, text, timed or None)
                     emit('segment', start=seg.start, end=seg.end, text=text,
                          pct=min(seg.end / duration, 1.0) * 100)
+                    if not service and shown_engine[0] != engine.device:   # the graphics chip gave up
+                        shown_engine[0] = engine.device
+                        emit('device', device=engine.device, note=engine.gpu_note)
                     if jobs.cancelled:
                         raise FileCancelled
                     if stop.is_set():

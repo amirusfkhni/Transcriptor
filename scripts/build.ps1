@@ -43,6 +43,9 @@ if (-not $SkipTests) {
     Remove-Item Env:QT_QPA_PLATFORM
 }
 
+Step "Building the program for the graphics chip"
+& (Join-Path $PSScriptRoot "graphics.ps1")
+
 Step "Building the app with PyInstaller"
 python -m PyInstaller scripts\transcriptor.spec --noconfirm --clean
 Check "PyInstaller"

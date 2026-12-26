@@ -49,6 +49,65 @@ jobs:
           if-no-files-found: error
           retention-days: 1          # only passed on to the next jobs
 
+  graphics:
+    # The program that lets an Intel or AMD graphics chip do part of the work, built once.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VULKAN_VERSION: 1.4.357.0
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        id: cache
+        with:
+          path: build/transcriptor-graphics.exe
+          key: graphics-windows-${{ hashFiles('installer/graphics/*', 'scripts/graphics.ps1') }}
+      - name: Install the Vulkan SDK
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $setup = "$env:RUNNER_TEMP\VulkanSDK.exe"
+          curl.exe --fail --retry 3 -L -o $setup "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Downloading the Vulkan SDK failed" }
+          Start-Process $setup -ArgumentList "--accept-licenses", "--default-answer", "--confirm-command", "install" -Wait
+          if (-not (Test-Path "C:\VulkanSDK\$env:VULKAN_VERSION\Bin\glslc.exe")) { throw "The Vulkan SDK was not installed" }
+          "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION" >> $env:GITHUB_ENV
+      - name: Build
+        shell: pwsh
+        run: ./scripts/graphics.ps1
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5
+        with:
+          name: graphics-program
+          path: build/transcriptor-graphics.exe
+          if-no-files-found: error
+          retention-days: 1          # only passed on to the build job
+
+  vulkan:
+    # The same program's Vulkan code, really run: Linux has a graphics chip made of software.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: build/transcriptor-graphics
+          key: graphics-linux-${{ hashFiles('installer/graphics/*', 'scripts/graphics.sh') }}
+      - name: Build
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mesa-vulkan-drivers libvulkan-dev glslc spirv-headers
+          scripts/graphics.sh
+      - name: Does it hear what the processor hears?
+        env:
+          GGML_VK_VISIBLE_DEVICES: "0"
+        run: |
+          python -m pip install --quiet faster-whisper certifi
+          PYTHONPATH=src python scripts/graphics-check.py --chip
+
   test:
     needs: llama
     runs-on: windows-latest
@@ -91,7 +150,7 @@ jobs:
         run: python scripts/desktop-check.py
 
   build:
-    needs: test
+    needs: [test, graphics]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
@@ -107,6 +166,10 @@ jobs:
         with:
           name: llama-wheel
           path: wheels
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5
+        with:
+          name: graphics-program
+          path: build
       - name: Build, smoke-test and self-test
         shell: pwsh
         run: ./scripts/build.ps1 -SkipTests -SelfTest
@@ -234,6 +297,11 @@ jobs:
         with:
           path: wheels
           key: llama-cpp-python-0.3.38-macos-${{ matrix.arch }}-v1
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        if: matrix.arch == 'apple-silicon'
+        with:
+          path: build/transcriptor-graphics
+          key: graphics-macos-${{ hashFiles('installer/graphics/*', 'scripts/graphics.sh') }}
       - name: Import the signing certificate
         if: env.MACOS_CERTIFICATE != ''
         run: |
