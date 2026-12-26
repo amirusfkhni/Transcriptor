@@ -52,13 +52,23 @@ _ES_DISPLAY_REQUIRED = 0x00000002
 
 _caffeinate = None                    # macOS: the `caffeinate` process holding off sleep
 _screen = False                       # ...and whether it keeps the screen on too
+_wanted = (False, False)              # what keep_awake() was last asked for
+_holding: set = set()                 # downloads that keep the computer awake as well
+
+
+def awake_while(what: str, on: bool) -> None:
+    """Also stay awake for *what* (a download), whatever starts or ends meanwhile. GUI thread only."""
+    (_holding.add if on else _holding.discard)(what)
+    keep_awake(*_wanted)
 
 
 def keep_awake(on: bool, screen: bool = False) -> None:
     """Stop the computer from going to sleep while a batch runs (the screen may still turn off). While
     recording the screen stays on too: many laptops on battery sleep soon after it goes dark.
     Must be called from the GUI thread, which lives as long as the app."""
-    global _caffeinate, _screen
+    global _caffeinate, _screen, _wanted
+    _wanted = (on, screen)
+    on, screen = on or bool(_holding), on and screen
     if sys.platform == "darwin":
         import os
         import subprocess

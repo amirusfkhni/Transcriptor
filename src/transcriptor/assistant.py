@@ -369,12 +369,15 @@ class OpenAIWriter(Writer):
         self.label = f"with {label.split(' (')[0]} ({model})"
 
     def _request(self, path: str, body: dict | None = None, timeout: float = 600):
-        from urllib.request import Request, urlopen
+        from urllib.parse import urlsplit
+        from urllib.request import ProxyHandler, Request, build_opener, urlopen
         headers = {"Content-Type": "application/json", **core._USER_AGENT}
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = Request(self.base + path, data=data, headers=headers, method="POST" if body is not None else "GET")
+        if urlsplit(self.base).hostname in ("localhost", "127.0.0.1", "::1"):     # never through a company's proxy
+            return build_opener(ProxyHandler({})).open(req, timeout=timeout)
         return urlopen(req, timeout=timeout, context=core._ssl_context() if self.base.startswith("https") else None)
 
     def models(self) -> List[str]:

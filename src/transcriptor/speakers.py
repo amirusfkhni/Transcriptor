@@ -5,6 +5,7 @@ one finds where speech by one voice starts and stops, the other tells voices apa
 then runs offline, like the transcription itself.
 """
 
+import errno
 import os
 import tarfile
 import threading
@@ -48,37 +49,37 @@ def ensure_models(progress: Callable[[int, int], None] | None = None,
     folder.mkdir(parents=True, exist_ok=True)
     todo = [m for m in (SEGMENTATION, EMBEDDING) if not (folder / m[1]).is_file()]
     total = sum(m[3] for m in todo)
-    done = 0
+    done = [sum(p.stat().st_size for p in folder.glob("*.part"))]
+
+    def on_bytes(n):
+        done[0] += n
+        if progress:
+            progress(min(max(done[0], 0), total), total)
+
     for url, name, digest, _size in todo:
-        part = folder / (name + ".part")
-        try:
-            with core._open(url, timeout=60) as r, open(part, "wb") as f:
-                while True:
-                    if cancel is not None and cancel.is_set():
-                        raise core.DownloadCancelled("Cancelled")
-                    block = r.read(256 * 1024)
-                    if not block:
-                        break
-                    f.write(block)
-                    done += len(block)
-                    if progress:
-                        progress(min(done, total), total)
-            if core.sha256_of(part, cancel) != digest:
-                raise OSError("cut off or damaged")
-            if url.endswith(".tar.bz2"):                  # the segmentation model comes packed
-                with tarfile.open(part, "r:bz2") as tar:
+        packed = url.endswith(".tar.bz2")                 # the segmentation model comes packed
+        file = folder / (name + ".tar.bz2" if packed else name)
+        try:                                              # an interrupted download goes on where it stopped
+            if not file.is_file():
+                core._with_retries(lambda u=url, f=file, h=digest: core._fetch(u, f, on_bytes, cancel, None, h),
+                                   cancel, None, lambda: done[0])
+            if packed:
+                with tarfile.open(file, "r:bz2") as tar:
                     member = next(m for m in tar.getmembers() if m.name.endswith("/model.onnx"))
                     with tar.extractfile(member) as src, open(folder / (name + ".tmp"), "wb") as dst:
                         dst.write(src.read())
-                os.replace(folder / (name + ".tmp"), folder / name)
-                part.unlink()
-            else:
-                os.replace(part, folder / name)
-        except core.DownloadCancelled:
-            part.unlink(missing_ok=True)
+                        dst.flush()
+                        os.fsync(dst.fileno())
+                core._move(folder / (name + ".tmp"), folder / name)
+                file.unlink(missing_ok=True)
+        except core.StopTranscription:
             raise
-        except (OSError, tarfile.TarError, StopIteration) as exc:
-            part.unlink(missing_ok=True)
+        except Exception as exc:
+            if packed and isinstance(exc, (tarfile.TarError, EOFError, StopIteration)):
+                file.unlink(missing_ok=True)
+            if getattr(exc, "errno", None) == errno.ENOSPC:
+                raise RuntimeError(f"There isn't enough disk space for the speaker models ({DOWNLOAD_MB} MB). Free some "
+                                   "space and try again.") from exc
             raise RuntimeError(f"Could not download the speaker models ({DOWNLOAD_MB} MB). Check your "
                                "internet connection and try again.") from exc
     return folder
@@ -201,3 +202,59 @@ def split_by_voice(segments, words, turns: List[Turn]):
 
 def speaker_name(n: int) -> str:
     return f"Speaker {n}" if n else ""
+
+
+# --------------------------------------------------------------------------- #
+# In a process of its own: the library lets nothing else in the app run while it works (the window
+# would freeze for minutes) and can't be interrupted. A process can simply be ended.
+# --------------------------------------------------------------------------- #
+def _apart(conn) -> None:
+    """The helper process: receives the sound, sends back progress and then the turns."""
+    import numpy as np
+    try:
+        count, size = conn.recv()
+        pcm = bytearray()
+        while len(pcm) < size:
+            pcm += conn.recv_bytes()
+        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        conn.send(("turns", diarize(audio, count, lambda f: conn.send(("progress", f)))))
+    except (EOFError, BrokenPipeError):                       # the app is gone
+        pass
+    except Exception as exc:
+        conn.send(("error", str(exc) or type(exc).__name__))
+
+
+def diarize_apart(audio, count: int = 0, progress: Callable[[float], None] | None = None,
+                  cancel: Callable[[], bool] | None = None) -> List[Turn]:
+    """diarize() without freezing the app; ends at once when *cancel*() says so."""
+    import multiprocessing
+
+    import numpy as np
+    ctx = multiprocessing.get_context("spawn")
+    conn, theirs = ctx.Pipe()
+    helper = ctx.Process(target=_apart, args=(theirs,), daemon=True)
+    helper.start()
+    theirs.close()
+    step = 1 << 22
+    try:
+        conn.send((count, len(audio) * 2))
+        for at in range(0, len(audio), step):                 # in parts: hours of sound are big
+            conn.send_bytes((audio[at:at + step] * 32768.0).clip(-32768, 32767).astype(np.int16).tobytes())
+        while True:
+            if cancel is not None and cancel():
+                raise core.StopTranscription
+            if not conn.poll(0.1):
+                continue
+            kind, value = conn.recv()
+            if kind == "turns":
+                return value
+            if kind == "error":
+                raise RuntimeError(value)
+            if progress:
+                progress(value)
+    except (EOFError, ConnectionError) as exc:
+        raise RuntimeError("telling the speakers apart stopped unexpectedly, perhaps for lack of memory.") from exc
+    finally:
+        helper.terminate()
+        helper.join(5)
+        conn.close()

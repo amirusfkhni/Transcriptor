@@ -641,6 +641,7 @@ class OnlineEngine:
         self.device = f"online/{service}/{self.model}"
         self.last_audio = None
         self._sleep = sleep
+        self.stopped = None                         # asked now and then: True means the file was taken off the list
         self.cancel = None                          # a threading.Event: stop at once, even mid-request
         # on_progress(stage, **data) while a file is transcribed. Stages, in order:
         #   reading: the recording is being opened       preparing: a part is being made ready
@@ -682,7 +683,7 @@ class OnlineEngine:
         self.on_progress(stage, pct=pct, **where, **data)
 
     def _stopped(self) -> bool:
-        return self.cancel is not None and self.cancel.is_set()
+        return (self.cancel is not None and self.cancel.is_set()) or bool(self.stopped and self.stopped())
 
     def _attempt(self, part: Request, where: dict):
         """One request, on a thread of its own so that Stop doesn't have to wait for the answer."""
@@ -741,7 +742,7 @@ class OnlineEngine:
         time as the segments are read, and on_progress hears about every step."""
         self._report({}, "reading")
         self.damage = {}
-        audio = core.decode_audio(media, report=self.damage)
+        audio = core.decode_audio(media, report=self.damage, stopped=self._stopped)
         self.last_audio = audio                     # for telling speakers apart afterwards
         if denoise:
             from .denoise import reduce_noise

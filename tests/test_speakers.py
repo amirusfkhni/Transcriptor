@@ -45,7 +45,7 @@ def test_batch_labels_speakers_and_never_loses_text(media_dir, fake_engine, monk
     media = media_dir / "a.mp3"
     monkeypatch.setattr(speakers, "available", lambda: True)
     monkeypatch.setattr(speakers, "models_ready", lambda: True)
-    monkeypatch.setattr(speakers, "diarize", lambda audio, n, progress=None, cancel=None: TURNS)
+    monkeypatch.setattr(speakers, "diarize_apart", lambda audio, n, progress=None, cancel=None: TURNS)
     monkeypatch.setattr(core, "decode_audio", lambda m: [0.0])
     events = []
     eng = fake_engine(segments=[(s, e, " " + t) for s, e, t in SEGS])
@@ -56,7 +56,7 @@ def test_batch_labels_speakers_and_never_loses_text(media_dir, fake_engine, monk
 
     def broken(*a, **k):
         raise RuntimeError("model trouble")
-    monkeypatch.setattr(speakers, "diarize", broken)
+    monkeypatch.setattr(speakers, "diarize_apart", broken)
     media2 = media_dir / "b.wav"
     events = []
     core.run_batch(core.Settings(formats=("txt",), speakers=2), core.JobQueue([media2]),

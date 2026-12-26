@@ -107,7 +107,7 @@ def test_only_the_published_helper_is_run(tmp_path, monkeypatch):
     digest = [hashlib.sha256(program).hexdigest()]
 
     class Reply(io.BytesIO):
-        headers = {}
+        headers, status = {}, 200
 
     def answer(url, *a, **k):
         return Reply(f"{digest[0]}  {links.helper_name()}\n".encode() if url.endswith("SUMS") else program)

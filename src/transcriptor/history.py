@@ -7,6 +7,7 @@ torn by a crash is simply skipped.
 
 import contextlib
 import json
+import math
 import os
 import time
 import uuid
@@ -14,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import List
 
-from . import config, matching
+from . import config, core, matching
 
 LIMIT = 5000                         # oldest entries are dropped beyond this
 
@@ -100,8 +101,8 @@ def _read() -> List[Entry]:
     for line in lines:
         try:
             raw = json.loads(line)
-            if isinstance(raw, dict) and "media" in raw:
-                entries.append(Entry(**{k: v for k, v in raw.items() if k in known}))
+            if isinstance(raw, dict) and isinstance(raw.get("media"), str):
+                entries.append(Entry(**{k: v for k, v in raw.items() if k in known and _fits(k, v)}))
         except (ValueError, TypeError):
             continue                               # a line torn by a crash
     entries.sort(key=lambda e: e.finished, reverse=True)
@@ -111,6 +112,15 @@ def _read() -> List[Entry]:
     return entries
 
 
+def _fits(name: str, value) -> bool:
+    """Is *value* the kind of thing an entry's *name* holds? One odd line must not hide the whole Library."""
+    if name in ("outputs", "tags"):
+        return isinstance(value, list) and all(isinstance(v, str) for v in value)
+    if name in ("finished", "duration", "took"):
+        return (isinstance(value, (int, float)) and math.isfinite(value)) or (value is None and name != "finished")
+    return isinstance(value, str)
+
+
 def _write(entries: List[Entry]) -> None:
     """Replace the whole file (oldest first, as appended) atomically."""
     try:
@@ -118,7 +128,9 @@ def _write(entries: List[Entry]) -> None:
         with open(tmp, "w", encoding="utf-8") as f:
             for e in sorted(entries, key=lambda e: e.finished):
                 f.write(json.dumps(asdict(e), ensure_ascii=False) + "\n")
-        os.replace(tmp, path())
+            f.flush()
+            os.fsync(f.fileno())                   # the only copy: whole before it replaces the old one
+        core._move(tmp, path(), 4)
     except OSError:
         pass
 
@@ -171,7 +183,6 @@ _texts: dict = {}                                # transcript file -> (its size 
 
 def text_of(entry: Entry) -> str:
     """The words of *entry*'s transcript (cached until the file changes)."""
-    from . import core
     path = entry.existing_output()
     if path is None:
         return ""
