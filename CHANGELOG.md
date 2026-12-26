@@ -3,6 +3,58 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.0] - 2026-12-26
+
+### Added
+- **Transcriptor updates itself.** When a new version is out, a line in the window says so, with what's new. One click
+  downloads it, checks it, installs it and opens the app again: the installed app, the portable one and the Mac app. It
+  waits while you transcribe, record or correct, and nothing is downloaded before you click. *Settings → About → Check
+  now* looks for a new version on the spot. (Earlier versions can't do this yet: install this one by hand, once.)
+- **Offers to record calls.** When a call begins in Zoom, Teams, your browser or another program, a small window can ask
+  whether to record it. Nothing is recorded until you say so. Off until you turn it on in *Settings → Calls and dictation*.
+- **Dictate into any program.** Hold a shortcut, speak, and the text is typed where your cursor is, made on your
+  computer. Text that can't be typed goes to the clipboard. Off until you turn it on.
+- **Remembered voices.** The app can suggest the name of somebody it has heard before, marked *Ana?* until you say yes.
+  Voices stay on your computer, and it remembers only the people you choose. Off until you turn it on.
+- **Live captions**: while you record, *Captions* shows the live text in large letters, in a small window that stays above
+  your other programs.
+- **Hide names**: *Edit → Hide names…* saves a copy with people, places, email addresses and phone numbers replaced.
+- **Highlights with labels and colours**, and **quotes** of one or several recordings exported by label, with who said
+  them and when, as Word, a spreadsheet or Markdown.
+- **Pauses marked in the text**, `(.)` and `(2 s)`, for verbatim transcripts.
+- **Both languages in one file**: subtitles or a Word document with the original and its translation.
+- Transcriptor can keep running as a small icon when you close its window. Off by default.
+- If Transcriptor crashes, it offers to report what happened the next time you open it.
+
+### Improved
+- **Search finds a word however it is written**: with or without accents, with Arabic or Persian letters, the half-space
+  or any digits, in transcripts, in the Library and in Find and replace.
+- **The window stays responsive** while speakers are told apart and while a large Library is searched, and *Stop* works
+  at once.
+- **Long transcripts** open, zoom and undo two or more times faster.
+- When files fail, the window says how many, and offers *Try again*. *Clear finished* keeps failed files.
+- Problems are explained in plain words, with what to do: a full disk, a folder that can't be written to, a USB stick
+  taken out, an empty file, too little memory. A folder that can't be written to is noticed before the work, not after.
+- Screen recordings that keep the microphone in a second sound track are transcribed from the track that has sound.
+- An NVIDIA card with too little memory for a model tries a smaller version of it before the processor is used.
+- All downloads carry on where they stopped, and the computer stays awake while a model downloads.
+- The Library and the queue keep your place and selection, and removing something from the Library can be undone.
+- Export asks before it replaces a file.
+- Clearer focus rings and better contrast in dark mode, names for screen readers, and every shortcut on one page (`F1`).
+
+### Fixed
+- **Stereo recordings whose two channels cancel each other out** are no longer transcribed as silence.
+- One file with a very long name, or on a drive that stopped answering, no longer ends the whole batch.
+- A damaged model download is always noticed and fetched again.
+- Another recording of exactly the same size is no longer continued from the earlier one's progress.
+- Damaged settings or a damaged line in the Library list no longer stop the app from opening.
+- Pressing Enter in the Models window no longer changes the model.
+- Long file names no longer push messages out of the window.
+- A mistyped email address no longer keeps a problem report from being sent, and the same error happening over and over no
+  longer keeps opening the problem window. The Mac app keeps a log, so its reports can say what went wrong.
+- Ollama and LM Studio on this computer are reached directly when the system uses a proxy.
+- The hidden "._" files a Mac leaves on USB sticks are ignored.
+
 ## [1.13.0] - 2026-12-23
 
 ### Added

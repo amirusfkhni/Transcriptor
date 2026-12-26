@@ -20,14 +20,14 @@ For lectures, interviews and meetings, in about 100 languages. Free, open source
 
 <div align="center">
 
-<a href="https://cdn.jsdelivr.net/gh/amirusfkhni/Transcriptor@v1.13.0/docs/film/transcriptor.mp4">
+<a href="https://cdn.jsdelivr.net/gh/amirusfkhni/Transcriptor@v1.14.0/docs/film/transcriptor.mp4">
 <picture>
   <source type="image/avif" srcset="docs/film/transcriptor.avif">
   <img src="docs/film/poster.webp" width="100%" alt="A film about Transcriptor: recordings become text, a word is corrected by ear, a summary and an answer appear">
 </picture>
 </a>
 
-**[▶ Watch it with sound](https://cdn.jsdelivr.net/gh/amirusfkhni/Transcriptor@v1.13.0/docs/film/transcriptor.mp4)** (1½ minutes)
+**[▶ Watch it with sound](https://cdn.jsdelivr.net/gh/amirusfkhni/Transcriptor@v1.14.0/docs/film/transcriptor.mp4)** (1½ minutes)
 
 </div>
 
@@ -48,14 +48,17 @@ plays it again. No account, no subscription, no minutes to count.
 
 Click a word and the recording plays from there, with each word highlighted as it is said. Words the app wasn't sure of are
 underlined, so you know where to listen. Name the speakers, fix what you hear, and your corrections go into every
-saved file at once. You can also find and replace, take out the *ums*, mark a good quote, save a line as an audio clip, and
-undo anything.
+saved file at once. You can also find and replace, take out the *ums*, save a line as an audio clip, and undo anything.
+If you like, the app remembers the voices you name and suggests who is speaking the next time.
 
 ## Record, and read along
 
 Record a lecture, a conversation in the room or an online call, and the text appears while people speak. In a call,
 the transcript tells *You* from *Others*. Mark the moments that matter as they happen. The sound is written to disk as it
-is recorded, so a crash doesn't cost you the lecture.
+is recorded, so a crash doesn't cost you the lecture. Captions in large letters can float above your other programs.
+
+You can also let the app offer to record when a call begins, or hold a shortcut and dictate into any program. Both are off
+until you turn them on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/record-dark.webp">
@@ -84,7 +87,8 @@ ask about anything it left out.
 
 ## Understand it in another language
 
-Translate a transcript a whole sentence at a time, side by side with the original, and save it as a document or as subtitles.
+Translate a transcript a whole sentence at a time, side by side with the original, and save it as a document or as subtitles,
+in one language or both.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/translation-dark.webp">
@@ -107,7 +111,8 @@ Translate a transcript a whole sentence at a time, side by side with the origina
 
 **For video:** SRT, WebVTT and ASS subtitles that are easy to read, or a copy of the video with the subtitles drawn on it.
 
-**For research:** a spreadsheet, JSON, or a transcript ready to code in MAXQDA, ATLAS.ti and f4.
+**For research:** a copy with the names hidden, pauses marked, quotes by label with who said them and when, a
+spreadsheet, or a transcript ready to code in MAXQDA, ATLAS.ti and f4.
 
 </td>
 </tr>
