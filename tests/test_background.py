@@ -213,7 +213,8 @@ class User32:
         return n
 
 
-def test_windows_shortcut_press_hold_and_release():
+def test_windows_shortcut_press_hold_and_release(monkeypatch):
+    monkeypatch.setattr(desktop.sys, "platform", "win32")
     lib, said = User32(held=3), []
     key = desktop._WindowsHotkey(Shortcut.read("Ctrl+Alt+Space"), lambda: said.append("down"), lambda: said.append("up"), lib)
     assert lib.log == [("register", 0x4003, 0x20)]                    # Ctrl, Alt, and no repeats
@@ -390,6 +391,26 @@ def test_a_long_dictation_is_written_while_it_goes_on(monkeypatch):
     assert sum(heard) > 11                                                   # and nothing of the 12 s was left out
 
 
+def test_no_sound_is_lost_while_the_text_is_being_written(monkeypatch):
+    real, talk = dictation.live.to_16k, dictation._Talk()
+
+    def slow(data):                                              # the writer takes what there is, right here
+        taken.append(len(talk.take(np.zeros(0, dtype=np.float32))))
+        return real(data)
+    monkeypatch.setattr(dictation.live, "to_16k", slow)
+    taken, left = [], iter(range(5))
+
+    class Source5(Source):
+        def record(self, n):
+            if next(left) == 3:
+                talk.ended.set()
+            return np.zeros(n, dtype=np.float32)
+    d = dictation.Dictation(lambda *a, **k: None, opener=lambda *_: Source5([]), engine=Hearing())
+    d._listen(talk, "")
+    taken.append(len(talk.take(np.zeros(0, dtype=np.float32))))
+    assert sum(taken) / 16000 == pytest.approx(talk.seconds, abs=0.01) and talk.seconds > 0.3
+
+
 def test_the_model_stays_a_while_and_then_goes():
     t = Talker([0.3] * 10, keep=0.15)
     t.run(8)
@@ -438,6 +459,9 @@ def beside(window, monkeypatch):
     monkeypatch.setattr(calls, "using_microphone", lambda: {})
     monkeypatch.setattr(recording, "microphones", lambda: [("a", "Headset")])
     monkeypatch.setattr(background.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
+    monkeypatch.setattr(background.macos, "sound_access", lambda: True)       # a real Mac would ask somebody
+    monkeypatch.setattr(background.macos, "microphone_access", lambda: "yes")
+    window.background._sound_ok = True
     window.show()
     yield window.background
     window.recording.recorder = None

@@ -61,6 +61,7 @@ path = "src/transcriptor/__init__.py"
 packages = ["src/transcriptor"]
 
 [tool.pytest.ini_options]
+faulthandler_timeout = 240    # a test that waits for a click nobody makes says where it is
 testpaths = ["tests"]
 pythonpath = ["src"]
 

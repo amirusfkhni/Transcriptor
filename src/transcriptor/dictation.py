@@ -112,7 +112,8 @@ class Dictation:
                     data = np.asarray(source.record(recording.BLOCK), dtype=np.float32)
                     if data.ndim > 1:
                         data = data.mean(axis=1)
-                    talk.blocks.append(live.to_16k(data))
+                    block = live.to_16k(data)
+                    talk.blocks.append(block)
                     talk.seconds += len(data) / recording.RATE
                     self.level = recording._level(float(np.sqrt(np.mean(data ** 2))) if data.size else 0.0)
                     if talk.seconds >= LONGEST:
@@ -192,5 +193,6 @@ class _Talk:
         self.ended, self.cancelled, self.closed = threading.Event(), threading.Event(), threading.Event()
 
     def take(self, pending):
-        blocks, self.blocks = self.blocks, []
+        blocks = self.blocks[:]                                # the microphone's thread may add one meanwhile:
+        del self.blocks[:len(blocks)]                          # it stays for the next time
         return np.concatenate([pending, *blocks]) if blocks else pending
