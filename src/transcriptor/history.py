@@ -146,6 +146,12 @@ def remove(ids) -> None:
     _change(lambda entries: [e for e in entries if e.id not in ids])
 
 
+def restore(gone) -> None:
+    """Put removed entries back, as they were."""
+    gone = {e.id: e for e in gone}
+    _change(lambda entries: [e for e in entries if e.id not in gone] + list(gone.values()))
+
+
 def update(entry: Entry) -> None:
     """Save changes to an existing entry (for example after its transcript was renamed)."""
     _change(lambda entries: [entry if e.id == entry.id else e for e in entries])
@@ -181,22 +187,37 @@ def clean_tags(text: str) -> List[str]:
 _texts: dict = {}                                # transcript file -> (its size and time, its text)
 
 
+def _print_of(entry: Entry):
+    """The transcript file of *entry* with its size and time, or None if there is none to read."""
+    for p in entry.outputs:
+        with contextlib.suppress(OSError):
+            st = os.stat(p)
+            return p, (st.st_size, st.st_mtime_ns)
+    return None
+
+
+def known_text(entry: Entry) -> str | None:
+    """The words of *entry*'s transcript if they were read before; None = its file must be read."""
+    found = _print_of(entry)
+    if found is None:
+        return ""
+    cached = _texts.get(found[0])
+    return cached[1] if cached and cached[0] == found[1] else None
+
+
 def text_of(entry: Entry) -> str:
     """The words of *entry*'s transcript (cached until the file changes)."""
-    path = entry.existing_output()
-    if path is None:
+    text = known_text(entry)
+    if text is not None:
+        return text
+    found = _print_of(entry)
+    if found is None:
         return ""
-    try:
-        st = path.stat()
-    except OSError:
-        return ""
-    key = (st.st_size, st.st_mtime_ns)
-    cached = _texts.get(str(path))
-    if cached and cached[0] == key:
-        return cached[1]
-    found = core.load_review(entry.media_path, entry.output_paths) or core.load_transcript(entry.output_paths)
-    text = " ".join(t for _s, _e, t in found.segments) if found else ""
-    _texts[str(path)] = (key, text)
+    text = ""
+    with contextlib.suppress(Exception):         # a file that can't be read has no words to find
+        said = core.load_review(entry.media_path, entry.output_paths) or core.load_transcript(entry.output_paths)
+        text = " ".join(t for _s, _e, t in said.segments) if said else ""
+    _texts[found[0]] = (found[1], text)
     return text
 
 
@@ -221,4 +242,4 @@ def snippet(text: str, query: str, width: int = 70) -> str:
     b = min(len(text), i + len(query) + width)
     if a:
         a = text.find(" ", a) + 1 or a
-    return ("…" if a else "") + text[a:b].strip() + ("…" if b < len(text) else "")
+    return ("…" if a else "") + " ".join(text[a:b].split()) + ("…" if b < len(text) else "")

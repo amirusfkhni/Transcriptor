@@ -158,6 +158,7 @@ class MainWindow(QMainWindow):
         self.custom_names = {}         # media Path -> the user's own transcript name (shared with the worker)
         self.shown = None              # (media, outputs) of the finished transcript on show
         self._ran_with = None          # the output settings of the last run
+        self._find_from_search = False
         self._earlier: set = set()     # files that were finished before this run
         self.redo = set()              # media to transcribe again although done ("Transcribe again")
         self.file_lang = ""            # language of the file being transcribed
@@ -282,7 +283,7 @@ class MainWindow(QMainWindow):
         self.ask_tab = NavButton(tr("Ask"), "chat", tr("Ask a question to all your recordings at once"))
         self.ask_tab.clicked.connect(self._go_ask)
         self.record_btn = NavButton(tr("Record"), "mic", tr("Record a lecture, a meeting or a call  (Ctrl+Shift+R)"),
-                                    color="danger")
+                                    color="record")
         self.record_btn.clicked.connect(self.record)
         self.settings_btn = NavButton(tr("Settings"), "gear", tr("Settings  (Ctrl+,)"))
         self.settings_btn.clicked.connect(self._go_settings)
@@ -422,7 +423,8 @@ class MainWindow(QMainWindow):
 
         self.queue_hint = label("", "caption")
         self.queue_hint.setAlignment(Qt.AlignCenter)
-        self.queue_hint.setContentsMargins(0, 4, 0, 12)
+        self.queue_hint.setWordWrap(True)
+        self.queue_hint.setContentsMargins(12, 4, 12, 12)
         col.addWidget(self.queue_hint)
 
         # The queue and history pages share the card.
@@ -433,6 +435,7 @@ class MainWindow(QMainWindow):
         self.history.ask_library.connect(self.open_library)
         self.history.message.connect(lambda text, kind: self.toast.show_message(text, kind))
         self.history.renamed.connect(self._on_outputs_renamed)
+        self.history.removed.connect(self._on_history_removed)
         self.history.view.selectionModel().selectionChanged.connect(lambda *_: self._on_history_selection())
         self._reopens(self.history.view, self._on_history_selection)
         self.history.view.listenRequested.connect(self._listen_history_row)
@@ -607,7 +610,7 @@ class MainWindow(QMainWindow):
         info.setSpacing(8)
         info.addStretch()
         line = QHBoxLayout()
-        self.status_label = ElidedLabel("", "status")
+        self.status_label = ElidedLabel("", "status", elide=Qt.ElideRight)
         self.stats_label = label("", "muted")
         line.addWidget(self.status_label, 1)
         line.addWidget(self.stats_label)
@@ -684,8 +687,8 @@ class MainWindow(QMainWindow):
 
         self.more_menu = Menu(self)
         self.more_menu.add(tr("Select all"), self.queue.selectAll, "check", tr("Ctrl+A"))
-        self.more_menu.add(tr("Remove selected"), self.remove_selected, "trash", tr("Del"))
-        self.more_menu.add(tr("Clear finished"), self.clear_finished, "check")
+        self.act_remove = self.more_menu.add(tr("Remove selected"), self.remove_selected, "trash", tr("Del"))
+        self.act_clear = self.more_menu.add(tr("Clear finished"), self.clear_finished, "check")
         self.more_menu.add(tr("Clear all"), self.clear_all, "close")
 
         self.item_menu = Menu(self)
@@ -696,11 +699,11 @@ class MainWindow(QMainWindow):
         self.item_menu.addSeparator()
         self.act_open = self.item_menu.add(tr("Open transcript"), lambda: self.open_transcript(), "external")
         self.act_rename = self.item_menu.add(tr("Rename output…"), lambda: self.rename_selected(), "text-size")
+        self.act_again = self.item_menu.add(tr("Try again"), self.try_again, "restart")
         self.act_restart = self.item_menu.add(tr("Restart from the beginning"), self.restart_selected, "restart")
         self.act_report = self.item_menu.add(tr("Report this problem…"), self._report_selected, "bug")
         self.engine_menu = Menu(self)
         self.engine_menu.setTitle(tr("Transcribe with"))
-        self.engine_menu.setIcon(icons.icon("globe", theme.t.text2, 16))
         self.engine_acts = {}
         for key, text in [("", tr("As in Settings")), ("local", tr("This computer"))] + [
                 (k, f"{tr('Online')} · {v[0]}") for k, v in online.SERVICES.items()]:
@@ -708,6 +711,7 @@ class MainWindow(QMainWindow):
             act.setCheckable(True)
             self.engine_acts[key] = act
         self.act_engine = self.item_menu.addMenu(self.engine_menu)
+        self.item_menu.set_icon(self.act_engine, "globe")
         self.item_menu.add(here(tr("Show in folder"), tr("Show in Finder")), self.show_in_folder, "folder")
         self.item_menu.add(tr("Remove"), self.remove_selected, "trash", tr("Del"))
 
@@ -859,6 +863,7 @@ class MainWindow(QMainWindow):
             return
         if self.body.currentWidget() is self.library or self.stage.currentWidget() is self.home:
             return
+        self._find_from_search = False
         self.find_bar.show()
         self.find_edit.setFocus()
         self.find_edit.selectAll()
@@ -998,6 +1003,9 @@ class MainWindow(QMainWindow):
         self.cfg.save()
 
     def close_find(self):
+        self._find_from_search = False
+        if self.find_bar.isAncestorOf(self.focusWidget()):
+            (self.review.table if self.reviewing else self.transcript).setFocus()
         self.replace_row.hide()
         self.find_bar.hide()
         self.find_count.setText("")
@@ -1051,6 +1059,8 @@ class MainWindow(QMainWindow):
             if self.show_transcript_of(sel[0].media_path, sel[0].outputs) and sel[0].id in self.history.model.snippets:
                 self.find_edit.setText(self.history.model.content_query())   # straight to the words found
                 self.open_find()
+                self._find_from_search = True
+                self.history.view.setFocus()                                 # the arrow keys go on to the next result
         elif self.reviewing and not self.review.dirty:
             self.show_live()
 
@@ -1130,6 +1140,8 @@ class MainWindow(QMainWindow):
         self.live_btn.hide()
         self.export_btn.hide()
         self._arrange()
+        if self._find_from_search:                     # opened by the Library's search, not by the user
+            self.close_find()
         if not self.find_bar.isHidden():
             self._find()
         return True
@@ -1379,6 +1391,20 @@ class MainWindow(QMainWindow):
             if self.reviewing:
                 self.review.outputs = [Path(p) for p in outputs]
 
+    def _on_history_removed(self, entries):
+        """Taken out of the Library by hand: its transcript closes, and it can be put back."""
+        if self.reviewing and self.shown[0] in {e.media_path for e in entries} and not self.review.dirty \
+                and self.pages.currentIndex() == 1:
+            self.show_live()
+        self.home.refresh(self.history.model.entries)
+
+        def undo():
+            self.history.put_back(entries)
+            self.home.refresh(self.history.model.entries)
+        text = (tr("Removed “{name}” from the Library").format(name=entries[0].media_path.stem) if len(entries) == 1
+                else tr("Removed {n} recordings from the Library").format(n=len(entries)))
+        self.toast.show_message(text, "info", 9000, (tr("Undo"), undo))
+
     def _on_rate_changed(self, rate: float):
         if rate != self.cfg.playback_rate:
             self.cfg.playback_rate = rate
@@ -1514,7 +1540,10 @@ class MainWindow(QMainWindow):
         for it in victims:
             self.custom_names.pop(it.path, None)
             self.redo.discard(it.path)
+        row, at = self.model.items.index(victims[0]) if victims[0] in self.model.items else 0, self.queue.verticalScrollBar().value()
         self.model.remove(victims)
+        self.queue.verticalScrollBar().setValue(at)
+        self._set_current(min(row, len(self.model.items) - 1))
         self.refresh_history()
         if self.runner.is_running():
             self.transcript.add_meta(tr("Removed {len} file(s)").format(len = len(victims)))
@@ -1523,7 +1552,8 @@ class MainWindow(QMainWindow):
             self._idle_status()
 
     def clear_finished(self):
-        self._remove([it for it in self.model.items if it.status in FINISHED])
+        """Failed files stay: they still need something done."""
+        self._remove([it for it in self.model.items if it.status in (DONE, SKIPPED)])
 
     def clear_all(self):
         if self.runner.is_running() and self.model.items and QMessageBox.question(
@@ -1550,17 +1580,29 @@ class MainWindow(QMainWindow):
                 idx = self.model.index(row)
                 chosen.append(QItemSelectionRange(idx, idx))
         sel = self.queue.selectionModel()
+        if items:
+            self._set_current(self.model.items.index(items[0]))
+            self.queue.scroll_to_item(items[0])
         sel.select(chosen, sel.SelectionFlag.ClearAndSelect)
+
+    def _set_current(self, row: int):
+        """The arrow keys go on from *row*; nothing is selected or opened."""
+        sel = self.queue.selectionModel()
+        sel.setCurrentIndex(self.model.index(row), sel.SelectionFlag.NoUpdate)
 
     def _show_add_menu(self):
         self.add_menu.exec(self.add_btn.mapToGlobal(QPoint(0, self.add_btn.height() + 4)))
 
     def _show_more_menu(self):
+        self.act_remove.setEnabled(bool(self.queue.selected_items()))
+        self.act_clear.setEnabled(any(it.status in (DONE, SKIPPED) for it in self.model.items))
         self.more_menu.exec(self.more_btn.mapToGlobal(QPoint(self.more_btn.width() - 180,
                                                              self.more_btn.height() + 4)))
 
     def _show_item_menu(self, global_pos):
         selected = self.queue.selected_items()
+        if not selected:
+            return
         one = selected[0] if len(selected) == 1 else None
         self.act_rename.setEnabled(bool(one and (one.status == PENDING or (one.status == DONE and one.outputs))))
         self.act_open.setEnabled(bool(selected) and selected[0].status == DONE and bool(selected[0].outputs))
@@ -1570,6 +1612,7 @@ class MainWindow(QMainWindow):
         self.act_restart.setEnabled(any(it.resume_at and it.status == PENDING
                                         for it in self.queue.selected_items()))
         self.act_report.setVisible(bool(one and one.status == ERROR))
+        self.act_again.setVisible(any(it.status == ERROR for it in selected))
         self.act_engine.setEnabled(pending)
         chosen = {it.engine for it in selected if it.status == PENDING}
         for key, act in self.engine_acts.items():
@@ -1695,7 +1738,8 @@ class MainWindow(QMainWindow):
         here.setCheckable(True)
         here.setChecked(not self.cfg.out_dir)
         for folder in self.cfg.recent_out_dirs:
-            act = menu.add(folder, lambda f=folder: self.set_out_dir(f), "folder", enabled=Path(folder).is_dir())
+            shown = menu.fontMetrics().elidedText(folder, Qt.ElideMiddle, 420)
+            act = menu.add(shown, lambda f=folder: self.set_out_dir(f), "folder", enabled=Path(folder).is_dir())
             act.setCheckable(True)
             act.setChecked(folder == self.cfg.out_dir)
         menu.add(tr("Choose a folder…"), self._choose_out_dir, "plus")
@@ -1758,6 +1802,18 @@ class MainWindow(QMainWindow):
             self._idle_status()
             self.toast.show_message(tr("{n} file{value} will start from the beginning").format(n=n, value='s' if n != 1 else ''), "info")
 
+    def try_again(self):
+        """Failed files take another turn: at once, or after the ones already waiting in this run."""
+        failed = [it for it in self.queue.selected_items() if it.status == ERROR]
+        if not failed:
+            return
+        self.model.reset(failed)
+        if self.runner.is_running():                       # on_finished starts what is still waiting
+            self._earlier -= {id(it) for it in failed}
+            self._update_overall()
+        else:
+            self.start()
+
     def _update_run_label(self, force=False):
         """The main button says Resume when there is saved progress to continue, and Start online
         when files will be uploaded."""
@@ -1772,10 +1828,18 @@ class MainWindow(QMainWindow):
             self.run_btn.setText(tr("Start online"))
             tip = tr("Upload the recordings to {names} and transcribe them there").format(
                 names=", ".join(online.name_of(sv) for sv in services))
+        elif self._only_failed():
+            self.run_btn.setText(tr("Try again"))
+            tip = tr("Try the files that failed once more")
         else:
             self.run_btn.setText(tr("Start"))
             tip = tr("Start")
         self.run_btn.setToolTip(tip + tr("  (Ctrl+Enter)"))
+
+    def _only_failed(self) -> bool:
+        """Every file has had its turn, and some failed."""
+        left = {it.status for it in self.model.items}
+        return ERROR in left and PENDING not in left
 
     # -- online or on this computer ------------------------------------------------------ #
     def engine_of(self, item) -> str:
@@ -2027,10 +2091,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{frac * 100:.0f}%  ·  {APP_NAME}")
 
     def _idle_status(self):
-        n = sum(it.status != DONE for it in self.model.items)
+        failed = sum(it.status == ERROR for it in self.model.items) if self._only_failed() else 0
+        n = sum(it.status != DONE for it in self.model.items) - failed
         paused = len(self._paused_items())
         extra = tr("  ·  {paused} paused, will resume").format(paused = paused) if paused else ""
-        text = tr("{n} file{value} ready{extra}").format(n = n, value = 's' if n != 1 else '', extra = extra) if n else tr("Everything is transcribed. Add more files when you like.") if self.model.items else tr("Add files to begin")
+        text = tr("{n} file{value} ready{extra}").format(n = n, value = 's' if n != 1 else '', extra = extra) if n else self._failed_text(failed) if failed else tr("Everything is transcribed. Add more files when you like.") if self.model.items else tr("Add files to begin")
         if self.watcher.active:
             text += tr("  ·  watching “{name}” for new recordings").format(name = self.watcher.folder.name)
         self.status_label.setText(text)
@@ -2202,16 +2267,18 @@ class MainWindow(QMainWindow):
             if d["stopped"]:
                 p = self.paused
                 if p is not None and p.resume_at is not None:
-                    self.status_label.setText(tr("Paused at {format_clock} in {name}. Press Resume to continue from there.").format(format_clock=core.format_clock(p.resume_at), name=p.path.name))
+                    self.status_label.setText(tr("Paused at {time}  ·  {name}").format(time=core.format_clock(p.resume_at), name=p.path.name))
                 elif self.downloading:
                     self.status_label.setText(tr("Download paused. Press Start to continue it from where it stopped."))
                     self.bar.setValue(0)
                 else:
                     self.status_label.setText(tr("Stopped. Finished text was saved; press Start to continue."))
             else:
-                self.status_label.setText(tr("Finished in {took}").format(took=took))
+                failed = sum(it.status == ERROR and id(it) not in self._earlier for it in self.model.items)
+                finished = tr("Finished in {took}").format(took=took)
+                self.status_label.setText(f"{self._failed_text(failed)}  ·  {finished}" if failed else finished)
                 self.bar.setValue(1000 if self.model.counts()[2] else 0)
-                self._notify_done(d["succeeded"], took)
+                self._notify_done(d["succeeded"], took, failed)
             self.stats_label.setText("")
 
     # -- the assistant and problem reports ------------------------------------------- #
@@ -2327,23 +2394,30 @@ class MainWindow(QMainWindow):
     def _tell_problem(self, message: str, details: str):
         self.problem(message, details)
 
-    def _notify_done(self, count: int, took: str):
-        if not count:
+    @staticmethod
+    def _failed_text(n: int) -> str:
+        return tr("1 file failed") if n == 1 else tr("{n} files failed").format(n=n)
+
+    def _notify_done(self, count: int, took: str, failed: int = 0):
+        if not count and (not failed or self.isActiveWindow()):     # in the window its row says so already
             return
         ready = [it for it in self.model.items if it.status == DONE and it.outputs and id(it) not in self._earlier]
         self.refresh_history()
 
         def show():
             self.opened_again([])
-            if not ready:
-                return
             self.close_settings()
+            if not ready:
+                self._go(0)
+                return
             if len(ready) > 1:
                 self.show_page(1)
             else:
                 self.show_transcript_of(ready[0].path, ready[0].outputs)
         text = (tr("“{name}” is ready").format(name=ready[0].path.stem) if len(ready) == 1 else
-                tr("{count} transcripts are ready").format(count=count))
+                tr("{count} transcripts are ready").format(count=count)) + ("  ·  " + self._failed_text(failed) if failed else "")
+        if not count:
+            text = self._failed_text(failed)
         if self.isActiveWindow() or not self.cfg.notify:
             already = self.reviewing and ready and self.shown[0] == ready[0].path
             self.toast.show_message(text, "ok", 9000, (tr("Open"), show) if ready and not already else None)

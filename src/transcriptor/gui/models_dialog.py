@@ -25,7 +25,7 @@ from . import winfx
 from .report_dialog import tell_problem
 from .settings_panel import MODEL_HINT, human_mb
 from .theme import theme
-from .widgets import IconButton, label
+from .widgets import ElidedLabel, IconButton, label
 
 
 class Downloads(QObject):
@@ -201,9 +201,7 @@ class ModelsDialog(QDialog):
         root.addWidget(label(tr("Stored in"), "label"))
         where = QHBoxLayout()
         where.setSpacing(8)
-        self.folder = label("", "muted")
-        self.folder.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.folder.setMinimumWidth(10)
+        self.folder = ElidedLabel("", "muted")
         where.addWidget(self.folder, 1)
         change = IconButton(tr("Change…"), "folder", size=15, color="text")
         change.clicked.connect(self.change_folder)
@@ -221,6 +219,7 @@ class ModelsDialog(QDialog):
         foot.addWidget(self.total, 1)
         close = IconButton(tr("Close"), variant="primary", color="on_accent")
         close.clicked.connect(self.accept)
+        close.setDefault(True)                       # Enter closes, instead of choosing the first model listed
         foot.addWidget(close)
         root.addLayout(foot)
 
