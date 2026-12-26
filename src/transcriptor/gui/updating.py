@@ -195,6 +195,9 @@ class Updater(QObject):
         if asked or release.version != self.cfg.skipped_version:
             self.release = release
             self.offer()
+            if self.window.background.tray and not self.window.isVisible():     # only its icon is on screen (Settings › Calls and dictation)
+                self.window.background.notify(tr("Version {version} is available. Open Transcriptor to update.").format(
+                    version=release.version))
 
     def offer(self):
         r = self.release
