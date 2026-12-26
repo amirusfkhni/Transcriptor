@@ -282,6 +282,16 @@ def self_test(argv) -> int:
         except Exception as exc:                         # Linux without a sound server can't load it: not a fault
             records = sys.platform not in ("win32", "darwin")
             lines.append(f"recording: {'not available' if records else 'FAILED'} {exc!r}")
+        try:                                             # beside other programs: the real calls, harmlessly
+            from .. import calls, desktop
+            beside = "not on this system"
+            if desktop.available():
+                desktop.Hotkey(desktop.Shortcut.read("Ctrl+Alt+Shift+F9"), lambda: None, lambda: None).stop()
+                users = calls._windows_users() if sys.platform == "win32" else calls._mac_processes()
+                beside = f"ok (shortcut, {len(users)} programs with the microphone or sound, may type: {desktop.may_type()})"
+            lines.append(f"calls and dictation: {beside}")
+        except Exception as exc:                         # said, but no reason to stop a release: both are extras
+            lines.append(f"calls and dictation: FAILED {exc!r}")
         ok = (records and "file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
               and helped and filmed)
         lines.append(f"took {time.time() - t0:.1f}s")
@@ -349,7 +359,7 @@ def main(argv=None) -> int:
     window.showMaximized() if cfg.maximized else window.show()
     listener = single.Listener(app)
     listener.opened.connect(window.opened_again)
-    app.lastWindowClosed.connect(listener.close)
+    app.aboutToQuit.connect(listener.close)            # not when the window only hides (Settings › Calls and dictation)
     if cfg.is_new:
         from PySide6.QtCore import QTimer
         QTimer.singleShot(300, window.show_welcome)

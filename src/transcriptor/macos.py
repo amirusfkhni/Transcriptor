@@ -180,3 +180,31 @@ class SystemSound:
                 at += n
             self._count -= at
         return out
+
+
+# --------------------------------------------------------------------------- #
+# Beside other programs (the call offer and dictation)
+# --------------------------------------------------------------------------- #
+def front_program() -> int:
+    """The process id of the program in front (0: none). On the main thread."""
+    lib = _objc()
+    ctypes.CDLL("/System/Library/Frameworks/AppKit.framework/AppKit")
+    space = _send(lib, lib.objc_getClass(b"NSWorkspace"), "sharedWorkspace")
+    program = _send(lib, space, "frontmostApplication")
+    return _send(lib, program, "processIdentifier", ctypes.c_int32) if program else 0
+
+
+def float_over(view: int) -> bool:
+    """Shows the window of *view* (Qt's winId) on every desktop and over a full-screen program, and lets
+    it be clicked without bringing Transcriptor to the front."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        lib = _objc()
+        window = _send(lib, view, "window")
+        mask = _send(lib, window, "styleMask", ctypes.c_ulong)
+        _send(lib, window, "setStyleMask:", None, (ctypes.c_ulong, mask | 1 << 7))              # nonactivating panel
+        _send(lib, window, "setCollectionBehavior:", None, (ctypes.c_ulong, 1 << 0 | 1 << 8))   # all desktops, full screen
+        return bool(_send(lib, window, "styleMask", ctypes.c_ulong) & 1 << 7)
+    except (OSError, AttributeError, ValueError):
+        return False

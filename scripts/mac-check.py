@@ -3,6 +3,7 @@
     report.txt      what the app's own copy of the sound helper records, and what macOS allows
     installer.png   the disk image as the Finder shows it
     app.png         the app, started from that disk image
+    desktop.txt     the shortcut, typing and who uses the microphone (scripts/desktop-check.py)
     *.png           pages of the interface, drawn with the Mac's own fonts
 
 With --sound it only plays a tone and stops the build if the app's sound helper records silence.
@@ -117,7 +118,7 @@ def pages():
             QTest.qWait(900)
             widget.grab().save(str(OUT / f"{name}-{mode}.png"))
         take(win, "start")
-        for section in ("transcription", "general", "about"):
+        for section in ("transcription", "beside", "general", "about"):
             win.open_settings(section)
             take(win, f"settings-{section}")
         win.close_settings()
@@ -143,6 +144,8 @@ def main():
         return
     sound(ROOT / "dist" / "Transcriptor.app")
     installed(next((ROOT / "dist").glob("Transcriptor-*.dmg")))
+    code, out = run(sys.executable, ROOT / "scripts" / "desktop-check.py", "--report", OUT / "desktop.txt", timeout=120)
+    say(f"desktop check, ended with {code}:\n{out}")
     pages()
 
 
