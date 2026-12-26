@@ -95,7 +95,6 @@ def test_another_voice_model_drops_the_voiceprints_but_not_the_names(data, monke
 # -- whose voice it is ---------------------------------------------------------- #
 def test_a_name_is_only_given_when_it_is_clear():
     ana, ben = voices.Person("Ana", [ANA]), voices.Person("Ben", [BEN])
-    far = like((ANA, voices.ALIKE - .02), (EVA, 1 - (voices.ALIKE - .02) ** 2))
     assert voices.match({1: ANA, 2: BEN}, [ana, ben]) == {1: "Ana", 2: "Ben"}
     assert voices.match({1: EVA}, [ana, ben]) == {}                          # nobody we know
     assert voices.alike(like((ANA, .5), (EVA, .9)), ana) < voices.ALIKE
@@ -103,7 +102,6 @@ def test_a_name_is_only_given_when_it_is_clear():
     assert voices.match({1: like((ANA, 1), (BEN, .97))}, [ana, ben]) == {}   # it could be either
     assert voices.match({1: like((ANA, 1), (BEN, .97))}, [ana]) == {1: "Ana"}
     assert voices.match({1: ANA}, [voices.Person("Ana", [])]) == {}
-    assert far
 
 
 def test_two_speakers_never_get_the_same_name():
@@ -251,6 +249,7 @@ def test_naming_offers_to_remember_and_never_does_so_by_itself(review, monkeypat
 
 def test_settings_list_the_people_and_ask_when_turned_off(window, data, monkeypatch):
     from PySide6.QtWidgets import QMessageBox, QPushButton
+
     from transcriptor.gui import voice_widgets
     panel = window.settings_panel
     assert not window.cfg.remember_voices and not panel.voices.isChecked()        # off by default
