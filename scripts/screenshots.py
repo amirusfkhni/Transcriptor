@@ -22,6 +22,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap  # noqa: E402
 
 from transcriptor import assistant, config, core, history, library  # noqa: E402
+from transcriptor.gui import background_page  # noqa: E402
 from transcriptor.gui import queue as Q  # noqa: E402
 from transcriptor.gui.app import create_app  # noqa: E402
 from transcriptor.gui.main_window import MainWindow  # noqa: E402
@@ -367,6 +368,7 @@ class Studio:
         win._record_title = "Seminar - Reading cities, week 5"
         win.recording.recorder = SimpleNamespace(kinds=["mic"], levels={"mic": 0.62}, seconds=1163.0, paused=False,
                                                  error="", problems={}, mark=lambda: 1163.0, stop=lambda: None)
+        win.recording.text = SimpleNamespace(stop=lambda *_: None)     # with live text
         win._on_record_started()
         t = win.transcript
         for at, text in ((1102.0, "So a street is also a text, and people read it every day without noticing."),
@@ -379,7 +381,7 @@ class Studio:
         t.set_drafts([(1151.0, "And if you find a street that changed its name twice")])
         self.snap(win, "record")
         win.record_panel.finish()
-        win.recording.recorder = None
+        win.recording.recorder = win.recording.text = None
         win.close()
 
 
@@ -389,6 +391,7 @@ def main():
     config.config_dir = lambda: scratch                        # never touch the real settings
     os.environ["TRANSCRIPTOR_DATA_DIR"] = str(scratch)
     assistant.local_ready = assistant.translator_ready = library.meaning_ready = lambda *_: True  # as after a first use
+    background_page.available = lambda: True                    # as on Windows and on a Mac
     media = scratch / "Recordings"
     media.mkdir()
     seed_library(media)

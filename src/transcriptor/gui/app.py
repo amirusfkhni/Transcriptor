@@ -218,7 +218,7 @@ def self_test(argv) -> int:
             from .. import speakers
             os.environ["TRANSCRIPTOR_DATA_DIR"] = str(work / "data")
             speakers.ensure_models()
-            turns = speakers.diarize(core.decode_audio(media), 0)
+            turns = speakers.diarize_apart(core.decode_audio(media), 0)
             labelled = True
             lines.append(f"speaker labels: ok ({len(turns)} turns in a beep)")
         except Exception as exc:
