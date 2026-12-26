@@ -66,6 +66,7 @@ from .marks import HighlightsDialog, MarkDialog, dot
 from .names_dialog import NamesDialog
 from .player import RATES, AudioPlayer
 from .theme import label_color, label_tint, speaker_color, theme
+from .voice_widgets import VoiceBar
 from .widgets import ComboBox, Divider, IconButton, Menu, Pivot, label, wheel_steps
 
 PAD_X, PAD_Y = 10, 7                 # room around each line's text
@@ -400,16 +401,18 @@ class ReviewModel(QAbstractTableModel):
         return core.speaker_names(self.meta)
 
     def rename_speaker(self, who: int, name: str):
-        names = dict(self.names)
-        name = name.strip()
+        old, guesses = core.speaker_names(self.meta, marked=False), core.speaker_guesses(self.meta)
+        names, name = dict(old), name.strip()
         if name and name != f"Speaker {who}":
             names[str(who)] = name
         else:
             names.pop(str(who), None)
-        if names == self.names:
+        if names == old and str(who) not in guesses:
             return
         self.remember()
         self.meta["speaker_names"] = names
+        if guesses:                                   # named by hand, confirmed or taken away
+            self.meta["speaker_guesses"] = [g for g in guesses if g != str(who)]
         self.layoutChanged.emit()
         self.edited.emit()
 
@@ -1088,6 +1091,15 @@ class ReviewView(QWidget):
         self.banner.hide()
         self._banner_kind = ""
 
+        self.voice_bar = VoiceBar()
+        self.voice_bar.play.connect(self._play_at)
+        self.voice_bar.changed.connect(self._changed)
+        self.voice_bar.toast.connect(self.toast.emit)
+        wrap = QHBoxLayout()
+        wrap.setContentsMargins(12, 4, 12, 6)
+        wrap.addWidget(self.voice_bar)
+        col.addLayout(wrap)
+
         self.table = ReviewTable()
         self.text_delegate = TextDelegate(self.table)
         self.time_delegate = TimeDelegate(self.table)
@@ -1213,6 +1225,7 @@ class ReviewView(QWidget):
             self.model.bring_back(draft)
             QTimer.singleShot(400, self, lambda: self.toast.emit(
                 tr("The corrections you hadn't saved are back. Save them, or press Discard.")))
+        self.voice_bar.open(self.model, media, self.cfg)
         self._changed()
         self._loop_row = -1
         self.follow = True
@@ -1236,6 +1249,7 @@ class ReviewView(QWidget):
         self.player.close()
         self._enable_player(False)
         self.model = None
+        self.voice_bar.close_transcript()
         self.table.setModel(None)
         self.save_bar.hide()
         self._hide_banner()
@@ -1547,6 +1561,7 @@ class ReviewView(QWidget):
         if self.model is None:
             return
         self._fit_names()
+        self.voice_bar.refresh()
         touched, self.model.touched = self.model.touched, set()
         if touched is None or len(touched) > 200:
             self.table.resizeRowsToContents()
@@ -1738,12 +1753,14 @@ class ReviewView(QWidget):
         for r in self.model.rows:
             if r["who"] and r["who"] not in first:
                 first[r["who"]] = (r["start"], r["text"])
-        d = SpeakersDialog(self.model.speaker_ids(), self.model.names, first, self)
+        before, guesses = core.speaker_names(self.model.meta, marked=False), core.speaker_guesses(self.model.meta)
+        d = SpeakersDialog(self.model.speaker_ids(), before, first, self, guesses)
         d.play.connect(self._play_at)
         if d.exec():
             for who, name in d.names().items():
                 self.model.rename_speaker(who, name)
             self._changed()
+            self.voice_bar.named(before, guesses)
         self.player.pause()
 
     def remove_fillers(self):

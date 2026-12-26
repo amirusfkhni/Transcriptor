@@ -21,6 +21,7 @@ from .. import REPO_URL, __version__, assistant, core, i18n, keys, online, speak
 from ..config import AppConfig, config_dir
 from ..i18n import here, tr
 from . import background_page, icons
+from .voice_widgets import PeopleList
 from .widgets import (
     AccentSwatches,
     ChipGroup,
@@ -351,6 +352,15 @@ class SettingsPanel(QFrame):
             self.speaker_count.addItem(tr("Work it out") if n == 0 else str(n), n)
         self.speaker_box = SettingRow(tr("People speaking"), tr("Give the number if you know it: the labels are surer."),
                                       self.speaker_count)
+        self.voices = ToggleSwitch()
+        self.voices_row = SettingRow(
+            tr("Remember voices"), tr("When you name a speaker, you can choose to remember the voice, and later "
+                                      "recordings suggest the name. A voiceprint is personal data: it stays on this "
+                                      "computer, and the person should have agreed."), self.voices,
+            words="recognise recognize voiceprint people")
+        self.people = PeopleList()
+        self.people.changed.connect(self.refresh_hints)
+        self.people_row = SettingRow(tr("Remembered voices"), below=[self.people], words="forget delete voiceprint")
         self._speakers_ok = speakers.available()    # False e.g. in a source install without the library
         if not self._speakers_ok:
             self.speakers_row.hide()
@@ -365,7 +375,8 @@ class SettingsPanel(QFrame):
         self.vad = ToggleSwitch()
         vad = SettingRow(tr("Skip silence"),
                          tr("Faster on recordings with long pauses, but may drop very quiet speech."), self.vad)
-        return [SettingGroup(tr("Words"), [terms, learn]), SettingGroup(tr("Speakers"), [self.speakers_row, self.speaker_box]),
+        return [SettingGroup(tr("Words"), [terms, learn]), SettingGroup(tr("Speakers"), [
+                    self.speakers_row, self.speaker_box, self.voices_row, self.people_row]),
                 SettingGroup(tr("Sound"), [guard, denoise, vad])]
 
     def _output(self):
@@ -593,6 +604,7 @@ class SettingsPanel(QFrame):
         for switch in (self.learn_terms, self.overwrite, self.vad, self.keep_awake, self.notify, self.guard, self.speakers,
                        self.denoise, self.special):
             switch.toggled.connect(lambda *_: self._emit())
+        self.voices.toggled.connect(self._on_voices)
         self.task.changed.connect(lambda *_: self._emit())
         self.quality.changed.connect(lambda *_: self._emit())
         self.preset.changed.connect(lambda *_: self._emit())
@@ -643,6 +655,9 @@ class SettingsPanel(QFrame):
         self.updates.setChecked(cfg.check_updates)
         self.updates.blockSignals(False)
         self.speakers.setChecked(cfg.speakers)
+        self.voices.blockSignals(True)
+        self.voices.setChecked(cfg.remember_voices)
+        self.voices.blockSignals(False)
         self.speaker_count.setCurrentIndex(max(0, self.speaker_count.findData(cfg.speaker_count)))
         self.formats.set_values(cfg.formats)
         self.prompt.setText(cfg.prompt)
@@ -694,6 +709,13 @@ class SettingsPanel(QFrame):
         self._fill_presets()
         self.changed.emit()
 
+    def _on_voices(self, on: bool):
+        self.cfg.remember_voices = on
+        self.changed.emit()
+        if not on:
+            self.people.ask_when_off()
+        self.refresh_hints()
+
     def refresh_hints(self):
         """The small explanatory lines under each control."""
         c = self.cfg
@@ -716,6 +738,8 @@ class SettingsPanel(QFrame):
                                       + (tr(" Still being tested; turn it off if results look worse.") if experimental
                                          else ""))
         self.speaker_box.setVisible(c.speakers and self._speakers_ok)
+        self.voices_row.setVisible(self._speakers_ok and (c.speakers or c.remember_voices))
+        self.people_row.setVisible(c.remember_voices or bool(self.people.people))
         self.preset_hint.setVisible(c.preset != "custom")
         if c.task == "translate":
             note = tr("Speech in any language is written in English.")
@@ -1093,6 +1117,7 @@ class SettingsPanel(QFrame):
 
     def showEvent(self, e):
         super().showEvent(e)
+        self.people.refresh()                     # somebody may have been remembered from a transcript
         self.refresh_hints()
 
     def _on_theme(self, value):
@@ -1166,7 +1191,7 @@ class SettingsPanel(QFrame):
         for w in (self.engine, self.online_service, self.online_model, self.online_key,
                   self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
                   self.vad, self.task, self.quality, self.formats, self.prompt, self.device,
-                  self.preset, self.guard, self.speakers, self.speaker_count, self.denoise, self.special,
+                  self.preset, self.guard, self.speakers, self.speaker_count, self.voices, self.denoise, self.special,
                   self.presets, self.preset_save, self.preset_delete,
                   self.threads, self.manage, self.name_edit, self.name_reset, *self._token_buttons):
             w.setEnabled(not locked)

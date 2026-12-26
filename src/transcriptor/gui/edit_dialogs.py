@@ -61,7 +61,7 @@ class SpeakersDialog(_Dialog):
     """Give each speaker a name; hear one of their lines to tell who is who."""
     play = Signal(float)
 
-    def __init__(self, speakers, names, first_line, parent=None):
+    def __init__(self, speakers, names, first_line, parent=None, guesses=()):
         super().__init__(tr("Name the speakers"), tr("Names replace “Speaker 1”, “Speaker 2”… everywhere: in the transcript, the subtitles and the documents. Press play to hear who it is."), parent)
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
@@ -79,6 +79,8 @@ class SpeakersDialog(_Dialog):
             hear.setEnabled(start >= 0)
             hear.clicked.connect(lambda _=False, t=start: self.play.emit(t))
             grid.addWidget(hear, i, 2)
+            if str(who) in guesses:
+                grid.addWidget(label(tr("suggested"), "caption"), i, 3)
             self.fields[who] = field
         grid.setColumnStretch(1, 1)
         self.root.addLayout(grid)

@@ -81,6 +81,7 @@ class AppConfig:
     updating_to: str = ""             # set while an update takes over; still there afterwards = it failed
     skipped_version: str = ""         # "not this one" for an update notice
     speakers: bool = False            # label who speaks (models downloaded on first use)
+    remember_voices: bool = False     # offer to remember named speakers, and suggest their names later
     speaker_count: int = 0            # how many people speak; 0 = work it out
     record_what: str = "room"         # room (microphone) / call (microphone + computer) / computer
     record_mic: str = ""              # the microphone's id ("" = the default one)
@@ -334,7 +335,8 @@ class AppConfig:
             model=self.run_model, formats=tuple(self.formats), language=self.language,
             overwrite=self.overwrite, vad=self.vad, device=self.device, threads=self.threads,
             quality=self.quality, prompt=self.prompt, task=self.task, name_pattern=self.name_pattern,
-            guard=self.guard, denoise=self.denoise, speakers=self.speaker_count if self.speakers else -1, keep_review=True,
+            guard=self.guard, denoise=self.denoise, speakers=self.speaker_count if self.speakers else -1,
+            voices=self.remember_voices, keep_review=True,
             online=self.online, online_model=self.online_models.get(self.online, ""),
             out_dir=Path(self.out_dir) if self.out_dir else None,
             models_dir=Path(self.models_dir) if self.models_dir else None)
