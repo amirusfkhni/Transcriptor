@@ -17,13 +17,15 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QProgressBar,
     QVBoxLayout,
+    QWidget,
 )
 
 from .. import core, exports, video
+from ..config import PAUSE_LENGTHS
 from ..i18n import here, tr
 from . import winfx
 from .theme import theme
-from .widgets import IconButton, Segmented, label
+from .widgets import ComboBox, IconButton, Segmented, label
 
 VIDEO = "video"
 
@@ -66,10 +68,42 @@ class _Worker(QObject):
         threading.Thread(target=go, name="export", daemon=True).start()
 
 
+class PauseChoice(QWidget):
+    """Whether to write the pauses in, and how long they must be."""
+
+    def __init__(self, pauses: tuple = (False, 0.5), parent=None):
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.on = QCheckBox(tr("Mark pauses"))
+        self.on.setToolTip(tr("For verbatim transcripts: (.) is a pause under a second, (2 s) a longer one"))
+        self.on.setChecked(pauses[0])
+        self.length = ComboBox()
+        self.length.setAccessibleName(tr("Shortest pause to mark"))
+        for seconds in PAUSE_LENGTHS:
+            self.length.addItem(tr("of {seconds:g} s or longer").format(seconds=seconds), seconds)
+        self.length.setCurrentIndex(max(self.length.findData(pauses[1]), 0))
+        self.length.setMinimumContentsLength(15)
+        self.length.setEnabled(pauses[0])
+        self.on.toggled.connect(self.length.setEnabled)
+        row.addWidget(self.on)
+        row.addWidget(self.length)
+        row.addStretch()
+
+    @property
+    def choice(self) -> tuple:
+        return self.on.isChecked(), self.length.currentData()
+
+    @property
+    def seconds(self) -> float:
+        return self.length.currentData() if self.on.isChecked() and self.isEnabled() else 0
+
+
 class ExportDialog(QDialog):
     problem = Signal(str, str)
 
-    def __init__(self, source: Source, parent=None, converting: bool = False, last: str = "docx"):
+    def __init__(self, source: Source, parent=None, converting: bool = False, last: str = "docx",
+                 pauses: tuple = (False, 0.5)):
         super().__init__(parent)
         self.src = source
         title = tr("Convert a transcript") if converting else tr("Export")
@@ -105,6 +139,9 @@ class ExportDialog(QDialog):
         self.audio.setChecked(True)
         self.audio.toggled.connect(lambda *_: None)
         root.addWidget(self.audio)
+        self.pauses = PauseChoice(pauses)
+        self.pauses.setEnabled(source.timed)
+        root.addWidget(self.pauses)
         self.size_row = QHBoxLayout()
         self.size_label = label(tr("Subtitle size"), "label")
         self.size = Segmented([("0.045", tr("Small"), ""), ("0.055", tr("Medium"), ""), ("0.07", tr("Large"), "")])
@@ -176,6 +213,7 @@ class ExportDialog(QDialog):
         fmt = self.fmt
         self.chosen = fmt
         self.audio.setVisible(fmt == "html" and self.src.media is not None and self.src.media.exists())
+        self.pauses.setVisible(fmt in exports.PAUSES)
         for w in (self.size_label, self.size):
             w.setVisible(fmt == VIDEO)
         current = Path(self.path.text()) if self.path.text() else None
@@ -183,7 +221,7 @@ class ExportDialog(QDialog):
             self.path.setText(str(self._default_path(fmt)))
         else:
             name = current.name
-            for _k, suffix, _n, _d in exports.EXPORTS + [(VIDEO, ".mp4", "", "")]:
+            for suffix in sorted([*exports.SUFFIX.values(), ".mp4"], key=len, reverse=True):    # .qda.txt before .txt
                 if name.endswith(suffix):
                     name = name[: -len(suffix)]
                     break
@@ -209,7 +247,7 @@ class ExportDialog(QDialog):
             return
         fmt, src = self.fmt, self.src
         include_audio = self.audio.isVisible() and self.audio.isChecked()
-        size = float(self.size.value() or 0.055)
+        size, pauses = float(self.size.value() or 0.055), self.pauses.seconds
 
         def work(progress, cancel):
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -217,7 +255,8 @@ class ExportDialog(QDialog):
                 cues = video.subtitle_cues(src.segments, src.words, src.speakers, core.speaker_names(src.meta))
                 return video.burn(src.media, cues, out, progress, cancel, size)
             progress(-1)
-            return exports.write(fmt, out, src.segments, src.words, src.speakers, src.meta, src.media, include_audio)
+            return exports.write(fmt, out, src.segments, src.words, src.speakers, src.meta, src.media, include_audio,
+                                 pauses)
 
         self.go.setEnabled(False)
         self.list.setEnabled(False)

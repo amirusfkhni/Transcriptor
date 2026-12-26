@@ -87,6 +87,15 @@ _STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/>
 <w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="360"/></w:pPr>
 <w:rPr><w:color w:val="6B6B6B"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/>
+<w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="320" w:after="120"/>
+<w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/>
+<w:pPr><w:keepNext/><w:spacing w:after="20"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="Source"><w:name w:val="Quote source"/><w:basedOn w:val="Subtitle"/>
+<w:pPr><w:spacing w:after="200"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="QuoteNote"><w:name w:val="Quote note"/><w:basedOn w:val="Normal"/>
+<w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:i/><w:iCs/></w:rPr></w:style>
 </w:styles>"""
 
 
@@ -101,13 +110,16 @@ def _w_paragraph(text: str, style: str | None, rtl: bool, lang: str | None) -> s
 
 
 def docx_bytes(paragraphs: list, meta: dict | None = None) -> bytes:
-    """A Word document: the recording's name, a line about it, then the transcript."""
+    """A Word document: the recording's name, a line about it, then the transcript. A paragraph can
+    also be (style, text), with one of the styles above."""
     meta = meta or {}
+    styles = [None if isinstance(p, str) else p[0] for p in paragraphs]
+    paragraphs = [p if isinstance(p, str) else p[1] for p in paragraphs]
     title, subtitle = _parts(paragraphs, meta)
     lang = None if meta.get("task") == "translate" else meta.get("language")
     rtl = is_rtl(" ".join(paragraphs), "en" if meta.get("task") == "translate" else lang)
     body = [_w_paragraph(title, "Title", is_rtl(title), None), _w_paragraph(subtitle, "Subtitle", rtl, None)]
-    body += [_w_paragraph(p, None, rtl, lang) for p in paragraphs if p.strip()]
+    body += [_w_paragraph(p, style, rtl, lang) for style, p in zip(styles, paragraphs, strict=True) if p.strip()]
     document = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
                 '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
                 "<w:body>" + "".join(body) +

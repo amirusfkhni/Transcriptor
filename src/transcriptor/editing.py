@@ -1,6 +1,7 @@
 """Editing a finished transcript: filler words, find and replace, splitting lines, keeping word
 timings in step with corrections, a subtitle check, and audio clips. No interface code here."""
 
+import bisect
 import re
 from pathlib import Path
 from typing import List, Tuple
@@ -81,6 +82,21 @@ def realign(text: str, words):
     return kept or None
 
 
+def place_words(text: str, words) -> list:
+    """Where each timed word is in *text*: (first char, end char, word). Empty when the text no longer
+    matches its timings (it was corrected)."""
+    placed, pos = [], 0
+    for w in words or ():
+        word = w[2].strip()
+        if word:
+            i = text.find(word, pos)
+            if i < 0:
+                return []
+            pos = i + len(word)
+            placed.append((i, pos, w))
+    return placed
+
+
 def split_words(words, at: float):
     """The timed words before and after *at* seconds."""
     if not words:
@@ -93,6 +109,90 @@ def split_words(words, at: float):
 def unsure_words(words) -> List[int]:
     """Which of the timed words Whisper was unsure of."""
     return [i for i, w in enumerate(words or ()) if len(w) > 3 and w[3] < UNSURE]
+
+
+# --------------------------------------------------------------------------- #
+# Pauses
+# --------------------------------------------------------------------------- #
+def pause_mark(seconds: float) -> str:
+    """How transcription conventions write a pause: (.) under a second, else (2 s)."""
+    return "(.)" if seconds < 1 else f"({int(seconds + 0.5)} s)"
+
+
+def mark_pauses(segments, words=None, shortest: float = 0.5) -> list:
+    """The lines with every pause of at least *shortest* seconds written in: between words where they
+    are timed, and at the end of the line before a pause between lines."""
+    if not segments or any(s < 0 for s, _e, _t in segments):
+        return list(segments)
+    shortest = max(shortest, 0.05) - 1e-3
+    texts, begins, ends = [], [], []
+    for i, (start, end, text) in enumerate(segments):
+        placed = place_words(text, words[i] if words and i < len(words) else None)
+        covers = placed and not re.search(r"\w", text[:placed[0][0]] + text[placed[-1][1]:])
+        begins.append(placed[0][2][0] if covers else start)
+        ends.append(placed[-1][2][1] if covers else end)
+        joined, tight = [], core._unspaced(text)              # Chinese and Japanese have no spaces
+        at = 0
+        for (_a, _b, before), (a, _b2, word) in zip(placed, placed[1:], strict=False):
+            gap = word[0] - before[1]
+            if gap >= shortest and (tight or text[a - 1:a].isspace()):
+                joined += [text[at:a].rstrip(), pause_mark(gap)]
+                at = a
+        texts.append(" ".join([*joined, text[at:]]))
+    for i in range(len(texts) - 1):
+        gap = begins[i + 1] - ends[i]
+        if gap >= shortest:
+            texts[i] += " " + pause_mark(gap)
+    return [(s, e, t) for (s, e, _t), t in zip(segments, texts, strict=True)]
+
+
+# --------------------------------------------------------------------------- #
+# Marked moments and highlights: {"at": seconds, "note": text}, and for highlights also "label" and
+# "end" (seconds). They live in the transcript's "moments", and the colours in its "labels".
+# --------------------------------------------------------------------------- #
+LABEL_KEYS = ("yellow", "green", "blue", "purple", "pink", "orange")
+
+
+def marks_of(meta) -> list:
+    """The marks of a transcript in order, whichever version of the app wrote them."""
+    out, found = [], (meta or {}).get("moments")
+    for x in found if isinstance(found, list) else ():
+        if not isinstance(x, dict) or isinstance(x.get("at"), bool) or not isinstance(x.get("at"), (int, float)):
+            continue
+        m = dict(x, note=str(x.get("note") or ""))
+        label = " ".join(str(m.pop("label", None) or "").split())
+        if label:
+            m["label"] = label
+        if not isinstance(m.get("end", 0), (int, float)):
+            del m["end"]
+        out.append(m)
+    return sorted(out, key=lambda m: m["at"])
+
+
+def labels_of(meta) -> dict:
+    """The labels a transcript uses and their colours: {"Theme A": "yellow"}."""
+    chosen = (meta or {}).get("labels")
+    chosen = chosen if isinstance(chosen, dict) else {}
+    out = {}
+    for m in marks_of(meta):
+        name = m.get("label")
+        if name and name not in out:
+            out[name] = chosen[name] if chosen.get(name) in LABEL_KEYS else next_color(out)
+    return out
+
+
+def next_color(labels: dict) -> str:
+    """The colour used least so far."""
+    used = list(labels.values())
+    return min(LABEL_KEYS, key=used.count)
+
+
+def marked_lines(mark: dict, starts: list) -> range:
+    """The lines a mark is about: the one being said then, or all those a highlight covers."""
+    if not starts:
+        return range(0)
+    first = max(bisect.bisect_right(starts, mark["at"] + 1e-3) - 1, 0)
+    return range(first, max(bisect.bisect_left(starts, mark.get("end", 0) - 1e-3), first + 1))
 
 
 # --------------------------------------------------------------------------- #

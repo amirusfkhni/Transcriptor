@@ -6,14 +6,18 @@ the transcript as it is shown, with the speakers' names.
 """
 
 import base64
+import contextlib
+import csv
 import html
+import io
 import json
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
-from . import core
+from . import core, editing
 
 # key -> (suffix, name, what it is for)
 EXPORTS = [
@@ -35,6 +39,7 @@ EXPORTS = [
 ]
 SUFFIX = {k: s for k, s, _n, _d in EXPORTS}
 NEEDS_TIMES = {"srt", "vtt", "ass", "lrc", "time", "tsv", "json", "qda", "otr", "eaf", "html"}
+PAUSES = {"txt", "docx", "pdf", "md", "html", "qda"}          # can have the pauses written in (never subtitles)
 
 
 def _labelled(segments, speakers, names):
@@ -44,8 +49,11 @@ def _labelled(segments, speakers, names):
 
 
 def render(fmt: str, segments, words=None, speakers=None, meta: dict | None = None, media: Path | None = None,
-           include_audio: bool = False) -> str | bytes:
-    """The transcript in *fmt* (one of EXPORTS). Word and PDF come back as bytes."""
+           include_audio: bool = False, pauses: float = 0) -> str | bytes:
+    """The transcript in *fmt* (one of EXPORTS). Word and PDF come back as bytes. *pauses*: write in the
+    pauses of at least that many seconds, where the format is for reading (0: don't)."""
+    if pauses and fmt in PAUSES:
+        segments = editing.mark_pauses(segments, words, pauses)
     meta = dict(meta or {})
     names = core.speaker_names(meta)
     speakers = speakers if speakers and any(speakers) else None
@@ -112,15 +120,14 @@ def markdown(rows, title, meta) -> str:
             core.format_duration(meta["duration"]) if meta.get("duration") else ""]
     if any(bits):
         out += ["*" + "  ·  ".join(b for b in bits if b) + "*", ""]
-    moments = {round(m["at"], 1): m.get("note") or "Marked" for m in meta.get("moments") or []
-               if isinstance(m, dict) and isinstance(m.get("at"), (int, float))}
+    moments = [(m["at"], ": ".join(filter(None, (m.get("label"), m["note"]))) or "Marked") for m in editing.marks_of(meta)]
     prev = None
     for s, _e, who, t in rows:
         stamp = f"**[{core.format_clock(s)}]** " if s >= 0 else ""
         lead = f"**{who}:** " if who and who != prev else ""
         out.append(f"{stamp}{lead}{t}")
         out.append("")
-        for at, note in sorted(moments.items()):
+        for at, note in moments:
             if s <= at < (s + 0.001 if _e < 0 else _e):
                 out += [f"> 🚩 {core.format_clock(at)} {note}", ""]
         prev = who or prev
@@ -266,8 +273,11 @@ def _compact_audio(media: Path) -> bytes:
 
 
 def write(fmt: str, path: Path, segments, words=None, speakers=None, meta=None, media=None,
-          include_audio: bool = False) -> Path:
-    data = render(fmt, segments, words, speakers, meta, media, include_audio)
+          include_audio: bool = False, pauses: float = 0) -> Path:
+    return put(path, render(fmt, segments, words, speakers, meta, media, include_audio, pauses))
+
+
+def put(path: Path, data: str | bytes) -> Path:
     tmp = path.with_name(path.name + ".tmp")
     if isinstance(data, bytes):
         tmp.write_bytes(data)
@@ -275,6 +285,104 @@ def write(fmt: str, path: Path, segments, words=None, speakers=None, meta=None, 
         tmp.write_text(data, encoding="utf-8")
     tmp.replace(path)
     return path
+
+
+# --------------------------------------------------------------------------- #
+# Quotes: the marked and highlighted passages, grouped by label
+# --------------------------------------------------------------------------- #
+QUOTE_FORMATS = {".docx": "Word document", ".csv": "Spreadsheet", ".md": "Markdown"}
+
+
+@dataclass
+class Quote:
+    text: str
+    who: str
+    at: float
+    label: str = ""
+    note: str = ""
+    recording: str = ""
+
+
+def quotes_of(segments, speakers, meta, recording: str = "") -> List[Quote]:
+    """What was said at each mark of a transcript."""
+    marks = editing.marks_of(meta)
+    if not marks or not segments:
+        return []
+    rows, starts, out = _labelled(segments, speakers, core.speaker_names(meta)), [s for s, _e, _t in segments], []
+    for m in marks:
+        lines = [rows[i] for i in editing.marked_lines(m, starts)]
+        people = list(dict.fromkeys(who for _s, _e, who, _t in lines if who))
+        turns = []
+        for _s, _e, who, text in lines:
+            if turns and turns[-1][0] == who:
+                turns[-1][1] += " " + text
+            else:
+                turns.append([who, text])
+        text = " ".join(f"{who}: {t}" if who and len(people) > 1 else t for who, t in turns)
+        out.append(Quote(text, ", ".join(people), m["at"], m.get("label", ""), m["note"], recording))
+    return out
+
+
+def quotes_from(entries) -> List[Quote]:
+    """The quotes of several recordings in the Library, in the order they were made."""
+    out, seen = [], set()
+    for e in sorted(entries, key=lambda e: e.finished):
+        media = core._norm_path(e.media)
+        if media in seen:
+            continue
+        seen.add(media)
+        for path in (core.review_path(e.media_path), *(p for p in e.output_paths if p.suffix == ".json")):
+            with contextlib.suppress(OSError):                # reading the times of every word is slow: look first
+                if re.search(rb'"moments":\s*\[\s*\{', path.read_bytes()):
+                    found = core.load_review(e.media_path, e.output_paths) or core.load_transcript(e.output_paths)
+                    out += quotes_of(found.segments, found.speakers, found.meta, e.media_path.stem) if found else []
+                    break
+    return out
+
+
+def by_label(quotes) -> list:
+    """[(label, its quotes)], in alphabetical order, the quotes without a label last."""
+    groups: dict = {}
+    for q in quotes:
+        groups.setdefault(q.label, []).append(q)
+    return sorted(groups.items(), key=lambda g: (not g[0], g[0].casefold()))
+
+
+def _source(q: Quote, several: bool) -> str:
+    return "  ·  ".join(x for x in (q.who, q.recording if several else "", core.format_clock(q.at)) if x)
+
+
+def sheet(rows) -> bytes:
+    """A CSV file that Excel opens as it should: in UTF-8, and with no text taken for a formula."""
+    out = io.StringIO()
+    csv.writer(out).writerows([["'" + c if c[:1] in ("=", "+", "-", "@") else c for c in map(str, row)] for row in rows])
+    return out.getvalue().encode("utf-8-sig")
+
+
+def write_quotes(path: Path, quotes: List[Quote], title: str, language: str = "") -> Path:
+    """Save *quotes* as Word, CSV or Markdown, by the file's ending."""
+    several = len({q.recording for q in quotes}) > 1
+    groups = [(label or "No label", found) for label, found in by_label(quotes)]
+    kind = path.suffix.lower()
+    if kind == ".csv":
+        return put(path, sheet([["Label", "Quote", "Speaker", "Time", "Note", "Recording"]] + [
+            [q.label, q.text, q.who, core.format_clock(q.at), q.note, q.recording] for _l, found in groups for q in found]))
+    if kind == ".md":
+        lines = [f"# {title}", ""]
+        for label, found in groups:
+            lines += [f"## {label} ({len(found)})", ""]
+            for q in found:
+                lines += [f"> {q.text}", ">", f"> {_source(q, several)}", ""] + ([q.note, ""] if q.note else [])
+        return put(path, "\n".join(lines).rstrip() + "\n")
+    from . import documents
+    paras = []
+    for label, found in groups:
+        paras.append(("Heading1", f"{label} ({len(found)})"))
+        for q in found:
+            paras += [("Quote", f"“{q.text}”"), ("Source", _source(q, several))]
+            if q.note:
+                paras.append(("QuoteNote", q.note))
+    return put(path, documents.docx_bytes(paras, {"file": title + ".x", "language": language}))
 
 
 # --------------------------------------------------------------------------- #

@@ -17,7 +17,7 @@ from PySide6.QtCore import (
     QUrl,
     Signal,
 )
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QPainter
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -30,9 +30,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core, history, i18n, library
+from .. import core, exports, history, i18n, library
 from ..i18n import tr
 from . import icons, winfx
+from .marks import save_quotes
 from .queue import LISTEN_ROOM, ListenMixin, Mirror, listen_rect, paint_listen
 from .report_dialog import tell_problem
 from .settings_panel import FORMAT_SHORT, LANGUAGE_BY_CODE
@@ -389,6 +390,7 @@ class HistoryPanel(QWidget):
         self.act_rename = self.menu.add(tr("Rename transcript…"), lambda: self.rename_selected(), "text-size")
         self.menu.add(tr("Folder…"), lambda: self.move_selected(), "folder")
         self.menu.add(tr("Tags…"), self.tag_selected, "flag")
+        self.menu.add(tr("Export quotes…"), self.export_quotes, "download")
         self.menu.add(tr("Remove from the Library"), self.remove_selected, "trash", tr("Del"))
 
         self.view.doubleClicked.connect(lambda idx: self.open_selected(self.model.entry_at(idx.row())))
@@ -534,6 +536,29 @@ class HistoryPanel(QWidget):
             e.tags = tags if len(sel) == 1 else list(dict.fromkeys((e.tags or []) + tags))
             history.update(e)
         self.model.reload()
+
+    def export_quotes(self):
+        """The highlights of the selected recordings together, grouped by label."""
+        sel = self.selected()
+        QGuiApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            quotes = exports.quotes_from(sel)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+        if not quotes:
+            self.message.emit(tr("Nothing is highlighted there yet. Open a transcript, right-click a line and choose "
+                                 "Highlight as."), "info")
+            return
+        one = len({q.recording for q in quotes}) == 1
+        title = quotes[0].recording if one else self.model.folder or tr("Quotes")
+        stem = title + tr(" - quotes") if one or self.model.folder else title
+        try:
+            out = save_quotes(self, quotes, sel[0].media_path.with_name(core.clean_name(stem)), title)
+        except OSError as exc:
+            tell_problem(self, tr("Couldn't save the quotes: {reason}").format(reason=exc.strerror or exc))
+            return
+        if out:
+            self.message.emit(tr("Saved {name}").format(name=out.name), "ok")
 
     def remove_selected(self):
         sel = self.selected()

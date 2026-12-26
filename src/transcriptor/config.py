@@ -9,6 +9,7 @@ from pathlib import Path
 from . import APP_NAME, core
 
 THEMES = ("system", "light", "dark")
+PAUSE_LENGTHS = (0.3, 0.5, 1.0, 2.0, 3.0)
 RECENT_DIRS = 5
 
 
@@ -106,6 +107,9 @@ class AppConfig:
     playback_rate: float = 1.0        # listening speed when checking a transcript
     highlight_unsure: bool = True     # underline words Whisper wasn't sure of
     last_export: str = "docx"         # the format chosen last time in Export
+    mark_pauses: bool = False         # Export: write the pauses in
+    pause_length: float = 0.5         # the shortest pause written, in seconds
+    labels: dict = field(default_factory=dict)            # labels for highlights used lately -> their colour
     link_subs: bool = False           # links: use the video's own subtitles when it has them
     link_video: bool = False          # links: also make a copy of the video with subtitles
     saved_presets: dict = field(default_factory=dict)     # name -> the settings below, saved by the user
@@ -204,6 +208,12 @@ class AppConfig:
             self.denoise = False
         if not isinstance(self.highlight_unsure, bool):
             self.highlight_unsure = True
+        if not isinstance(self.mark_pauses, bool):
+            self.mark_pauses = False
+        if self.pause_length not in PAUSE_LENGTHS:
+            self.pause_length = d.pause_length
+        from .editing import LABEL_KEYS
+        self.labels = {k: v for k, v in self.labels.items() if v in LABEL_KEYS} if isinstance(self.labels, dict) else {}
         if not isinstance(self.auto_summary, bool):
             self.auto_summary = False
         from .online import SERVICES as ONLINE
