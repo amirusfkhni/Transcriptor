@@ -213,10 +213,15 @@ def text_of(entry: Entry) -> str:
     found = _print_of(entry)
     if found is None:
         return ""
-    text = ""
-    with contextlib.suppress(Exception):         # a file that can't be read has no words to find
-        said = core.load_review(entry.media_path, entry.output_paths) or core.load_transcript(entry.output_paths)
-        text = " ".join(t for _s, _e, t in said.segments) if said else ""
+    text = None
+    if core.format_suffix(Path(found[0])) == ".txt":     # the words alone: no need to read every word's time
+        with contextlib.suppress(OSError, ValueError):
+            text = " ".join(Path(found[0]).read_text(encoding="utf-8-sig").split())
+    if text is None:
+        text = ""
+        with contextlib.suppress(Exception):         # a file that can't be read has no words to find
+            said = core.load_review(entry.media_path, entry.output_paths) or core.load_transcript(entry.output_paths)
+            text = " ".join(t for _s, _e, t in said.segments) if said else ""
     _texts[found[0]] = (found[1], text)
     return text
 

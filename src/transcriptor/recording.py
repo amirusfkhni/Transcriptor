@@ -442,7 +442,7 @@ def recover(folder: Path) -> List[Path]:
     out = []
     try:
         files = sorted(Path(folder).glob("*" + SUFFIX))
-    except OSError:
+    except (OSError, ValueError):
         return out
     for file in files:
         try:
