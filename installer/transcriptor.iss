@@ -147,6 +147,7 @@ begin
       DeleteAll := MsgBox('Also delete everything Transcriptor keeps on this computer?' #13#10#13#10 +
                 '- the downloaded speech and assistant models' #13#10 +
                 '- your settings, and any saved API keys' #13#10 +
+                '- the voices you asked it to remember' #13#10 +
                 '- the Library: its list, folders and tags, and your summaries, answers and translations' #13#10#13#10 +
                 'Your recordings and transcripts are not touched. Choose No to keep all this for next time.',
                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
