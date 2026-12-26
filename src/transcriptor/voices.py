@@ -21,7 +21,9 @@ from . import core, speakers
 
 MODEL = speakers.EMBEDDING[2][:16]       # voiceprints of different models can't be compared
 RATE = core.SAMPLE_RATE
-ALIKE = 0.60                             # how alike two voices must be to suggest a name
+# Chosen on real meetings (AMI) and read books (LibriSpeech): strangers reach 0.60 now and then, two similar
+# voices in one room 0.73; the same person again is mostly above 0.80, or 0.75 through another microphone.
+ALIKE = 0.70                             # how alike two voices must be to suggest a name
 MARGIN = 0.10                            # and how much more alike than the next person remembered
 STRANGER = 0.40                          # less alike than this: not added to that person's voiceprint
 WINDOW = 10.0                            # seconds of speech looked at together

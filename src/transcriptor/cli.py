@@ -171,7 +171,7 @@ def build_parser():
     p.add_argument("--people", type=int, default=0, metavar="N",
                    help="With --speakers: how many people speak (default: work it out).")
     p.add_argument("--known-voices", action="store_true",
-                   help="With --speakers: suggest the names of people whose voice is remembered in the app. "
+                   help="Like --speakers, and suggest the names of people whose voice is remembered in the app. "
                         "A suggested name ends in a question mark.")
     p.add_argument("--general-model", action="store_true",
                    help="With -l ja, he, sv or fa: use the general model, not the one made for that language.")
@@ -256,7 +256,8 @@ def main(argv=None):
                              task="translate" if args.translate else "transcribe", prompt=args.prompt,
                              quality=args.quality, device=args.device, threads=max(args.threads, 0),
                              models_dir=args.models_dir, name_pattern=args.name, guard=not args.keep_all, denoise=args.denoise,
-                             speakers=max(args.people, 0) if args.speakers else -1, voices=args.known_voices,
+                             speakers=max(args.people, 0) if args.speakers or args.known_voices else -1,
+                             voices=args.known_voices,
                              online=args.online or "", online_model=args.online_model)
     if args.translate_to and args.translate_to not in core.LANGUAGE_NAMES:
         print(f"! Unknown language code {args.translate_to!r}", file=sys.stderr)
