@@ -459,7 +459,7 @@ def beside(window, monkeypatch):
     monkeypatch.setattr(calls, "using_microphone", lambda: {})
     monkeypatch.setattr(recording, "microphones", lambda: [("a", "Headset")])
     monkeypatch.setattr(background.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
-    monkeypatch.setattr(background.macos, "sound_access", lambda: True)       # a real Mac would ask somebody
+    monkeypatch.setattr(background.macos, "sound_access", lambda *_: True)       # a real Mac would ask somebody
     monkeypatch.setattr(background.macos, "microphone_access", lambda: "yes")
     window.background._sound_ok = True
     window.show()
