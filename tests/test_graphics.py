@@ -194,6 +194,7 @@ def test_settings_offer_the_chip_only_when_there_is_one(monkeypatch):
     app = QApplication.instance() or QApplication(sys.argv)
     monkeypatch.setattr(core, "gpu_available", lambda: False)
     panel = SettingsPanel(AppConfig())
+    panel.load(panel.cfg)
     assert panel.cfg.device == "auto" and panel.device.findData("graphics") < 0
     panel._show_chip(None)
     assert panel.device.findData("graphics") < 0

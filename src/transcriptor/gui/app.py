@@ -231,6 +231,23 @@ def self_test(argv) -> int:
         except Exception as exc:
             helper = False
             lines.append(f"graphics program: FAILED {exc!r}")
+        try:                                     # Telegram's model: its program came along and runs
+            from .. import telegram
+            if telegram.program() is None and not getattr(sys, "frozen", False):
+                telegram_ok = True
+                lines.append("telegram: only checked in the built app")
+            else:
+                began, model = time.time(), telegram.Model(work / "models")
+                sound = core.decode_audio(media)
+                found, about = model.transcribe(sound, language="en")
+                heard, (told, _sure) = "".join(s.text for s in found), model.detect(sound)
+                model.close()
+                telegram_ok = True
+                lines.append(f"telegram: ok ({time.time() - began:.1f} s, {about.duration:.1f} s of sound, "
+                             f"heard {heard!r} {told!r})")
+        except Exception as exc:
+            telegram_ok = False
+            lines.append(f"telegram: FAILED {exc!r}")
         try:                                     # speaker labels: a real model download and run
             from .. import speakers
             os.environ["TRANSCRIPTOR_DATA_DIR"] = str(work / "data")
@@ -331,7 +348,7 @@ def self_test(argv) -> int:
         except Exception as exc:                         # said, but no reason to stop a release: both are extras
             lines.append(f"calls and dictation: FAILED {exc!r}")
         ok = (records and "file_done" in kinds and all(r == "ok" for r in results.values()) and labelled and playable
-              and helper and helped and filmed)
+              and helper and helped and telegram_ok and filmed)
         lines.append(f"took {time.time() - t0:.1f}s")
     except Exception:
         lines.append(traceback.format_exc())
