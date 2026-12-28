@@ -37,7 +37,7 @@ NOTE = f"""The source of transcriptor-tiny, a program inside Transcriptor
 (https://github.com/amirusfkhni/Transcriptor).
 
 It contains TinyASR by Telegram ({REPO}, version {COMMIT}),
-unchanged, and is under the GNU General Public License, version 3 or later: see build/tinyasr/LICENSE.
+changed only by installer/tiny/word-scores.patch (already applied here), and is under the GNU General Public License, version 3 or later: see build/tinyasr/LICENSE.
 To build it, install git and Rust, then run: python scripts/build-tiny.py
 """
 
@@ -70,6 +70,7 @@ def fetch_source() -> None:
     head = subprocess.run(["git", "-C", str(SOURCE), "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
     if head.stdout.strip() != COMMIT:
         raise SystemExit(f"Unexpected version of TinyASR: {head.stdout.strip()}")
+    git("apply", "--whitespace=nowarn", HELPER / "word-scores.patch")        # how sure it is of each word
 
 
 def build() -> None:
@@ -90,7 +91,7 @@ def build() -> None:
 def pack_source() -> None:
     files = {f"build/tinyasr/{p.relative_to(SOURCE).as_posix()}": p for p in SOURCE.rglob("*")
              if p.is_file() and ".git" not in p.relative_to(SOURCE).parts}
-    files |= {p.relative_to(ROOT).as_posix(): p for p in (HELPER / "Cargo.toml", HELPER / "Cargo.lock",
+    files |= {p.relative_to(ROOT).as_posix(): p for p in (HELPER / "Cargo.toml", HELPER / "Cargo.lock", HELPER / "word-scores.patch",
                                                           HELPER / "src" / "main.rs", Path(__file__).resolve())}
     with zipfile.ZipFile(ARCHIVE, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr("README.txt", NOTE)

@@ -113,7 +113,7 @@ PRESETS = {
     'fast':     ('small', 'fast'),
     'balanced': ('turbo', 'balanced'),
     'best':     ('large', 'accurate'),
-    'telegram': ('telegram', 'accurate'),
+    'telegram': ('telegram', 'balanced'),
 }
 PRESET_LABELS = {'fast': 'Fast', 'balanced': 'Balanced', 'best': 'Best', 'telegram': 'Telegram', 'custom': 'Custom'}
 

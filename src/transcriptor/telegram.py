@@ -114,8 +114,9 @@ PACK_OF = {code: pack for pack, (codes, _size, _sha) in PACKS.items() for code i
 ONLY_HERE = frozenset({"ku", "ckb", "ky", "or"})             # languages Whisper doesn't know
 # Whisper's language codes -> TinyASR's, where they differ
 CODES = {"no": "no-Bokmål", "nn": "no-Nynorsk", "ku": "ku-Kurmanji", "ckb": "ku-Sorani", "zh": "zh-Hans"}
-BEAMS = {1: 1, 3: 4, 5: 4}                                    # core.QUALITY's width -> TinyASR's
-SURE = 0.5                                                    # below this the language is only a guess
+BEAMS = {1: 1, 3: 4, 5: 8}                                    # core.QUALITY's width -> TinyASR's
+SURE = 0.8                                                    # of a language: right in 99.7 % of recordings; under
+                                                              # it, more of the recording is listened to
 MINUTE = 60 * SAMPLE_RATE
 SENTENCE_ENDS = tuple(".?!…。？！؟۔।॥።՞։၊။")
 LONG, PAUSE = 14.0, 0.8                                       # seconds: a line this long ends at the next pause
@@ -243,7 +244,7 @@ class Helper:
         return ("" if code == "-" else code), float(sure)
 
     def text(self, audio, code: str, beam: int, words: str):
-        """Yields lists of [start, end, joined to the word before, text]."""
+        """Yields lists of [start, end, joined to the word before, text, how sure]."""
         self._send(f"text {len(audio)} {code} {beam} {words or '-'}\n".encode(), audio.tobytes())
         while True:
             kind, rest = self._answer("piece", "at", "done")
@@ -327,15 +328,17 @@ class Model:
         return self._helper
 
     def detect(self, audio) -> tuple:
-        """(language code or "", how sure): from the first minute with speech."""
+        """(language code or "", how sure): from the first minute with clear speech, of ten at most."""
         self.fetch(None)
         helper = Helper(folder(self.models_dir), None, self.threads, detect=True)
         try:
+            best = ("", 0.0)
             for at in range(0, max(len(audio), 1), MINUTE):
-                code, sure = helper.language(audio[at:at + MINUTE])
-                if code:
-                    return next((ours for ours, theirs in CODES.items() if theirs == code), code.split("-")[0]), sure
-            return "", 0.0
+                best = max(best, helper.language(audio[at:at + MINUTE]), key=lambda found: found[1])
+                if best[1] >= SURE or (best[0] and at >= 9 * MINUTE):
+                    break
+            code, sure = best
+            return next((ours for ours, theirs in CODES.items() if theirs == code), code.split("-")[0]), sure
         finally:
             helper.close()
 
@@ -382,10 +385,11 @@ def _names(prompt: str | None) -> str:
 def lines(piece: list, offset: float = 0.0):
     """One piece (up to 20 seconds) as sentences; a very long one is split at its pauses."""
     line = []
-    for i, (start, end, joined, text) in enumerate(piece):
+    for i, (start, end, joined, text, *sure) in enumerate(piece):
         if not text.strip():
             continue
-        line.append(Word(offset + start, offset + max(end, start), text if joined else " " + text))
+        line.append(Word(offset + start, offset + max(end, start), text if joined else " " + text,
+                         *sure))
         following = piece[i + 1][0] if i + 1 < len(piece) else None
         if following is None or text.rstrip("\"'”’»)」』").endswith(SENTENCE_ENDS) \
                 or (end - (line[0].start - offset) >= LONG and following - end >= PAUSE):

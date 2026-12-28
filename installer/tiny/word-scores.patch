@@ -1,0 +1,105 @@
+diff --git a/src/ffi.rs b/src/ffi.rs
+index 4d4f8cc..261c0e0 100644
+--- a/src/ffi.rs
++++ b/src/ffi.rs
+@@ -609,7 +609,7 @@ mod tests {
+     #[test]
+     fn events_json_formats_floats_and_escapes() {
+         let ev = [
+-            Event::Commit(vec![Word { text: "hi\t\"\\\n".into(), start: 0.0, end: 1.236, join: true }]),
++            Event::Commit(vec![Word { text: "hi\t\"\\\n".into(), start: 0.0, end: 1.236, join: true, lp: 0.0 }]),
+             Event::Eou { at: 12.344, p: 0.9876 },
+         ];
+         let got = events_json(&ev);
+diff --git a/src/file.rs b/src/file.rs
+index d761668..a0a4a18 100644
+--- a/src/file.rs
++++ b/src/file.rs
+@@ -209,7 +209,7 @@ impl<'m> Transcription<'m> {
+         if let Some(&(_, e)) = sp.last() {
+             self.last_end = e as f64;
+         }
+-        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join }).collect()
++        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join, lp: w.lp }).collect()
+     }
+ }
+ 
+diff --git a/src/lib.rs b/src/lib.rs
+index 1928d30..2d22f05 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -119,6 +119,8 @@ pub struct Word {
+     pub start: f32,
+     pub end: f32,
+     pub join: bool,
++    /// Log-probability of the word's least certain token.
++    pub lp: f32,
+ }
+ 
+ /// What recognition reports, in order.
+diff --git a/src/session.rs b/src/session.rs
+index 21ba657..e5aa803 100644
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -239,7 +239,7 @@ impl<'m> Session<'m> {
+         let mut ws: Vec<W> = ws.iter().zip(texts).map(|(w, text)| W { w: text, ..w.clone() }).collect();
+         ws = units(ws, self.m.asr.langs[self.lang].units);
+         let sp = spans(&ws, from, |f| usize::try_from(f - f0).ok().and_then(|i| self.vf.get(i).copied()));
+-        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join }).collect()
++        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join, lp: w.lp }).collect()
+     }
+ 
+     fn stream_words(&self) -> Vec<W> {
+@@ -333,7 +333,7 @@ impl<'m> Session<'m> {
+             w.text = close(&w.text, false, lang);
+         }
+         let mut key = String::new();
+-        for w in open.iter().chain([Word { text: "\0".into(), start: 0.0, end: 0.0, join: false }].iter()).chain(&tail) {
++        for w in open.iter().chain([Word { text: "\0".into(), start: 0.0, end: 0.0, join: false, lp: 0.0 }].iter()).chain(&tail) {
+             key.push_str(&w.text);
+             key.push(' ');
+         }
+diff --git a/src/text.rs b/src/text.rs
+index 6359e55..61845d8 100644
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -39,7 +39,9 @@ pub fn words(pieces: &[String], tk: &[Token], t0: f64) -> Vec<W> {
+                 if p.chars().any(char::is_alphanumeric) {
+                     last.tw = t;
+                 }
+-                last.lp = k.logp;
++                if p.chars().any(char::is_alphanumeric) {
++                    last.lp = last.lp.min(k.logp);
++                }
+             }
+             _ => out.push(W { w: p.replace('▁', ""), t, te: t, tw: t, lp: k.logp, ts: alloc::vec![(0, t)], join: false }),
+         }
+diff --git a/src/tinypar.rs b/src/tinypar.rs
+index d4dd3a7..b8aa255 100644
+--- a/src/tinypar.rs
++++ b/src/tinypar.rs
+@@ -842,6 +842,7 @@ impl ParaState {
+                     start,
+                     end: start,
+                     join: true,
++                    lp: 0.0,
+                 });
+                 for (wi, mut w) in sp.into_iter().enumerate() {
+                     if wi == 0 {
+@@ -982,6 +983,7 @@ impl TinyPar {
+                     start: st,
+                     end: st,
+                     join: true,
++                    lp: 0.0,
+                 });
+                 for (wi, mut w) in ws.into_iter().enumerate() {
+                     if wi == 0 {
+@@ -1059,7 +1061,7 @@ mod tests {
+         let m = TinyPar::from_bytes(&bytes).expect("load TPAR4");
+         let mk = |s: &str| -> Vec<Word> {
+             s.split_whitespace()
+-                .map(|w| Word { text: String::from(w), start: 0.0, end: 0.1, join: false })
++                .map(|w| Word { text: String::from(w), start: 0.0, end: 0.1, join: false, lp: 0.0 })
+                 .collect()
+         };
+         // Simulate a long speech where piece 4 is cut mid-sentence after "вы" (no terminal punctuation)

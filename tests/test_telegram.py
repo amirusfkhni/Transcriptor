@@ -31,7 +31,7 @@ while line := i.readline().decode():
     if words == "crash":
         sys.stderr.write("out of luck"); sys.exit(3)
     say("at 0.5")
-    say("piece " + json.dumps([[0.5, 0.9, 0, "Hello"], [1.0, 1.4, 0, "there"], [1.4, 1.5, 1, "."], [2.0, 2.4, 0, code]]))
+    say("piece " + json.dumps([[0.5, 0.9, 0, "Hello", 0.42], [1.0, 1.4, 0, "there"], [1.4, 1.5, 1, "."], [2.0, 2.4, 0, code]]))
     say("piece " + json.dumps([[3.0, 3.5, 0, beam], [3.6, 3.8, 0, words]]))
     say("done")
 '''
@@ -106,9 +106,10 @@ def test_a_recording_becomes_sentences(tmp_path, helper, hub):
     engine.load("telegram", models_dir=tmp_path, language="nn")
     found, info = engine._model.transcribe(np.ones(5 * 16000), language="nn", beam_size=5, hotwords="Ada; Bo,\nAda")
     lines = list(found)
-    assert [s.text for s in lines] == [" Hello there.", " no-Nynorsk", " 4 Ada,Bo"]
+    assert [s.text for s in lines] == [" Hello there.", " no-Nynorsk", " 8 Ada,Bo"]
     assert (lines[0].start, lines[0].end) == (0.5, 1.5) and info.duration == 5
     assert [w.word for w in lines[0].words] == [" Hello", " there", "."]
+    assert [w.probability for w in lines[0].words] == [0.42, None, None]
     first = engine._model._helper
     list(engine._model.transcribe(np.ones(16000), language="no")[0])
     assert engine._model._helper is first                                  # same file, same program

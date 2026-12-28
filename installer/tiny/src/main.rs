@@ -8,8 +8,8 @@
 // (.tzf, or nothing). It answers "ready <language codes>".
 // Then any number of requests, each one line followed by its sound (mono, 16 kHz, 32-bit floats):
 //   language <samples> <codes>             -> "language <code> <probability>" ("language - 0": no speech)
-//   text <samples> <code> <beam> <words>   -> "piece [[start, end, join, text], ...]" for each piece as
-//                                             it is ready, "at <second>" in between, then "done"
+//   text <samples> <code> <beam> <words>   -> "piece [[start, end, join, text, probability], ...]" for each
+//                                             piece as it is ready, "at <second>" in between, then "done"
 // <words>: names and terms to expect, or "-". What can't be done is answered with "error <why>".
 
 use std::io::{self, BufRead, Read, Write};
@@ -46,7 +46,7 @@ fn quoted(text: &str) -> String {
 fn piece(words: &[Word]) -> String {
     let each: Vec<String> = words
         .iter()
-        .map(|w| format!("[{:.3},{:.3},{},{}]", w.start, w.end, w.join as u8, quoted(&w.text)))
+        .map(|w| format!("[{:.3},{:.3},{},{},{:.3}]", w.start, w.end, w.join as u8, quoted(&w.text), w.lp.exp().min(1.0)))
         .collect();
     format!("piece [{}]", each.join(","))
 }
