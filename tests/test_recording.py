@@ -75,7 +75,8 @@ def test_a_mac_microphone_is_asked_for_blocks_it_can_give(monkeypatch):
         recording.open_source(recording.MIC)
 
 
-def test_two_sources_become_one_file_that_is_whole_at_every_moment(tmp_path):
+def test_two_sources_become_one_file_that_is_whole_at_every_moment(tmp_path, monkeypatch):
+    monkeypatch.setattr(recording, "LATE", 1000)               # these sources run 50 times too fast: 10 ms is no delay
     rec = recording.Recorder(tmp_path / "call.m4a", "", True,
                              opener=opener(mic=Source([0.2] * 20 + [0.0]), system=Source([0.0] * 20 + [0.3])))
     rec.start()
