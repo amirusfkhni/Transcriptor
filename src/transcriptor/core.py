@@ -32,6 +32,7 @@ SUPPORTED_EXTENSIONS = frozenset({
 
 # Ordered from fastest/least accurate to slowest/most accurate.
 MODELS = [
+    ('telegram', 'By far the quickest, and small; for one language at a time'),
     ('tiny',   'Fastest, lowest accuracy'),
     ('base',   'Very fast, basic accuracy'),
     ('small',  'Fast, decent accuracy'),
@@ -66,6 +67,7 @@ SPECIAL_LABELS = {key: name for key, name, _l, _e in SPECIAL_MODELS.values()}
 
 # name -> (Hugging Face repository, approximate download size in MB)
 MODEL_FILES = {
+    'telegram': ('TelegramMessenger/TinyASR', 42),              # for one language: see telegram.py
     'tiny':   ('Systran/faster-whisper-tiny', 75),
     'base':   ('Systran/faster-whisper-base', 145),
     'small':  ('Systran/faster-whisper-small', 484),
@@ -102,8 +104,9 @@ PRESETS = {
     'fast':     ('small', 'fast'),
     'balanced': ('turbo', 'balanced'),
     'best':     ('large', 'accurate'),
+    'telegram': ('telegram', 'accurate'),
 }
-PRESET_LABELS = {'fast': 'Fast', 'balanced': 'Balanced', 'best': 'Best', 'custom': 'Custom'}
+PRESET_LABELS = {'fast': 'Fast', 'balanced': 'Balanced', 'best': 'Best', 'telegram': 'Telegram', 'custom': 'Custom'}
 
 
 def preset_for(model: str, quality: str) -> str:
@@ -113,7 +116,13 @@ def preset_for(model: str, quality: str) -> str:
 
 def model_for(model: str, task: str, language: str | None = None, special: bool = False) -> str:
     """The model that actually runs: Turbo was trained without translation, so Large translates;
-    with *special*, a model made for the spoken *language* when there is one."""
+    with *special*, a model made for the spoken *language* when there is one. Telegram's model knows
+    neither translation nor every language (Small helps out), but some that only it knows."""
+    from . import telegram
+    if task == 'transcribe' and language in telegram.ONLY_HERE:
+        return telegram.NAME
+    if model == telegram.NAME:
+        return model if task == 'transcribe' and telegram.knows(language) else 'small'
     if special and task == 'transcribe' and language in SPECIAL_MODELS:
         return SPECIAL_MODELS[language][0]
     return 'large' if task == 'translate' and model == 'turbo' else model
@@ -130,11 +139,12 @@ LANGUAGES = [
     ("Finnish", "fi"), ("Galician", "gl"), ("Georgian", "ka"), ("Greek", "el"), ("Gujarati", "gu"),
     ("Haitian Creole", "ht"), ("Hausa", "ha"), ("Hawaiian", "haw"), ("Hebrew", "he"), ("Hungarian", "hu"),
     ("Icelandic", "is"), ("Indonesian", "id"), ("Italian", "it"), ("Japanese", "ja"), ("Javanese", "jw"),
-    ("Kannada", "kn"), ("Kazakh", "kk"), ("Khmer", "km"), ("Korean", "ko"), ("Lao", "lo"), ("Latin", "la"),
+    ("Kannada", "kn"), ("Kazakh", "kk"), ("Khmer", "km"), ("Korean", "ko"), ("Kurdish (Kurmanji)", "ku"),
+    ("Kurdish (Sorani)", "ckb"), ("Kyrgyz", "ky"), ("Lao", "lo"), ("Latin", "la"),
     ("Latvian", "lv"), ("Lingala", "ln"), ("Lithuanian", "lt"), ("Luxembourgish", "lb"),
     ("Macedonian", "mk"), ("Malagasy", "mg"), ("Malay", "ms"), ("Malayalam", "ml"), ("Maltese", "mt"),
     ("Maori", "mi"), ("Marathi", "mr"), ("Mongolian", "mn"), ("Nepali", "ne"), ("Norwegian", "no"),
-    ("Norwegian Nynorsk", "nn"), ("Occitan", "oc"), ("Pashto", "ps"), ("Polish", "pl"), ("Punjabi", "pa"),
+    ("Norwegian Nynorsk", "nn"), ("Occitan", "oc"), ("Odia", "or"), ("Pashto", "ps"), ("Polish", "pl"), ("Punjabi", "pa"),
     ("Romanian", "ro"), ("Sanskrit", "sa"), ("Serbian", "sr"), ("Shona", "sn"), ("Sindhi", "sd"),
     ("Sinhala", "si"), ("Slovak", "sk"), ("Slovenian", "sl"), ("Somali", "so"), ("Sundanese", "su"),
     ("Swahili", "sw"), ("Swedish", "sv"), ("Tagalog", "tl"), ("Tajik", "tg"), ("Tamil", "ta"),
@@ -181,7 +191,7 @@ class Settings:
     owners: dict = field(default_factory=dict)          # transcript Path -> the recording it was made from
 
     def __post_init__(self):
-        self.model = model_for(self.model, self.task)
+        self.model = model_for(self.model, self.task, self.language)
 
     def engine_for(self, media: Path) -> str:
         """'' to transcribe *media* on this computer, else the online service to use."""
@@ -1280,10 +1290,14 @@ def find_cached_model(name: str) -> Path | None:
     return None
 
 
-def locate_model(name: str, models_dir: Path | None = None) -> Path | None:
+def locate_model(name: str, models_dir: Path | None = None, language: str | None = None) -> Path | None:
     """Where a usable copy of *name* is: Transcriptor's own folder first, then the shared
     Hugging Face cache. A copy in our folder from before completion records existed counts
-    too: if it turns out to be damaged, Engine.load repairs it."""
+    too: if it turns out to be damaged, Engine.load repairs it. *language*: the Telegram model has
+    a file for each."""
+    if name == 'telegram':
+        from . import telegram
+        return telegram.folder(models_dir) if telegram.ready(models_dir, language) else None
     d = model_dir(name, models_dir)
     if is_downloaded(name, models_dir) or (_has_files(d) and not (d / MANIFEST).exists()
                                            and not list(d.glob("*.part"))):
@@ -1291,8 +1305,8 @@ def locate_model(name: str, models_dir: Path | None = None) -> Path | None:
     return find_cached_model(name)
 
 
-def model_on_disk(name: str, models_dir: Path | None = None) -> bool:
-    return locate_model(name, models_dir) is not None
+def model_on_disk(name: str, models_dir: Path | None = None, language: str | None = None) -> bool:
+    return locate_model(name, models_dir, language) is not None
 
 
 def folder_size(path: Path) -> int:
@@ -1558,7 +1572,7 @@ def _friendly_download_error(name: str, exc: BaseException) -> str:
 def download_model(name: str, models_dir: Path | None = None,
                    progress: Callable[[int, int], None] | None = None,
                    cancel: threading.Event | None = None, repair: bool = False,
-                   on_retry=None, on_check=None) -> Path:
+                   on_retry=None, on_check=None, language: str | None = None) -> Path:
     """Make sure model *name* is on disk and return its folder.
 
     The few files a model consists of are fetched straight from the Hugging Face hub into
@@ -1569,6 +1583,9 @@ def download_model(name: str, models_dir: Path | None = None,
     re-check it and replace what is wrong. *on_check* is called before a checksum is computed.
     If the same model is already downloading (say, from the model manager), this waits for
     that download instead of starting another."""
+    if name == 'telegram':
+        from . import telegram
+        return telegram.download(models_dir, language or 'en', progress, cancel, on_retry, on_check)
     target = model_dir(name, models_dir)
     if is_downloaded(name, models_dir) and not repair:
         return target
@@ -1664,9 +1681,11 @@ def files_ready(target: Path) -> bool:
 
 
 def download_files(repo: str, names, target: Path, progress: Callable[[int, int], None] | None = None,
-                   cancel: threading.Event | None = None, on_retry=None, on_check=None) -> Path:
+                   cancel: threading.Event | None = None, on_retry=None, on_check=None, revision: str = 'main',
+                   known: list | None = None) -> Path:
     """Fetch the named files of a hub repository into *target*, the same careful way as the
-    speech models: resumable, retried, size- and checksum-verified, then marked complete."""
+    speech models: resumable, retried, size- and checksum-verified, then marked complete.
+    *known*: what hub_files() would say about them, when that is certain (a fixed *revision*)."""
     if files_ready(target):
         return target
     lock = _lock_for(target)
@@ -1674,7 +1693,7 @@ def download_files(repo: str, names, target: Path, progress: Callable[[int, int]
         if files_ready(target):
             return target
         target.mkdir(parents=True, exist_ok=True)
-        files = _with_retries(lambda: hub_files(repo, names), cancel, on_retry)
+        files = known or _with_retries(lambda: hub_files(repo, names), cancel, on_retry)
         total = sum(size or 0 for _, size, _ in files)
         done = [0]
 
@@ -1694,7 +1713,7 @@ def download_files(repo: str, names, target: Path, progress: Callable[[int, int]
             part = path.with_name(path.name + ".part")
             if part.exists():
                 on_bytes(part.stat().st_size)
-            url = f"{_hub()}/{repo}/resolve/main/{name}"
+            url = f"{_hub()}/{repo}/resolve/{revision}/{name}"
             _with_retries(lambda u=url, p=path, n=size, h=sha: _fetch(u, p, on_bytes, cancel, n, h, on_check),
                           cancel, on_retry, lambda: done[0])
         (target / MANIFEST).write_text(json.dumps({"repo": repo, "files": {n: s for n, s, _ in files}}),
@@ -1940,7 +1959,10 @@ class Engine:
         return self._key[0] if self._model is not None and self._key else None
 
     def load(self, name: str, device: str = 'auto', threads: int = 0, models_dir: Path | None = None,
-             progress=None, cancel=None, on_retry=None, on_check=None) -> None:
+             progress=None, cancel=None, on_retry=None, on_check=None, language: str | None = None) -> None:
+        if name == 'telegram':
+            return self._load_telegram(threads, models_dir, language, progress=progress, cancel=cancel,
+                                       on_retry=on_retry, on_check=on_check)
         key = (name, device, threads, str(models_dir or ''))
         if self._key == key and self._model is not None:
             return
@@ -1968,6 +1990,17 @@ class Engine:
                                       on_check=on_check))
             self._load_from(path, key, device, threads)
 
+    def _load_telegram(self, threads, models_dir, language, **fetching) -> None:
+        """Telegram's model: a file for each language, fetched now when *language* is known, else when
+        it has been heard. Runs on the processor, which is quick enough."""
+        from . import telegram
+        key = (telegram.NAME, 'cpu', threads, str(models_dir or ''))
+        if self._key != key or self._model is None:
+            self.unload()
+            self._set(telegram.Model(models_dir, threads), key, 'cpu/int4')
+        self.gpu_note, self._model.fetching = "", fetching
+        self._model.fetch(language)
+
     def _load_from(self, path, key, device, threads) -> None:
         self.gpu_note = ""
         if device not in ('cpu', 'graphics') and self.allow_gpu and self._gpu_present():
@@ -1994,6 +2027,8 @@ class Engine:
 
     def unload(self) -> None:
         """Free the model's memory (it is loaded again on the next run)."""
+        if self.loaded_model == 'telegram':
+            self._model.close()                          # a program of its own
         self._model, self._key = None, None
         if self._graphics is not None:
             self._graphics.close()
@@ -2048,6 +2083,10 @@ class Engine:
         Long recordings are transcribed in parts of about PART_SECONDS, cut at a quiet moment:
         faster-whisper analyses everything it is given at once, which for a 90-minute lecture
         needs well over a gigabyte of memory in one block."""
+        from .telegram import ONLY_HERE
+        if task == 'translate' and language in ONLY_HERE:
+            raise RuntimeError(f"No model here can write {LANGUAGE_NAMES[language]} in English while it listens. Choose "
+                               "“Same language” in Settings and translate the finished transcript.")
         extra = {}
         if guard:
             extra['condition_on_previous_text'] = False
@@ -2055,7 +2094,7 @@ class Engine:
                 extra['hallucination_silence_threshold'] = 2.0
         if prompt.strip():
             # Without the previous text, the prompt is only remembered as hotwords (every window).
-            extra['hotwords' if guard else 'initial_prompt'] = prompt.strip()
+            extra['hotwords' if guard or self.loaded_model == 'telegram' else 'initial_prompt'] = prompt.strip()
         self.damage = {}
         self.last_audio = audio = decode_audio(media, report=self.damage, stopped=self.stopped)   # kept for telling speakers apart
         if denoise:
@@ -2081,6 +2120,14 @@ class Engine:
                 more, _ = self._model.transcribe(audio[a:b], language=language, **options)
                 yield from _shifted(more, a / SAMPLE_RATE)
         return all_parts(), info
+
+
+def said_before(engine, prompt: str, said: str) -> dict:
+    """How to tell the engine's model the names to expect and what was *said* just before, when a
+    recording comes in small pieces."""
+    if getattr(engine, 'loaded_model', None) == 'telegram':            # it takes only names
+        return {'hotwords': prompt.strip() or None}
+    return {'initial_prompt': " ".join(p for p in (prompt.strip(), said.strip()) if p) or None}
 
 
 PART_SECONDS = 600            # long recordings are transcribed ten minutes at a time
@@ -2302,6 +2349,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     *make_online*(service, model) builds an online engine (tests pass their own).
     """
     from . import online as online_mod
+    from . import telegram
     local = engine or Engine()
     onlines = {}
     make_online = make_online or online_mod.engine_for
@@ -2377,7 +2425,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                             models_dir=settings.models_dir, progress=on_download, cancel=stop,
                             on_retry=lambda n, delay, exc: emit('download_retry', model=settings.model,
                                                                attempt=n, delay=delay),
-                            on_check=lambda: emit('checking', model=settings.model))
+                            on_check=lambda: emit('checking', model=settings.model),
+                            **telegram.spoken(settings.model, settings.language))
             except StopTranscription:
                 stopped = True
                 break

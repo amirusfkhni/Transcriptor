@@ -13,7 +13,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import core
+from . import core, telegram
 from .core import SAMPLE_RATE
 
 PAUSE = 0.7                     # seconds of silence that end a line
@@ -22,12 +22,31 @@ STEP = 1.0                      # at least this much new sound before looking ag
 BEHIND = 45.0                   # say so when the text is this far behind the speaker
 
 
-def pick_model(models_dir=None, gpu: bool = False, wanted: str = "turbo") -> str:
-    """A model quick enough to keep up: the chosen one on a graphics card; on a processor Base (a
-    145 MB download), or Small if it is already here and the processor is a fast one."""
-    if gpu:
+def pick_model(models_dir=None, gpu: bool = False, wanted: str = "turbo", language: str | None = None) -> str:
+    """A model quick enough to keep up: the chosen one on a graphics card. On a processor Telegram's,
+    much the quickest, when the language is known (a few words are too little to tell it from): if it
+    was chosen or is here, or if there is nothing here yet. Otherwise Base (a 145 MB download), or
+    Small if it is already here and the processor is a fast one."""
+    if gpu and wanted != telegram.NAME:
         return wanted
+    if language in telegram.ONLY_HERE:
+        return telegram.NAME
+    here = core.model_on_disk("base", models_dir) or core.model_on_disk("small", models_dir)
+    if language in telegram.PACK_OF and telegram.program() and (
+            wanted == telegram.NAME or not here or telegram.ready(models_dir, language)):
+        return telegram.NAME
     return "small" if core.auto_threads() >= 8 and core.model_on_disk("small", models_dir) else "base"
+
+
+def load(engine, model: str, language: str | None = None, models_dir=None, **options) -> None:
+    """Loads *model*; without internet to fetch Telegram's, one that is here."""
+    try:
+        engine.load(model, models_dir=models_dir, **options, **telegram.spoken(model, language))
+    except core.DownloadError:
+        here = next((m for m in ("small", "base") if core.model_on_disk(m, models_dir)), None)
+        if model != telegram.NAME or here is None or language in telegram.ONLY_HERE:
+            raise
+        engine.load(here, models_dir=models_dir, **options)
 
 
 def to_16k(block):
@@ -72,8 +91,8 @@ class LiveText:
     def _run(self) -> None:
         try:
             self.emit("loading", model=self.model)
-            self.engine.load(self.model, device=self.device, models_dir=self.models_dir, cancel=self._stop,
-                             progress=lambda done, total: self.emit("download", done=done, total=total))
+            load(self.engine, self.model, self.language, device=self.device, models_dir=self.models_dir,
+                 cancel=self._stop, progress=lambda done, total: self.emit("download", done=done, total=total))
             self.emit("ready")
             self._listen()
         except core.StopTranscription:
@@ -138,10 +157,9 @@ class LiveText:
             self.emit("draft", lines=[])
 
     def _hear(self, audio, offset: float) -> list:
-        context = " ".join(p for p in (self.prompt.strip(), self._said.strip()) if p)
         segments, info = self.engine._model.transcribe(
             audio, language=self.language, task=self.task, beam_size=1, condition_on_previous_text=False,
-            initial_prompt=context or None, vad_filter=False, without_timestamps=False)
+            vad_filter=False, without_timestamps=False, **core.said_before(self.engine, self.prompt, self._said))
         out = []
         for s in segments:
             text = s.text.strip()

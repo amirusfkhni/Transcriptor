@@ -212,12 +212,12 @@ def list_models(models_dir):
     return 0
 
 
-def download(name, models_dir):
+def download(name, models_dir, language=None):
     def show(done, total):
         print(f"\r  {done / 1048576:,.0f} of about {total / 1048576:,.0f} MB", end="", flush=True)
     print(f"Downloading the {core.model_label(name)} model...")
     try:
-        path = core.download_model(name, models_dir, progress=show)
+        path = core.download_model(name, models_dir, progress=show, language=language)
     except KeyboardInterrupt:
         print("\nStopped. Run the same command again to continue the download.")
         return 130
@@ -236,7 +236,7 @@ def main(argv=None):
     if args.models:
         return list_models(args.models_dir)
     if args.download:
-        return download(args.download, args.models_dir)
+        return download(args.download, args.models_dir, args.lang)
     files = collect_files(args.paths or ["."], args.recursive)
     if not files:
         print("No supported media files found.", file=sys.stderr)

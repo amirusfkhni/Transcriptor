@@ -357,7 +357,7 @@ class Background(QObject):
         """Dictation was just turned on: get its model now, not in the middle of the first sentence."""
         if self.dictation:
             self.model_state = tr("Getting its model ready…")
-            self.dictation.prepare(self.cfg.models_path, self.cfg.device)
+            self.dictation.prepare(self.cfg.models_path, self.cfg.device, language=self.cfg.dictating_in)
             self.changed.emit()
 
     def _on_keys(self, down: bool):
@@ -373,8 +373,7 @@ class Background(QObject):
                 d.finish()
             return
         c = self.cfg
-        language = c.language if not c.dictate_language else None if c.dictate_language == "auto" else c.dictate_language
-        if d.start(c.dictate_mic, language, c.prompt, c.models_path, c.device):
+        if d.start(c.dictate_mic, c.dictating_in, c.prompt, c.models_path, c.device):
             if self.bubble is None:
                 self.bubble = DictationBubble(lambda: self.dictation.level if self.dictation else 0.0)
                 self.bubble.cancel.connect(self._cancel)

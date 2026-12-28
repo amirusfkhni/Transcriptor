@@ -455,7 +455,7 @@ def beside(window, monkeypatch):
     monkeypatch.setattr(calls, "available", lambda: True)
     monkeypatch.setattr(desktop, "available", lambda: True)
     monkeypatch.setattr(desktop, "Hotkey", Keys)
-    monkeypatch.setattr(dictation.Dictation, "prepare", lambda *_: None)      # no download
+    monkeypatch.setattr(dictation.Dictation, "prepare", lambda *_, **_k: None)      # no download
     monkeypatch.setattr(calls, "using_microphone", lambda: {})
     monkeypatch.setattr(recording, "microphones", lambda: [("a", "Headset")])
     monkeypatch.setattr(background.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
@@ -558,7 +558,7 @@ def dictating(window, beside, monkeypatch):
         def cancel(self):
             self.active = False
 
-        def prepare(self, *_):
+        def prepare(self, *_, **_k):
             pass
         close = cancel
     beside.dictation, beside.started = Fake(), started
@@ -731,7 +731,7 @@ def test_settings_survive_and_nonsense_is_put_right(tmp_path, monkeypatch):
 
 def test_the_quick_model(monkeypatch):
     here = {"turbo"}
-    monkeypatch.setattr(core, "model_on_disk", lambda name, _dir=None: name in here)
+    monkeypatch.setattr(core, "model_on_disk", lambda name, _dir=None, _lang=None: name in here)
     monkeypatch.setattr(core, "gpu_available", lambda: True)
     loaded = []
     engine = SimpleNamespace(load=lambda name, **_: loaded.append(name), unload=lambda: None)

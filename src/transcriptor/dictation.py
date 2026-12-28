@@ -49,14 +49,15 @@ class Dictation:
                          name="dictation-text", daemon=True).start()
         return True
 
-    def prepare(self, models_dir=None, compute: str = "auto", model: str = "") -> None:
+    def prepare(self, models_dir=None, compute: str = "auto", model: str = "",
+                language: str | None = None) -> None:
         """Downloads (once) and loads the model ahead of the first use: download(done,total), then ready()
         or failed(message)."""
         def work():
             kind, details = "ready", {}
             try:
                 with self._lock:
-                    self._load(models_dir, compute, model, self._closed)
+                    self._load(models_dir, compute, model, self._closed, language)
             except core.StopTranscription:
                 return
             except Exception as exc:
@@ -65,12 +66,12 @@ class Dictation:
             self.emit(kind, **details)
         threading.Thread(target=work, name="dictation-model", daemon=True).start()
 
-    def _load(self, models_dir, compute, model, cancel):
+    def _load(self, models_dir, compute, model, cancel, language=None):
         if not model:                                          # the big one only where it is quick and already here
             big = compute != "cpu" and core.model_on_disk("turbo", models_dir) and core.gpu_available()
-            model = live.pick_model(models_dir, big)
-        self.engine.load(model, device=compute, models_dir=models_dir, cancel=cancel,
-                         progress=lambda done, total: self.emit("download", done=done, total=total))
+            model = live.pick_model(models_dir, big, language=language)
+        live.load(self.engine, model, language, device=compute, models_dir=models_dir, cancel=cancel,
+                  progress=lambda done, total: self.emit("download", done=done, total=total))
 
     def _keep_for_a_while(self):
         if self._release:
@@ -130,7 +131,7 @@ class Dictation:
         kind, details = "nothing", {}
         try:
             with self._lock:
-                self._load(models_dir, compute, model, talk.cancelled)
+                self._load(models_dir, compute, model, talk.cancelled, language)
                 kind, details = self._hear_all(talk, language, prompt)
         except core.StopTranscription:
             pass
@@ -176,10 +177,10 @@ class Dictation:
             return []
         begin = int(max(spans[0][0] - 0.2, 0) * SAMPLE_RATE)
         audio = audio[begin:int((spans[-1][1] + 0.3) * SAMPLE_RATE)]
-        context = " ".join(p for p in (prompt.strip(), " ".join(said)[-200:]) if p)
         found, _info = self.engine._model.transcribe(
-            audio, language=language, beam_size=1, condition_on_previous_text=False, initial_prompt=context or None,
-            vad_filter=False, without_timestamps=len(audio) < 25 * SAMPLE_RATE)
+            audio, language=language, beam_size=1, condition_on_previous_text=False,
+            vad_filter=False, without_timestamps=len(audio) < 25 * SAMPLE_RATE,
+            **core.said_before(self.engine, prompt, " ".join(said)[-200:]))
         texts = [s.text.strip() for s in found if not (s.no_speech_prob > 0.6 and s.avg_logprob < -0.8)]
         return [t for t in map(core.Guard().clean, texts) if t]
 

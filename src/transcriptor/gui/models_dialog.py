@@ -1,4 +1,4 @@
-"""The model manager: see which Whisper models are on disk, download or delete them,
+"""The model manager: see which models are on disk, download or delete them,
 and choose where they are kept."""
 
 import threading
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import core
+from .. import core, telegram
 from ..config import AppConfig
 from ..i18n import tr
 from . import winfx
@@ -47,7 +47,7 @@ class Downloads(QObject):
     def active(self, name: str) -> bool:
         return name in self._cancel
 
-    def start(self, name: str, models_dir: Path):
+    def start(self, name: str, models_dir: Path, language: str | None = None):
         if name in self._cancel:
             return
         cancel = self._cancel[name] = threading.Event()
@@ -56,7 +56,8 @@ class Downloads(QObject):
         def work():
             error = ""
             try:
-                core.download_model(name, models_dir, lambda d, t: self.progress.emit(name, d, t), cancel)
+                core.download_model(name, models_dir, lambda d, t: self.progress.emit(name, d, t), cancel,
+                                    language=language)
             except core.DownloadCancelled:
                 error = "-"
             except Exception as exc:
@@ -142,12 +143,22 @@ class ModelRow(QFrame):
             self.state.setText(tr("Download paused at {pct}%  ·  {size}").format(pct=pct, size=size))
         else:
             self.state.setText(tr("Not downloaded  ·  {size}").format(size=size))
+        wanted = have
+        if self.name == telegram.NAME and not downloading:
+            languages = [tr(core.LANGUAGE_NAMES[c].split(" (")[0]) for p in telegram.packs_here(cfg.models_path)
+                         for c in telegram.PACKS[p][0].split() if c in core.LANGUAGE_NAMES]
+            language = self.dialog._language()
+            wanted = have and core.model_on_disk(self.name, cfg.models_path, language)
+            named = tr(core.LANGUAGE_NAMES[language].split(" (")[0])
+            self.state.setText(self.state.text() + "  ·  " + ", ".join(dict.fromkeys(languages)) if have else
+                                tr("Not downloaded  ·  about {size} for {language}").format(size=size, language=named))
+            self.get_btn.setToolTip(tr("Get the file for {language}").format(language=named))
         self.get_btn.setText(tr("Resume") if partial and not have else tr("Download"))
         self.state.setProperty("role", "ok" if have and not downloading else "caption")
         self.state.style().unpolish(self.state)
         self.state.style().polish(self.state)
         self.bar.setVisible(downloading)
-        self.get_btn.setVisible(not have and not downloading)
+        self.get_btn.setVisible(not wanted and not downloading)
         self.cancel_btn.setVisible(downloading)
         self.use_btn.setVisible(not current and not self.special)
         in_use = busy_model == self.name
@@ -247,8 +258,12 @@ class ModelsDialog(QDialog):
 
     # -- actions --------------------------------------------------------------- #
     def download(self, name):
-        self.downloads.start(name, self.cfg.models_path)
+        self.downloads.start(name, self.cfg.models_path, self._language())
         self.refresh()
+
+    def _language(self) -> str:
+        """Which language's file of the Telegram model to offer."""
+        return self.cfg.language if self.cfg.language in telegram.PACK_OF else "en"
 
     def use(self, name):
         self.cfg.choose_model(name)

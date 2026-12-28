@@ -211,9 +211,10 @@ def test_language_list_matches_whisper():
     """Every language offered must be one Whisper accepts (an unknown code fails every file)."""
     from faster_whisper.tokenizer import _LANGUAGE_CODES
 
+    from transcriptor import telegram
     from transcriptor.gui.settings_panel import LANGUAGES, TOP_LANGUAGES
     codes = [c for _, c in LANGUAGES if c]
-    assert set(codes) == set(_LANGUAGE_CODES) and len(codes) == len(set(codes))
+    assert set(codes) == set(_LANGUAGE_CODES) | telegram.ONLY_HERE and len(codes) == len(set(codes))
     assert LANGUAGES[0] == ("Auto-detect", None) and LANGUAGES[TOP_LANGUAGES - 1][1] == "tr"
 
 
@@ -289,7 +290,7 @@ def _check_section_fits(panel):
 def test_model_names_are_capitalized(window):
     panel = window.settings_panel
     assert [panel.model.itemText(i) for i in range(panel.model.count())] == \
-        ["Tiny", "Base", "Small", "Medium", "Turbo", "Large"]
+        ["Telegram", "Tiny", "Base", "Small", "Medium", "Turbo", "Large"]
     assert window.settings_panel.summary.startswith("Balanced")
     window.settings_panel.preset.set_value("custom", emit=True)
     assert window.settings_panel.summary.startswith("Turbo")

@@ -18,7 +18,7 @@ from xml.sax.saxutils import escape
 from . import core
 
 # Languages written from right to left (Whisper's codes).
-RTL_LANGUAGES = frozenset({"ar", "fa", "he", "ur", "ps", "yi", "sd"})
+RTL_LANGUAGES = frozenset({"ar", "ckb", "fa", "he", "ur", "ps", "yi", "sd"})
 _RTL_CHARS = re.compile(r"[֐-ࣿיִ-﷿ﹰ-﻿]")
 _LETTERS = re.compile(r"[^\W\d_]")
 

@@ -19,7 +19,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import REPO_URL, __version__, assistant, core, graphics, i18n, keys, online, speakers, updates
+from .. import (
+    REPO_URL,
+    __version__,
+    assistant,
+    core,
+    graphics,
+    i18n,
+    keys,
+    online,
+    speakers,
+    telegram,
+    updates,
+)
 from ..config import AppConfig, config_dir
 from ..i18n import here, tr
 from . import background_page, icons
@@ -45,6 +57,7 @@ FORMAT_SHORT = {k: tr(v) for k, v in FORMAT_SHORT.items()}
 FORMAT_TIPS = {k: tr(d) for k, _, d in core.FORMATS}
 MODEL_HINT = {k: tr(d) for k, d in core.MODELS}
 PRESET_HINT = {
+    "telegram": tr("Telegram's own small model: by far the quickest, for recordings in one language"),
     "fast": tr("Quickest; fine for clear speech"),
     "balanced": tr("Fast and accurate; right for most recordings"),
     "best": tr("Most accurate, but much slower"),
@@ -292,7 +305,7 @@ class SettingsPanel(QFrame):
 
         self.manage = IconButton(tr("Manage models"), "box", variant="link", color="accent", size=14)
         self.manage.clicked.connect(self.manage_models.emit)
-        self.preset = Segmented([(k, tr(core.PRESET_LABELS[k]), "") for k in ("fast", "balanced", "best", "custom")])
+        self.preset = Segmented([(k, tr(core.PRESET_LABELS[k]), "") for k in (*core.PRESETS, "custom")])
         self.preset_hint = label("", "caption", wrap=True)
         self.local_note = label(tr("The quality below is used for files you transcribe on this computer."),
                                 "caption", wrap=True)
@@ -729,14 +742,19 @@ class SettingsPanel(QFrame):
         model = c.run_model
 
         def state(name):
-            if core.model_on_disk(name, c.models_path):
+            if core.model_on_disk(name, c.models_path, c.language):
                 return tr("on this computer")
             return tr("{human_mb}, downloaded on first use").format(human_mb = human_mb(core.model_size_mb(name)))
         self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state(c.model)}")
         self.preset_hint.setText(tr("{get}\n{model_label} model  ·  {state}").format(get=PRESET_HINT.get(c.preset, ''), model_label=core.model_label(model), state=state(model)))
+        if c.model == telegram.NAME and model != c.model:
+            why = (tr("It can't translate") if c.task == "translate" else
+                   tr("It doesn't know {lang}").format(lang=tr(core.LANGUAGE_NAMES[c.language].split(" (")[0])))
+            self.preset_hint.setText(tr("{why}, so the {model} model is used for this  ·  {state}").format(
+                why=why, model=core.model_label(model), state=state(model)))
         self.custom_box.setVisible(c.preset == "custom")
         special = core.SPECIAL_MODELS.get(c.language or "")
-        self.special_box.setVisible(bool(special) and c.task == "transcribe")
+        self.special_box.setVisible(bool(special) and c.task == "transcribe" and c.model != telegram.NAME)
         if special:
             key, name, _lic, experimental = special
             lang = core.LANGUAGE_NAMES[c.language].split(" (")[0]
@@ -750,7 +768,7 @@ class SettingsPanel(QFrame):
         self.preset_hint.setVisible(c.preset != "custom")
         if c.task == "translate":
             note = tr("Speech in any language is written in English.")
-            if model != c.model:
+            if model != c.model and c.model != telegram.NAME:
                 note += tr(" Turbo can't translate, so the {model_label} model is used for this.").format(model_label = core.model_label(model))
             self.task_hint.setText(note)
             self.task_hint.show()
@@ -1131,7 +1149,9 @@ class SettingsPanel(QFrame):
             return
         if self._gpu is None:
             self._gpu = core.gpu_available()
-        if c.device == "graphics":
+        if c.run_model == telegram.NAME and not c.online:
+            text = tr("The Telegram model always runs on the processor, where it is quick enough.")
+        elif c.device == "graphics":
             text = (tr("{name} helps with the listening, mostly with the Turbo and Large models. It is tested first, "
                        "and used only if it is faster and works well here.").format(name=self._chip.name)
                     if self._chip else tr("Used only if a working graphics chip is found; if not, the processor is used."))

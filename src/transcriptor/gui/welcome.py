@@ -13,7 +13,8 @@ from .widgets import ComboBox, IconButton, label
 
 CHOICES = [("fast", tr("Quick results on any computer")),
            ("balanced", tr("Accurate and fast, right for most recordings")),
-           ("best", tr("The most accurate, for difficult audio, but much slower"))]
+           ("best", tr("The most accurate, for difficult audio, but much slower")),
+           ("telegram", tr("The quickest by far, for recordings in one language"))]
 
 
 class ChoiceCard(QFrame):

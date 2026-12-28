@@ -309,6 +309,16 @@ class AppConfig:
         with a model of its own uses that one, when chosen)."""
         return core.model_for(self.model, self.task, self.language, self.special_model)
 
+    @property
+    def model_here(self) -> bool:
+        """Does the next run need no download?"""
+        return core.model_on_disk(self.run_model, self.models_path, self.language)
+
+    @property
+    def dictating_in(self) -> str | None:
+        """The language to dictate in; None: found out each time."""
+        return {"": self.language, "auto": None}.get(self.dictate_language, self.dictate_language)
+
     def save(self) -> None:
         try:
             path = config_dir() / "settings.json"

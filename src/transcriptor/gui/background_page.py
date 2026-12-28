@@ -208,10 +208,10 @@ class BackgroundPage:
         c = self.cfg
         self.never_text.setText(", ".join(sorted(c.call_never.values(), key=str.casefold)))
         self.never_row.setVisible(c.offer_calls and bool(c.call_never))
-        model = live.pick_model(c.models_path)
+        model = live.pick_model(c.models_path, language=c.dictating_in)
         self.dictate_text.setText(
             tr("Press a shortcut anywhere, speak, and the text is typed where your cursor is. It is made on this computer.")
-            + ("" if core.model_on_disk(model, c.models_path) else
+            + ("" if core.model_on_disk(model, c.models_path, c.dictating_in) else
                " " + tr("Its quick model ({mb} MB) is downloaded once.").format(mb=round(core.model_size_mb(model)))))
         self.how_text.setText(tr("Hold the shortcut while you speak, and let go.") if c.dictate_hold else
                               tr("Press it to start, and again when you are done."))

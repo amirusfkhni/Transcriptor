@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from typing import List
 
 from . import core
+from .telegram import ONLY_HERE
 
 # key -> (name, models, default model, address)
 SERVICES = {
@@ -516,7 +517,7 @@ class Client:
         fields = [("model", model), ("response_format", "verbose_json"), ("temperature", "0")]
         if not translate:
             fields += [("timestamp_granularities[]", "word"), ("timestamp_granularities[]", "segment")]
-            if part.language:
+            if part.language and part.language not in ONLY_HERE:       # Whisper refuses those
                 fields.append(("language", part.language))
         if part.prompt.strip():
             fields.append(("prompt", part.prompt.strip()[-PROMPT_CHARS:]))

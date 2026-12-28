@@ -653,7 +653,7 @@ class MainWindow(QMainWindow):
             menu.add(tr("Transcribed online with {name}").format(name=online.name_of(self.cfg.online)),
                      lambda: self.open_settings("transcription"), "globe")
             menu.addSeparator()
-        for key in ("fast", "balanced", "best"):
+        for key in core.PRESETS:
             act = menu.add(f"{tr(core.PRESET_LABELS[key])}  ·  {PRESET_HINT[key]}",
                            lambda k=key: panel.preset.set_value(k, emit=True))
             act.setCheckable(True)
@@ -829,14 +829,14 @@ class MainWindow(QMainWindow):
             tr("{name} transcribes your files: they are uploaded, nothing is downloaded.").format(
                 name=online.name_of(c.online)) if c.online else
             tr("Everything happens on this computer. Your recordings are never uploaded.") +
-            ("" if core.model_on_disk(c.run_model, c.models_path) else "\n" + tr(
+            ("" if c.model_here else "\n" + tr(
                 "The first run downloads the {model_label} model ({human_mb}) once.").format(
                 model_label=core.model_label(c.run_model), human_mb=human_mb(core.model_size_mb(c.run_model)))))
         model = c.run_model
         if c.online:
             self.transcript.empty_hint = tr("Add files, then press Start online. {name} transcribes them: nothing "
                                             "is downloaded.").format(name=online.name_of(c.online))
-        elif core.model_on_disk(model, c.models_path):
+        elif c.model_here:
             self.transcript.empty_hint = tr("Add files, then press Start")
         else:
             self.transcript.empty_hint = tr("Add files, then press Start. The first run downloads the {model_label} model ({human_mb}) once.").format(model_label = core.model_label(model), human_mb = human_mb(core.model_size_mb(model)))
@@ -1220,7 +1220,8 @@ class MainWindow(QMainWindow):
         text = None
         if live_text:
             from ..core import gpu_available
-            model = live.pick_model(c.models_path, c.device != "cpu" and gpu_available(), c.run_model)
+            model = live.pick_model(c.models_path, c.device != "cpu" and gpu_available(), c.run_model,
+                                    c.language if c.task == "transcribe" else None)
             text = live.LiveText(lambda kind, **d: self.recording.text_event.emit(kind, d), model, c.language, c.task,
                                  c.prompt, c.models_path, c.device)
         self.close_settings()
