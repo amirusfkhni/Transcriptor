@@ -109,6 +109,8 @@ the user guide.
 src/transcriptor/
   core.py         the engine: models and downloads, queue, cleanup, subtitles, writers (no GUI code)
   graphics.py     the listening half of Whisper on the graphics chip
+  telegram.py     Telegram's TinyASR: its language files, and the program that runs it (installer/tiny)
+  pair.py         two models for one transcript: lining them up and judging the differences
   live.py         text while recording        recording.py   recording, marks and recovery
   online.py       transcribing with OpenAI, Gemini or Groq
   assistant.py    summaries, questions and translation, here or online

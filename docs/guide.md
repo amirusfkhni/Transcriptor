@@ -72,7 +72,8 @@ computer's sound as part of the screen; Transcriptor keeps only the sound. After
 Transcriptor is already in that list but can't record, remove it with **−** and allow it once more.
 
 While it records, the text appears as people speak: grey while a sentence is still going on, black once it is
-settled. This is a quick preview made on your computer with a small model (145 MB, downloaded once). **Mark**
+settled. This is a quick preview made on your computer with a small model, downloaded once: Telegram's
+(about 40 MB) when you have chosen the spoken language, otherwise a small Whisper model (145 MB). **Mark**
 (`Ctrl+M`) flags a moment to come back to, and **Pause** leaves a gap out.
 
 Press **Stop** and the recording is saved as an `.m4a` file (about 45 MB an hour, in *Documents › Transcriptor
@@ -109,7 +110,8 @@ The shortcut is `Ctrl+Alt+Space` on Windows and `⌃⇧Space` on a Mac; you can 
 once to stop. You can also choose the microphone and the language you speak: choosing the language is quicker than
 detecting it.
 
-The text is made on your computer with a small, quick model (145 MB, downloaded once), so it is less exact than a
+The text is made on your computer with a small, quick model, downloaded once: Telegram's (about 40 MB) when you have
+chosen the language, otherwise a small Whisper model (145 MB). So it is less exact than a
 transcript. A small window shows when it is listening and writing. If the text can't be typed, for example because you
 moved to another program or that program runs as administrator, it goes to the clipboard and the window says so. It is
 never typed into Transcriptor's own fields for keys and passwords.
@@ -137,7 +139,7 @@ Pick it from the list next time; the bin deletes it.
 
 | Setting | What it does |
 | --- | --- |
-| **Quality** | *Fast*, *Balanced* (recommended) or *Best*. See [quality and models](#quality-and-models). *Custom* lets you pick the model and the speed yourself. |
+| **Quality** | *Fast*, *Balanced* (recommended), *Best* or *Telegram*. See [quality and models](#quality-and-models). *Custom* lets you pick the model and the speed yourself. |
 | **Spoken language** | *Auto-detect*, or the language of your recordings for slightly better results on short or noisy clips. |
 | **Write the text** | In the *Same language*, or *In English* from speech in any language. |
 | **Names and terms** | Words Whisper may not know, such as people, places and jargon, so they come out spelled right. When you correct a name in a transcript and save, it joins this list by itself (turn off **Learn from my corrections** to stop that). |
@@ -166,13 +168,43 @@ Transcription settings are locked while a batch runs. Press Stop to change them.
 | **Fast** | Small | 484 MB | quick results on any computer, clear speech |
 | **Balanced** (recommended) | Turbo | 1.6 GB | accurate and fast: right for most recordings |
 | **Best** | Large | 3.0 GB | difficult audio: strong accents, noise, several people talking at once. Much slower |
+| **Telegram** | Telegram's TinyASR | about 40 MB for a language | by far the quickest, on any computer; recordings in one language |
 
 With *Custom* you can also choose Tiny (75 MB), Base (145 MB) or Medium (1.5 GB), and how hard it searches for the
 best wording (*Fastest*, *Balanced* or *Accurate*).
 
 Turbo can't translate, so when *Write the text* is set to *In English*, the Large model is used instead.
 
-**Models made for one language.** For Japanese, Hebrew, Swedish and Persian there are models trained further for
+### Telegram's model
+
+**Telegram** uses TinyASR, the speech recognition that Telegram published at the end of 2026. It works inside Transcriptor
+like the other models: there is nothing else to install, no Telegram account, and nothing is sent to Telegram.
+
+- It is very quick: an hour of speech takes a few minutes, even on a computer without a graphics card.
+- It is very good for its size. In our small comparison on clear speech, it got about 1 word in 10 wrong in Persian,
+  where Turbo got 1 in 4 wrong, and it was also better in Arabic. In English, German and French, Turbo was still more
+  accurate, and in Danish and Tamil Telegram's was weak.
+- It knows 75 languages, among them Kurdish, Kyrgyz and Odia, which Whisper doesn't. Its file for your language, or
+  for a few related ones, is downloaded the first time.
+- It follows one language in each recording. For recordings where people switch between languages, use another quality.
+- It can't write speech in English while it listens. Another model does that instead, or translate the finished transcript.
+
+### Two models together
+
+Two models that were built differently rarely make the same mistake. Turn on **Check with a second model** (*Settings →
+Transcription*), and both a Whisper model and Telegram's listen to the recording, for one transcript:
+
+- Where both heard the same words, they are almost certainly right.
+- Where they differ, the more likely version is written and underlined with dots. Right-click it to see what the other
+  model heard, and to use that instead.
+- **F8** goes to the next underlined word and plays it, so you check a few places rather than the whole recording.
+
+The quality you chose decides which Whisper model works with Telegram's (with *Telegram* it is Turbo). It takes only a
+little longer than the Whisper model alone. If Telegram's model doesn't know the language, one model works by itself.
+
+### Models made for one language
+
+For Japanese, Hebrew, Swedish and Persian there are models trained further for
 that language, which are noticeably more accurate for it. Set *Spoken language* to one of them and its model is used
 (downloaded the first time); a switch right under the language turns it off. The Persian model is marked
 experimental: if results look worse, switch it off.
@@ -306,7 +338,7 @@ correcting it. Nothing is written to your files until you press **Save**, and ev
 
 | Tool | How |
 | --- | --- |
-| **Words the model wasn't sure of** | Underlined with dots, so you know where to listen. Click one to hear it. Turn it off in *Edit*. |
+| **Words the model wasn't sure of** | Underlined with dots, so you know where to listen. Click one to hear it, or press `F8` for the next. Turn it off in *Edit*. |
 | **Find and replace** | `Ctrl+R`, or *Edit → Find and replace*. **Replace** changes the match being shown and goes on to the next; **Replace all** changes every one. |
 | **Remove filler words** | *Edit → Remove filler words* takes out hesitations such as "um", "uh", "euh" or "äh" (in the recording's language) and tidies the commas around them. Real words such as "well" or "like" are left alone. |
 | **Name the speakers** | *Edit → Name the speakers*: give Speaker 1, Speaker 2… their real names, with a play button to hear who is who. The names appear in every format. To say a line was spoken by someone else, right-click it and choose *Speaker*. |

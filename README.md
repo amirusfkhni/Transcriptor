@@ -40,14 +40,15 @@ plays it again. No account, no subscription, no minutes to count.
 
 - **It stays with you.** Transcripts, summaries, answers and translations are all made on your computer, so you can use
   it for interviews and meetings that shouldn't leave the room.
-- **It's accurate.** It runs OpenAI's Whisper speech models, recognises the language by itself, and learns the names and
+- **It's accurate.** It runs OpenAI's Whisper speech models and Telegram's new one, alone or checking each other, recognises the language by itself, and learns the names and
   terms you correct.
 - **It does the whole job.** From the recording to a Word document, subtitles, a summary or a quote with its exact time.
 
 ## Check it by ear
 
 Click a word and the recording plays from there, with each word highlighted as it is said. Words the app wasn't sure of are
-underlined, so you know where to listen. Name the speakers, fix what you hear, and your corrections go into every
+underlined, so you know where to listen. Let two models work together, and you see where they disagreed and what the
+other one heard. Name the speakers, fix what you hear, and your corrections go into every
 saved file at once. You can also find and replace, take out the *ums*, save a line as an audio clip, and undo anything.
 If you like, the app remembers the voices you name and suggests who is speaking the next time.
 

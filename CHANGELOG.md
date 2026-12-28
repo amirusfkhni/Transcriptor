@@ -3,6 +3,22 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.15.0] - 2026-12-28
+
+### Added
+- **Telegram's speech recognition (TinyASR), inside the app.** The new *Telegram* quality is by far the quickest: an
+  hour of speech in a few minutes, on any computer, with a download of about 40 MB. In our small comparison on clear
+  speech it made less than half of Turbo's mistakes in Persian and Arabic. It knows 75 languages, among them Kurdish,
+  Kyrgyz and Odia, which are new in Transcriptor. Nothing else to install, and nothing is sent to Telegram.
+- **Two models for one transcript.** *Settings → Transcription → Check with a second model* lets a Whisper model and
+  Telegram's both listen. Where they differ, the more likely version is written and underlined, and a right-click shows
+  what the other one heard and lets you use it.
+- **F8 goes to the next word worth checking** and plays it.
+
+### Improved
+- **Live text and dictation** use Telegram's model when you have chosen the spoken language: quicker and more accurate
+  than the small model before, and a smaller download.
+
 ## [1.14.0] - 2026-12-26
 
 ### Added

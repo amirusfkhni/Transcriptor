@@ -24,16 +24,14 @@ BEHIND = 45.0                   # say so when the text is this far behind the sp
 
 def pick_model(models_dir=None, gpu: bool = False, wanted: str = "turbo", language: str | None = None) -> str:
     """A model quick enough to keep up: the chosen one on a graphics card. On a processor Telegram's,
-    much the quickest, when the language is known (a few words are too little to tell it from): if it
-    was chosen or is here, or if there is nothing here yet. Otherwise Base (a 145 MB download), or
-    Small if it is already here and the processor is a fast one."""
-    if gpu and wanted != telegram.NAME:
-        return wanted
+    much the quickest and best of the small ones, when the *language* is known: a few words are too
+    little to tell it from. Otherwise Base (a 145 MB download), or Small if it is already here and
+    the processor is a fast one."""
     if language in telegram.ONLY_HERE:
         return telegram.NAME
-    here = core.model_on_disk("base", models_dir) or core.model_on_disk("small", models_dir)
-    if language in telegram.PACK_OF and telegram.program() and (
-            wanted == telegram.NAME or not here or telegram.ready(models_dir, language)):
+    if gpu and wanted != telegram.NAME:
+        return wanted
+    if language in telegram.PACK_OF and telegram.program():
         return telegram.NAME
     return "small" if core.auto_threads() >= 8 and core.model_on_disk("small", models_dir) else "base"
 
@@ -135,15 +133,16 @@ class LiveText:
             begin = max(spans[0][0] - 0.2, 0.0)
             end = spans[-1][1]
             settled = full or len(window) / SAMPLE_RATE - end >= PAUSE
+            cut = min(end + 0.3, len(window) / SAMPLE_RATE)
+            until = int(cut * SAMPLE_RATE) if settled and not full else len(window)     # not a scrap of the next line
             t0 = time.monotonic()
-            lines = self._hear(window[int(begin * SAMPLE_RATE):], base + begin)
+            lines = self._hear(window[int(begin * SAMPLE_RATE):until], base + begin)
             cost = time.monotonic() - t0
             if self._stop.is_set():
                 return
             if not settled:
                 self.emit("draft", lines=[(s, text) for s, _, text in lines])
                 continue
-            cut = min(end + 0.3, len(window) / SAMPLE_RATE)
             if full and len(lines) > 1 and len(window) / SAMPLE_RATE - end < PAUSE:
                 cut = lines[-1][0] - base                      # cut in mid-sentence: hear the last line again
                 lines = lines[:-1]
