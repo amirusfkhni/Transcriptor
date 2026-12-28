@@ -1,0 +1,17 @@
+[package]
+name = "transcriptor-tiny"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Runs Telegram's TinyASR speech recognition for Transcriptor, as a program of its own"
+publish = false
+
+[dependencies]
+tinyasr = { path = "../../build/tinyasr" }     # fetched by scripts/build-tiny.py
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
