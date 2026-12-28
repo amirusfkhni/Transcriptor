@@ -62,6 +62,12 @@ if not MAC_INTEL:                                        # the graphics chip's h
     if not helper.is_file():
         raise SystemExit(f"{helper} is missing: run scripts/graphics.ps1 (Windows) or scripts/graphics.sh first")
     binaries += [(str(helper), ".")]
+tiny = ROOT / "build" / ("transcriptor-tiny" + (".exe" if sys.platform == "win32" else ""))      # Telegram's TinyASR
+tiny_source = ROOT / "build" / "TinyASR-source.zip"                                             # the GPL asks for it
+if not (tiny.is_file() and tiny_source.is_file()):
+    raise SystemExit(f"{tiny} or its source is missing: run scripts/build-tiny.py first")
+binaries += [(str(tiny), ".")]
+datas += [(str(tiny_source), "licenses")]
 if sys.platform == "win32":
     hiddenimports += ["win32ctypes.core"]
 

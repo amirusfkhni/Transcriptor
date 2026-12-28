@@ -70,6 +70,9 @@ swiftc -O -target "$(uname -m)-apple-macos14.0" installer/macos/system-sound.swi
 step "Building the program for the graphics chip"
 scripts/graphics.sh
 
+step "Building the program for Telegram's TinyASR"
+python scripts/build-tiny.py
+
 if [[ $SKIP_TESTS == 0 ]]; then
     step "Running the tests"
     QT_QPA_PLATFORM=offscreen limit 1200 python -m pytest -q
@@ -80,6 +83,8 @@ python -m PyInstaller scripts/transcriptor.spec --noconfirm --clean --workpath b
 APP="$ROOT/dist/Transcriptor.app"
 EXE="$APP/Contents/MacOS/Transcriptor"
 codesign --verify --deep --strict "$APP"
+codesign --verify --strict "$APP/Contents/Frameworks/transcriptor-tiny"
+ls "$APP/Contents/Resources/licenses/TinyASR-source.zip" "$APP/Contents/Resources/licenses/TinyASR-GPL-3.0.txt" >/dev/null
 echo "  $APP ($(du -sh "$APP" | cut -f1))"
 
 step "Smoke test: start the app and close it again"
@@ -89,6 +94,9 @@ if ! limit 300 "$EXE" --smoke-test; then
 fi
 
 if [[ $SELF_TEST == 1 ]]; then
+    step "Does TinyASR inside the app hear what was said?"
+    python scripts/build-tiny.py --check "$APP/Contents/Frameworks/transcriptor-tiny"
+
     step "Self-test: download the tiny model and transcribe a generated recording"
     REPORT="$ROOT/dist/self-test.txt"
     status=0
