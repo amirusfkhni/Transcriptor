@@ -109,7 +109,12 @@ step "Making the disk image"
 DMG="$ROOT/dist/Transcriptor-$VERSION-mac-$ARCH.dmg"
 rm -f "$DMG"
 python -m pip install --quiet "dmgbuild==1.6.5"
-python -m dmgbuild -s installer/macos/dmg.py -D app="$APP" "Transcriptor $VERSION" "$DMG" >/dev/null
+for attempt in 1 2 3; do                    # macOS sometimes keeps the new disk busy ("Resource busy")
+  python -m dmgbuild -s installer/macos/dmg.py -D app="$APP" "Transcriptor $VERSION" "$DMG" >/dev/null && break
+  [ "$attempt" -lt 3 ] || exit 1
+  rm -f "$DMG"
+  sleep 20
+done
 hdiutil verify -quiet "$DMG"
 echo "  $DMG ($(du -h "$DMG" | cut -f1))"
 
