@@ -168,6 +168,8 @@ def build_parser():
     p.add_argument("--prompt", default="", help="Names or terms that help recognition.")
     p.add_argument("--quality", choices=list(core.QUALITY), default="balanced",
                    help="Search width: fast, balanced (default) or accurate.")
+    p.add_argument("--two-models", action="store_true",
+                   help="Let Telegram's model listen too, and choose the better version where the two differ.")
     p.add_argument("--speakers", action="store_true", help="Label who is talking: Speaker 1, Speaker 2...")
     p.add_argument("--people", type=int, default=0, metavar="N",
                    help="With --speakers: how many people speak (default: work it out).")
@@ -252,8 +254,8 @@ def main(argv=None):
         lang = _ask("\nLanguage code (e.g. en, fa) or blank to auto-detect") or None
 
     if not args.general_model and not args.translate:
-        model = core.model_for(model, "transcribe", lang, special=True)
-    settings = core.Settings(model=model, formats=tuple(formats), language=lang, out_dir=args.out,
+        model, _ = core.models_for(model, args.two_models, "transcribe", lang, special=True)
+    settings = core.Settings(model=model, second=args.two_models, formats=tuple(formats), language=lang, out_dir=args.out,
                              overwrite=args.overwrite, vad=args.skip_silence,
                              task="translate" if args.translate else "transcribe", prompt=args.prompt,
                              quality=args.quality, device=args.device, threads=max(args.threads, 0),

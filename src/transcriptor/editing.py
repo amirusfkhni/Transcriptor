@@ -116,6 +116,39 @@ def unsure_words(words) -> List[int]:
     return [i for i, w in enumerate(words or ()) if len(w) > 3 and w[3] < UNSURE]
 
 
+def second_hearing(text: str, words, char: int):
+    """How the second model heard the words around character *char* of a line, where the two differed:
+    (first char, end char, its text), or None."""
+    placed = place_words(text, words)
+    for i, (a, _b, w) in enumerate(placed):
+        if len(w) > 4:
+            count, other = w[4]
+            end = placed[min(i + max(count, 1), len(placed)) - 1][1]
+            if a <= char <= end:
+                return a, end, other
+    return None
+
+
+def use_second(text: str, words, char: int):
+    """The line with the second model's words there instead: (text, words), or None. What stood there
+    before can be chosen again."""
+    found = second_hearing(text, words, char)
+    if found is None:
+        return None
+    a, b, other = found
+    placed = place_words(text, words)
+    first = next(i for i, p in enumerate(placed) if p[0] == a)
+    last = next(i for i, p in enumerate(placed) if p[1] == b)
+    start, end = placed[first][2][0], placed[last][2][1]
+    new, before = other.split(), text[a:b]
+    step = (end - start) / max(len(new), 1)
+    made = [(start + k * step, start + (k + 1) * step, " " + t, 1.0) + (((len(new), before),) if not k else ())
+            for k, t in enumerate(new)]
+    kept = [w for *_, w in placed]
+    line = " ".join((text[:a].rstrip() + " " + other + " " + text[b:].lstrip()).split())
+    return line, kept[:first] + made + kept[last + 1:]
+
+
 # --------------------------------------------------------------------------- #
 # Pauses
 # --------------------------------------------------------------------------- #

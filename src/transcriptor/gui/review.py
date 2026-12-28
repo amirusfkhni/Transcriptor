@@ -155,7 +155,9 @@ class ReviewModel(QAbstractTableModel):
         if role == Qt.ToolTipRole and index.column() == 1 and any(m.get("label") for m in self.moments_in(index.row())):
             return "\n".join(mark_text(m) for m in self.moments_in(index.row()))
         if role == Qt.ToolTipRole and index.column() == 1 and self.show_unsure and self.unsure(index.row()):
-            return tr("Words underlined with dots may be wrong: Whisper wasn't sure of them. Click one to hear it.")
+            return (tr("Words underlined with dots may be wrong. Click one to hear it; right-click for how the other model "
+                       "heard it.") if any(len(w) > 4 for w in self.rows[index.row()]["words"]) else
+                    tr("Words underlined with dots may be wrong: the model wasn't sure of them. Click one to hear it."))
         return None
 
     def setData(self, index, value, role=Qt.EditRole):
@@ -484,7 +486,7 @@ class ReviewModel(QAbstractTableModel):
         return self._spans[row]
 
     def unsure(self, row: int) -> list:
-        """Character ranges of the words Whisper was unsure of."""
+        """Character ranges of the words that may be wrong."""
         words = self.rows[row]["words"]
         bad = editing.unsure_words(words)
         if not bad:
@@ -494,6 +496,30 @@ class ReviewModel(QAbstractTableModel):
             return []
         real = [i for i, w in enumerate(words) if w[2].strip()]
         return [spans[real.index(i)][:2] for i in bad if i in real]
+
+    def next_unsure(self, row: int, char: int):
+        """The first word to check after character *char* of a line: (row, char), or None. Words the two
+        models heard differently count as one, however many they are."""
+        for r in range(max(row, 0), len(self.rows)):
+            for a, _b in self.unsure(r):
+                if r > row or a > char:
+                    return r, a
+        return None
+
+    def use_second(self, row: int, char: int) -> bool:
+        """The second model's words in place of the first's."""
+        r = self.rows[row]
+        found = editing.use_second(r["text"], r["words"], char)
+        if found is None:
+            return False
+        self.remember()
+        self.rows[row] = dict(r, text=found[0], words=found[1], base=None)
+        self._spans.pop(row, None)
+        if self.touched is not None:
+            self.touched.add(row)
+        self.dataChanged.emit(self.index(row, 0), self.index(row, 1))
+        self.edited.emit()
+        return True
 
     def time_at(self, row: int, char: int) -> float:
         """When the word at character *char* of a line is said (-1 for a transcript without timings)."""
@@ -654,7 +680,7 @@ class TextDelegate(QStyledItemDelegate):
         if model.query:                                    # what Find is looking for
             for a, b in matching.spans(text, model.query):
                 self._mark(painter, layout, origin, a, b, QColor(255, 196, 0, 110))
-        if model.show_unsure:                              # words Whisper wasn't sure of
+        if model.show_unsure:                              # words worth checking
             for a, b in model.unsure(row):
                 self._underline(painter, layout, origin, a, b, QColor(t.warning))
         if row == model.current and model.word >= 0:      # the word being said
@@ -1004,6 +1030,7 @@ class ReviewView(QWidget):
         self.outputs: list[Path] = []
         self.follow = True
         self._loop_row = -1
+        self._checked = None                               # the word next_unsure() went to: (row, char)
         self._matches, self._match = [], -1
         self.player = AudioPlayer(self)
         self._view = None
@@ -1126,7 +1153,7 @@ class ReviewView(QWidget):
         actions = (("Ctrl+Space", self.toggle_play), ("Alt+Left", lambda: self._skip(-5)),
                              ("Alt+Right", lambda: self._skip(5)), ("Ctrl+S", self.save),
                              ("Ctrl+1", lambda: self.show_tab("transcript")), ("Ctrl+2", lambda: self.show_tab("summary")),
-                             ("Ctrl+3", lambda: self.show_tab("translation")))
+                             ("Ctrl+3", lambda: self.show_tab("translation")), ("F8", self.next_unsure))
         if sys.platform != "darwin":                         # there the menu bar has them
             actions += (("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo))
         for shortcut, action in {keys(k): fn for k, fn in actions}.items():
@@ -1634,7 +1661,8 @@ class ReviewView(QWidget):
         m.add(tr("Remove filler words…"), self.remove_fillers, "wand")
         m.add(tr("Name the speakers…"), self.name_speakers, "edit", enabled=bool(self.model.speaker_ids()))
         m.add(tr("Hide names…"), self.hide_names, "eye-off", enabled=bool(self.model.rows))
-        act = m.add(tr("Underline words Whisper wasn't sure of"), self._toggle_unsure, "info")
+        m.add(tr("Next word to check"), self.next_unsure, "arrow-down", tr("F8"), enabled=self.model.next_unsure(-1, -1) is not None)
+        act = m.add(tr("Underline words that may be wrong"), self._toggle_unsure, "info")
         act.setCheckable(True)
         act.setChecked(self.model.show_unsure)
         m.addSeparator()
@@ -1662,6 +1690,13 @@ class ReviewView(QWidget):
             return
         r, timed = self.model.rows[row], self.model.timed
         m = Menu(self)
+        if char >= 0 and (found := editing.second_hearing(r["text"], r["words"], char)):
+            a, b, other = found
+            m.add(tr("The other model heard “{other}”").format(other=other), lambda: self._use_second(row, char), "wand",
+                  tr("Use it"))
+            m.add(tr("Listen to it"), lambda: self._play_at(max(self.model.time_at(row, a) - 0.3, 0)), "play",
+                  enabled=timed and self.player.loaded)
+            m.addSeparator()
         m.add(tr("Play from here"), lambda: self._play_at(r["start"]), "play", enabled=timed and self.player.loaded)
         m.add(tr("Correct this line"), lambda: self._edit_row(row, char), "edit", tr("Enter"))
         m.addSeparator()
@@ -1710,6 +1745,27 @@ class ReviewView(QWidget):
         m.add(tr("Save the selected lines as audio…") if len(rows) > 1 else tr("Save this line as audio…"),
               self.save_clip, "scissors", enabled=timed and self.player.loaded)
         m.exec(where)
+
+    def _use_second(self, row, char):
+        self.commit_typing()
+        if self.model.use_second(row, char):
+            self._changed()
+
+    def next_unsure(self):
+        """To the next word worth checking, and play it."""
+        if self.model is None or self.table.editing:
+            return
+        at = self._checked if self._checked and self._checked[0] == self.table.currentIndex().row() else \
+            (self.table.currentIndex().row(), -1)
+        found = self.model.next_unsure(*at)
+        if found is None:
+            self.toast.emit(tr("No more words to check after this line"))
+            self._checked = None
+            return
+        row, char = self._checked = found
+        self.table.setCurrentIndex(self.model.index(row, 1))
+        if self.model.timed and self.player.loaded:
+            self._play_at(max(self.model.time_at(row, char) - 0.5, 0))
 
     def _edit_row(self, row, char):
         index = self.model.index(row, 1)

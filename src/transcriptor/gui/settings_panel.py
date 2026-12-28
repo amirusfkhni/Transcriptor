@@ -320,6 +320,11 @@ class SettingsPanel(QFrame):
         self.custom_box = SettingRow(tr("Model"), self.model_hint, self.model,
                                      [label(tr("Speed or accuracy"), "label"), self.quality])
 
+        self.second = ToggleSwitch()
+        self.second_desc = label("", "caption", wrap=True)
+        second = SettingRow(tr("Check with a second model"), self.second_desc, self.second,
+                            words="two both telegram whisper compare combine errors mistakes accurate")
+
         self.language = ComboBox()
         self.language.setMaxVisibleItems(14)
         for name, code in LANGUAGES:
@@ -347,7 +352,7 @@ class SettingsPanel(QFrame):
         saved = SettingRow(tr("Saved settings"), tr("Keep a set for each kind of recording, e.g. lectures or "
                                                     "interviews, and switch in one click."),
                            below=[self._line(self.presets, self.preset_save, self.preset_delete)], words="preset profile")
-        return [SettingGroup("", [engine, self.online_box]), SettingGroup("", [quality, self.custom_box]),
+        return [SettingGroup("", [engine, self.online_box]), SettingGroup("", [quality, self.custom_box, second]),
                 SettingGroup(tr("Language"), [language, self.special_box, task]), SettingGroup("", [saved])]
 
     def _accuracy(self):
@@ -668,6 +673,7 @@ class SettingsPanel(QFrame):
         self.learn_terms.setChecked(cfg.learn_terms)
         self.denoise.setChecked(cfg.denoise)
         self.special.setChecked(cfg.special_model)
+        self.second.setChecked(cfg.second_model)
         self.ui_language.blockSignals(True)
         self.ui_language.setCurrentIndex(max(0, self.ui_language.findData(cfg.ui_language)))
         self.ui_language.blockSignals(False)
@@ -721,6 +727,7 @@ class SettingsPanel(QFrame):
         c.learn_terms = self.learn_terms.isChecked()
         c.denoise = self.denoise.isChecked()
         c.special_model = self.special.isChecked()
+        c.second_model = self.second.isChecked()
         c.speakers = self.speakers.isChecked() and self._speakers_ok
         c.speaker_count = self.speaker_count.currentData()
         c.formats = self.formats.values() or ["txt"]
@@ -748,13 +755,24 @@ class SettingsPanel(QFrame):
         self.model_hint.setText(f"{MODEL_HINT.get(c.model, '')}  ·  {state(c.model)}")
         self.preset_hint.setText(tr("{get}\n{model_label} model  ·  {state}").format(get=PRESET_HINT.get(c.preset, ''), model_label=core.model_label(model), state=state(model)))
         if c.model == telegram.NAME and model != c.model:
-            why = (tr("It can't translate") if c.task == "translate" else
+            why = (tr("A second model checks it") if c.two_models else
+                   tr("It can't translate") if c.task == "translate" else
                    tr("It doesn't know {lang}").format(lang=tr(core.LANGUAGE_NAMES[c.language].split(" (")[0])))
             self.preset_hint.setText(tr("{why}, so the {model} model is used for this  ·  {state}").format(
                 why=why, model=core.model_label(model), state=state(model)))
         self.custom_box.setVisible(c.preset == "custom")
         special = core.SPECIAL_MODELS.get(c.language or "")
-        self.special_box.setVisible(bool(special) and c.task == "transcribe" and c.model != telegram.NAME)
+        lang = tr(core.LANGUAGE_NAMES[c.language].split(" (")[0]) if c.language else ""
+        self.second_desc.setText(
+            tr("Not while the text is written in English: Telegram's model can't translate.") if c.task == "translate" else
+            tr("Only Telegram's model knows {lang}, so there is nothing to compare it with.").format(lang=lang)
+            if c.language in telegram.ONLY_HERE else
+            tr("Telegram's model doesn't know {lang}, so one model is used.").format(lang=lang)
+            if not telegram.knows(c.language) else
+            tr("Whisper and Telegram's model both listen. Where they differ, the more likely version is written and "
+               "underlined, and a right-click shows the other one. Takes a little longer")
+            + "  ·  " + state(telegram.NAME) + ".")
+        self.special_box.setVisible(bool(special) and c.task == "transcribe" and model != telegram.NAME)
         if special:
             key, name, _lic, experimental = special
             lang = core.LANGUAGE_NAMES[c.language].split(" (")[0]
@@ -1243,7 +1261,7 @@ class SettingsPanel(QFrame):
         for w in (self.engine, self.online_service, self.online_model, self.online_key,
                   self.model, self.language, self.out, self.browse, self.out_reset, self.overwrite,
                   self.vad, self.task, self.quality, self.formats, self.prompt, self.device,
-                  self.preset, self.guard, self.speakers, self.speaker_count, self.voices, self.denoise, self.special,
+                  self.preset, self.guard, self.speakers, self.speaker_count, self.voices, self.denoise, self.special, self.second,
                   self.presets, self.preset_save, self.preset_delete,
                   self.threads, self.manage, self.name_edit, self.name_reset, *self._token_buttons):
             w.setEnabled(not locked)
@@ -1262,6 +1280,8 @@ class SettingsPanel(QFrame):
             lang += tr(" → English")
         fmts = " + ".join(FORMAT_SHORT.get(f, f) for f in c.formats[:3]) + ("…" if len(c.formats) > 3 else "")
         quality = tr(core.PRESET_LABELS[c.preset]) if c.preset != "custom" else core.model_label(c.run_model)
+        if c.two_models:
+            quality = tr("{quality} + check").format(quality=core.model_label(c.run_model) if c.preset == "telegram" else quality)
         if c.online:
             quality = online.label(c.online)
         return quality, lang, fmts

@@ -43,6 +43,15 @@ MODELS = [
 MODEL_NAMES = [name for name, _ in MODELS]
 
 
+def models_for(model: str, second: bool, task: str = 'transcribe', language: str | None = None,
+               special: bool = False) -> Tuple[str, bool]:
+    """The model that runs, and whether Telegram's listens as well: one of the two must be a Whisper
+    model, and the language one that Telegram's knows."""
+    from . import telegram
+    second = second and task == 'transcribe' and telegram.knows(language) and language not in telegram.ONLY_HERE
+    return model_for('turbo' if second and model == telegram.NAME else model, task, language, special), second
+
+
 def model_label(name: str) -> str:
     """How a model is named to people: 'Medium' for the key 'medium'."""
     if name in SPECIAL_LABELS:
@@ -155,7 +164,8 @@ LANGUAGES = [
 LANGUAGE_NAMES = {code: name for name, code in LANGUAGES if code}
 
 Segment = Tuple[float, float, str]   # (start, end, text)
-Word = Tuple[float, float, str]      # (start, end, word); the word keeps its leading space
+Word = Tuple[float, float, str]      # (start, end, word); the word keeps its leading space. Then maybe how sure it is
+# (0 to 1), and how a second model heard it: (words it stands for, their text), see pair.py
 
 
 class StopTranscription(Exception):
@@ -190,8 +200,10 @@ class Settings:
     engines: dict = field(default_factory=dict)         # media Path -> 'local' or a service, per file
     owners: dict = field(default_factory=dict)          # transcript Path -> the recording it was made from
 
+    second: bool = False                # a second model listens too, and their differences are judged (pair.py)
+
     def __post_init__(self):
-        self.model = model_for(self.model, self.task, self.language)
+        self.model, self.second = models_for(self.model, self.second, self.task, self.language)
 
     def engine_for(self, media: Path) -> str:
         """'' to transcribe *media* on this computer, else the online service to use."""
@@ -449,7 +461,7 @@ def read_resume(media: Path, out_dir: Path | None = None) -> tuple[str, Resume |
             row = json.loads(line)
             start, end, text = row[:3]
             segments.append((float(start), float(end), str(text)))
-            words.append([(float(w[0]), float(w[1]), str(w[2])) + tuple(float(x) for x in w[3:4])
+            words.append([(float(w[0]), float(w[1]), str(w[2])) + word_extras(w[3:])
                           for w in row[3]] if len(row) > 3 else None)
         except (ValueError, TypeError):
             if len(words) > len(segments):
@@ -739,7 +751,8 @@ def render(segments: List[Segment], fmt: str, meta: dict | None = None, words=No
                 item['speaker_id'] = speakers[i]
             if words and i < len(words) and words[i]:
                 item['words'] = [{'start': round(w[0], 3), 'end': round(w[1], 3), 'word': w[2].strip(),
-                                  **({'probability': round(w[3], 3)} if len(w) > 3 else {})} for w in words[i]]
+                                  **({'probability': round(w[3], 3)} if len(w) > 3 else {}),
+                                  **({'other': list(w[4])} if len(w) > 4 else {})} for w in words[i]]
             doc['segments'].append(item)
         return json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
     if fmt in ('srt', 'vtt'):
@@ -813,10 +826,16 @@ def _by_format(paths) -> dict:
     return found
 
 
+def word_extras(extras) -> tuple:
+    """What a stored timed word has after its text: how sure, and how a second model heard it."""
+    return tuple(float(x) for x in extras[:1]) + tuple((int(x[0]), str(x[1])) for x in extras[1:2])
+
+
 def _transcript_from_json(doc: dict) -> Transcript:
     segs = doc["segments"]
     words = [[(float(w["start"]), float(w["end"]), " " + str(w["word"]))
-              + ((float(w["probability"]),) if "probability" in w else ()) for w in s["words"]]
+              + word_extras([w["probability"], *([w["other"]] if "other" in w else [])] if "probability" in w else [])
+              for w in s["words"]]
              if s.get("words") else None for s in segs]
     meta = {k: v for k, v in doc.items() if k not in ("text", "segments", "media", "outputs")}
     who = [int(s["speaker_id"]) if isinstance(s.get("speaker_id"), int) else
@@ -2351,6 +2370,9 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
     from . import online as online_mod
     from . import telegram
     local = engine or Engine()
+    if settings.second:
+        from .pair import Pair
+        local = Pair(local)
     onlines = {}
     make_online = make_online or online_mod.engine_for
     shown_engine = [None]
@@ -2426,7 +2448,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                             on_retry=lambda n, delay, exc: emit('download_retry', model=settings.model,
                                                                attempt=n, delay=delay),
                             on_check=lambda: emit('checking', model=settings.model),
-                            **telegram.spoken(settings.model, settings.language))
+                            **telegram.spoken(telegram.NAME if settings.second else settings.model,
+                                              settings.language))
             except StopTranscription:
                 stopped = True
                 break
@@ -2524,6 +2547,7 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                                            getattr(seg, 'avg_logprob', 0.0) or 0.0)
                     timed = [(w.start, w.end, w.word) + ((round(float(w.probability), 3),)
                                                          if getattr(w, 'probability', None) is not None else ())
+                             + ((w.other,) if getattr(w, 'other', None) else ())
                              for w in getattr(seg, 'words', None) or ()]
                     if timed and "".join(w[2] for w in timed).strip() != text:
                         timed = None                   # the guard rewrote it: timings no longer match
@@ -2543,6 +2567,10 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
                 if not writer.segments:
                     emit('file_note', media=media, text="No speech was found in this recording, so its transcript "
                                                         "is empty.")
+                if not service and settings.second and local.differences:
+                    n = local.differences
+                    emit('file_note', media=media, text=f"The two models differed in {n} place{'s' * (n > 1)}. The words "
+                                                        "are underlined: right-click one to see the other version.")
                 main = writer.finish()
                 emit('file_done', media=media, path=main, paths=[main] + [p for p, _ in todo[1:]])
                 ok += 1
@@ -2586,6 +2614,8 @@ def run_batch(settings: Settings, jobs: JobQueue, emit: Emit, stop: threading.Ev
         if stopped:
             break
 
+    if settings.second:
+        local.close()                                      # the engine itself may be used again
     if not started and not stopped:
         emit('nothing')
     emit('done', succeeded=ok, total=seen, elapsed=time.time() - t0, stopped=stopped)
