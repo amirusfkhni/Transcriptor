@@ -169,7 +169,7 @@ def build_parser():
     p.add_argument("--quality", choices=list(core.QUALITY), default="balanced",
                    help="Search width: fast, balanced (default) or accurate.")
     p.add_argument("--two-models", action="store_true",
-                   help="Let Telegram's model listen too, and choose the better version where the two differ.")
+                   help="Let Telegram's model listen too, follow the better one where they differ, and mark those words.")
     p.add_argument("--speakers", action="store_true", help="Label who is talking: Speaker 1, Speaker 2...")
     p.add_argument("--people", type=int, default=0, metavar="N",
                    help="With --speakers: how many people speak (default: work it out).")

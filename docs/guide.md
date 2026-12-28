@@ -191,12 +191,14 @@ like the other models: there is nothing else to install, no Telegram account, an
 
 ### Two models together
 
-Two models that were built differently rarely make the same mistake. Turn on **Check with a second model** (*Settings →
+Two models that were built differently often make different mistakes. Turn on **Check with a second model** (*Settings →
 Transcription*), and both a Whisper model and Telegram's listen to the recording, for one transcript:
 
-- Where both heard the same words, they are almost certainly right.
-- Where they differ, the more likely version is written and underlined with dots. Right-click it to see what the other
-  model heard, and to use that instead.
+- Where both heard the same words, those are written. In our comparison, about 97 of 100 of them were right.
+- Where they differ, the app writes what the better model for that language heard, and underlines it with dots.
+  Right-click it to see what the other model heard, and to use that instead.
+- About 1 in 4 underlined words was wrong, and about half of all the mistakes were underlined. So the underlined words
+  are the best place to start checking, but not the only place a mistake can be.
 - **F8** goes to the next underlined word and plays it, so you check a few places rather than the whole recording.
 
 The quality you chose decides which Whisper model works with Telegram's (with *Telegram* it is Turbo). It takes only a

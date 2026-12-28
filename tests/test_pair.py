@@ -30,24 +30,40 @@ def test_the_same_words_are_found_however_they_are_written():
     assert pair.align([], []) == []
 
 
+def test_the_better_model_spells_and_whisper_ends_the_sentence():
+    words, n = pair.combine(said("او می رود."), said("او می‌رود"), "telegram")
+    assert "".join(w.word for w in words) == " او می‌رود." and n == 0
+    assert pair.plain("கி") != pair.plain("கு") and pair.plain("कि।") == pair.plain("कि")
+    assert pair.combine(said("कि।"), said("कि"), "telegram")[0][0].word == " कि।"
+
+
 def test_words_far_apart_are_not_the_same():
     found = pair.align(said("yes"), said("yes", start=30))
     assert len(found) == 1 and not found[0][2]
 
 
 def test_agreement_is_sure_and_differences_keep_both():
-    words, n = pair.combine(said("Take the rat now."), said("take the red now"), lambda d: "whisper")
+    words, n = pair.combine(said("Take the rat now."), said("take the red now"))
     assert "".join(w.word for w in words) == " Take the rat now." and n == 1
     assert [w.probability for w in words] == [pair.AGREED, pair.AGREED, pair.DOUBTED, pair.AGREED]
     assert [w.other for w in words] == [None, None, (1, "red"), None]
-    words, _ = pair.combine(said("Rat, now."), said("red now"), lambda d: "telegram")
+    words, _ = pair.combine(said("Rat, now."), said("red now"), "telegram")
     assert "".join(w.word for w in words) == " Red, now." and words[0].other == (1, "Rat,")
 
 
-def test_the_judge_sees_what_is_around():
-    seen = []
-    pair.combine(said("a b c x d e"), said("a b c y d e"), lambda d: seen.append(d) or "whisper")
-    assert [w.word for w in seen[0].before] == [" a", " b", " c"] and [w.word for w in seen[0].after] == [" d", " e"]
+def test_words_only_one_model_heard_can_be_seen():
+    for lead, first, second in (("whisper", "one two", "one more two"), ("telegram", "one more two", "one two")):
+        words, n = pair.combine(said(first), said(second), lead)
+        assert "".join(w.word for w in words) == " one two" and n == 1
+        assert [w.other for w in words] == [(1, "one more"), None] and words[0].probability == pair.DOUBTED
+    words, _ = pair.combine(said("one") + said("two", 7), said("one here a whole lot is missing two"))
+    assert "".join(w.word for w in words) == " one here a whole lot is missing two"
+    assert [w.word for w in pair.combine([], said("all of it here"))[0]] == [" all", " of", " it", " here"]
+
+
+def test_the_better_model_of_a_language_leads():
+    assert pair.leader("turbo", "en") == pair.leader("large", "de") == pair.leader("small", "en") == "whisper"
+    assert pair.leader("turbo", "fa") == pair.leader("small", "de") == pair.leader("base", "en") == "telegram"
 
 
 class Whisper:
@@ -93,8 +109,6 @@ class Telegram:
 @pytest.fixture
 def two(monkeypatch):
     monkeypatch.setattr(telegram, "Model", Telegram)
-    monkeypatch.setattr(pair, "judge", lambda d: "telegram" if not d.whisper else "whisper")
-    monkeypatch.setattr(pair.combine, "__defaults__", (lambda d: "telegram" if not d.whisper else "whisper",))
     engine = pair.Pair(Whisper())
     engine.load("turbo", language=None, models_dir=None, threads=2)
     return engine
@@ -103,10 +117,10 @@ def two(monkeypatch):
 def test_lines_stay_whispers(two):
     segments, info = two.transcribe("x.mp3", None, False)
     lines = list(segments)
-    assert [s.text.strip() for s in lines] == ["We saw the rat.", "It ran.", "Then home we went"]
-    assert two.differences == 2 and lines[0].words[-1].other == (1, "red")
+    assert [s.text.strip() for s in lines] == ["We saw the rat.", "It ran.", "Then home we"]
+    assert two.differences == 2 and lines[2].words[-1].other == (1, "we went") and lines[0].words[-1].other == (1, "red")
     assert two.second.fetched == [None, "en"] and two.device == "cpu/int8"
-    assert [s.text.strip() for s in two.transcribe("x.mp3", "en", False, start=50.0)[0]] == ["Then home we went"]
+    assert [s.text.strip() for s in two.transcribe("x.mp3", "en", False, start=50.0)[0]] == ["Then home we"]
     two.stopped = 1
     assert two.engine.stopped == 1
     second = two.second

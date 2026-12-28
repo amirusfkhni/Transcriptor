@@ -1,16 +1,17 @@
 """
 Two models for one transcript, with fewer mistakes than either makes alone.
 
-A Whisper model and Telegram's (telegram.py) are built and trained differently, so they rarely make the
-same mistake: where both heard the same words, those are nearly always right. Where they differ, a
-judge decides, and the words are marked as worth a look, with the other version kept beside them.
+A Whisper model and Telegram's (telegram.py) are built and trained differently, so they often make
+different mistakes. Where they differ, the one that is better in that language is believed, and the words are
+marked as worth a look, with the other version kept beside them.
 
 Pair is used like core.Engine. Whisper's lines lead: they give the times and the punctuation, and arrive
 one after the other as always; Telegram's words for the same stretch are heard just before each.
 """
 
 import re
-from dataclasses import dataclass, replace
+import unicodedata
+from dataclasses import replace
 from types import SimpleNamespace
 
 from . import core, telegram
@@ -18,20 +19,18 @@ from .matching import fold
 
 STRETCH = 45.0              # seconds of lines compared together, so that a word at a line's edge finds its twin
 APART = 1.5                 # seconds between two words that can't be the same one
+MISSED = 4                  # words in a row that only Telegram's heard: Whisper skipped them, for Telegram's makes nothing up
 AGREED, DOUBTED = 0.99, 0.3 # how sure a word is when both heard it, and when they didn't (see editing.UNSURE)
+INDIC = re.compile("[\u0900-\u0dff]")
 
-
-@dataclass
-class Difference:
-    """A stretch where the two models heard something else; either side may be empty."""
-    whisper: list               # its words (start, end, word, probability)
-    telegram: list
-    before: list                # the last words they agreed on, and the next
-    after: list
+_LARGE = {"en", "de", "fr", "es"}
+WHISPER_LEADS = {"turbo": _LARGE, "large": _LARGE, "medium": _LARGE, "small": {"en"}}
 
 
 def plain(word: str) -> str:
     """*word* without capitals, punctuation and ways of writing the same letter."""
+    if INDIC.search(word):                                     # there the marks on a letter are its vowel
+        return "".join(c for c in unicodedata.normalize("NFC", word) if unicodedata.category(c)[0] in "LMN")
     return re.sub(r"[\W_]", "", fold(word))
 
 
@@ -83,34 +82,40 @@ def _unlike(x: str, y: str, a, b) -> float:
     return 1.0 if x and y and (x[0] == y[0] or x[-1] == y[-1]) else 1.2
 
 
-def judge(d: Difference) -> str:
-    """Which version of a stretch to write: "whisper" or "telegram"."""
-    if not d.whisper:
-        return "telegram"
-    if not d.telegram:
-        return "whisper"
-    return "telegram" if min(w.probability or 0 for w in d.whisper) < 0.5 else "whisper"
+def leader(model: str, language: str | None) -> str:
+    """Which model to believe where the two differ, "whisper" or "telegram": the one that made fewer
+    mistakes in *language* when they were compared. (Finer rules, from how sure each is of a word to
+    asking either again, were tried on the same recordings, and none did better.)"""
+    return "whisper" if language in WHISPER_LEADS.get(model, ()) else "telegram"
 
 
-def combine(whisper: list, tele: list, judging=judge) -> tuple:
+def combine(whisper: list, tele: list, lead: str = "whisper") -> tuple:
     """The two models' timed words as one list, and how many stretches they differed in. A word keeps
     which of Whisper's lines it belongs to in *line*, if the words given have one."""
     runs, out, differences = align(whisper, tele), [], 0
     for k, (left, right, same) in enumerate(runs):
         if same:
-            out += [_word(w, AGREED if right else w.probability) for w in left]
+            if left and right and lead == "telegram":          # spelled as the better one spells
+                out += [_word(w, AGREED, line=getattr(left[min(n, len(left) - 1)], "line", 0))
+                        for n, w in enumerate(right)]
+                _dress(out[-len(right):], left)
+            else:
+                out += [_word(w, AGREED if right else w.probability) for w in left]
             continue
         differences += 1
-        d = Difference(left, right, *([w for run in side if run[2] for w in run[0]] for side in
-                                      (runs[max(k - 4, 0):k], runs[k + 1:k + 5])))
-        theirs = judging(d) == "telegram"
+        theirs = lead == "telegram" or (not left and len(right) >= MISSED)
         chosen, other = (right, left) if theirs else (left, right)
-        heard = "".join(w.word for w in other).strip()
+        heard = "".join(w.word for w in other)
+        if not chosen:                                         # left out, but to be seen at the word before
+            if out and out[-1].other is None:
+                out[-1].probability, out[-1].other = DOUBTED, (1, (out[-1].word + heard).strip())
+            continue
+        after = next((w for run in runs[k + 1:] for w in run[0]), None)
         for n, w in enumerate(chosen):
-            near = left or (out[-1:] if out else d.after[:1])
-            out.append(_word(w, DOUBTED, (len(chosen), heard) if not n and heard else None,
+            near = left or (out[-1:] if out else [after] if after else [])
+            out.append(_word(w, DOUBTED, (len(chosen), heard.strip()) if not n and heard.strip() else None,
                              getattr(near[min(n, len(near) - 1)], "line", 0) if near else 0))
-        if theirs and left and right:                          # the sentence goes on as Whisper wrote it
+        if theirs and left:                                    # the sentence goes on as Whisper wrote it
             _dress(out[-len(right):], left)
     return out, differences
 
@@ -120,10 +125,17 @@ def _word(w, probability, other=None, line=None):
                            line=getattr(w, "line", 0) if line is None else line)
 
 
+def _ending(word: str) -> tuple:
+    """*word* without the punctuation after it, and that punctuation."""
+    n = len(word)
+    while n and unicodedata.category(word[n - 1])[0] == "P":
+        n -= 1
+    return word[:n], word[n:]
+
+
 def _dress(new: list, old: list) -> None:
     """Gives *new* words the punctuation after, and the capital at the start, that *old* had."""
-    end = re.search(r"[^\w\s]*$", old[-1].word).group(0)
-    new[-1].word = re.sub(r"[^\w\s]*$", "", new[-1].word) + end
+    new[-1].word = _ending(new[-1].word)[0] + _ending(old[-1].word)[1]
     first, was = new[0].word.lstrip(), old[0].word.strip()
     if first[:1].isalpha() and was[:1].isalpha() and was[:1].isupper() and first[:1].islower():
         new[0].word = new[0].word.replace(first[0], first[0].upper(), 1)
@@ -133,7 +145,7 @@ class Pair:
     """core.Engine and Telegram's model, used as one engine."""
 
     def __init__(self, engine):
-        self.engine, self.second, self.differences = engine, None, 0
+        self.engine, self.second, self.differences, self.lead = engine, None, 0, "whisper"
 
     def __getattr__(self, name):                               # device, damage, last_audio, on_gpu, use_cpu...
         return getattr(self.__dict__["engine"], name)
@@ -177,6 +189,7 @@ class Pair:
         if info.language not in telegram.PACK_OF:
             return segments, info
         self.second.fetch(info.language)
+        self.lead = leader(self.engine.loaded_model, info.language)
         return self._lines(segments, self._second(start, info.language, options), info.duration), info
 
     def _second(self, start, language, options):
@@ -218,7 +231,7 @@ class Pair:
                 for n, s in enumerate(lines) for w in s.words or ()]
         if not theirs or (lines and not ours):
             return lines
-        words, differences = combine(ours, theirs)
+        words, differences = combine(ours, theirs, self.lead)
         self.differences += differences
         out = []
         for n in range(max(len(lines), 1)):

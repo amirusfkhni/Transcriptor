@@ -11,8 +11,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
   speech it made less than half of Turbo's mistakes in Persian and Arabic. It knows 75 languages, among them Kurdish,
   Kyrgyz and Odia, which are new in Transcriptor. Nothing else to install, and nothing is sent to Telegram.
 - **Two models for one transcript.** *Settings → Transcription → Check with a second model* lets a Whisper model and
-  Telegram's both listen. Where they differ, the more likely version is written and underlined, and a right-click shows
-  what the other one heard and lets you use it.
+  Telegram's both listen. Where they differ, the app writes what the better one for that language heard and underlines
+  it, and a right-click shows what the other one heard and lets you use it. About half of the mistakes that are left are
+  among the underlined words.
 - **F8 goes to the next word worth checking** and plays it.
 
 ### Improved

@@ -769,8 +769,8 @@ class SettingsPanel(QFrame):
             if c.language in telegram.ONLY_HERE else
             tr("Telegram's model doesn't know {lang}, so one model is used.").format(lang=lang)
             if not telegram.knows(c.language) else
-            tr("Whisper and Telegram's model both listen. Where they differ, the more likely version is written and "
-               "underlined, and a right-click shows the other one. Takes a little longer")
+            tr("Whisper and Telegram's model both listen. Where they differ, the better one for the language is "
+               "followed and the words are underlined; right-click to see the other version. Takes a little longer")
             + "  ·  " + state(telegram.NAME) + ".")
         self.special_box.setVisible(bool(special) and c.task == "transcribe" and model != telegram.NAME)
         if special:
