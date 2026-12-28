@@ -133,6 +133,8 @@ def test_finished_files_can_be_opened(window, media_dir, monkeypatch):
 
 
 def test_models_dialog_lists_models_and_switches(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+
     from transcriptor.gui.models_dialog import ModelsDialog
     window.cfg.models_dir = str(tmp_path / "models")
     d = tmp_path / "models" / "base"
@@ -141,7 +143,11 @@ def test_models_dialog_lists_models_and_switches(window, tmp_path, monkeypatch):
         (d / f).write_text("x")
     dlg = ModelsDialog(window.cfg, window.downloads, None, window)
     dlg.model_chosen.connect(window._on_model_chosen)
-    assert set(dlg.rows) == set(core.MODEL_FILES)                 # the general models and the language ones
+    assert set(dlg.rows) == set(core.MODEL_FILES) - set(core.RETIRED_MODELS)     # the general and the language ones
+    with monkeypatch.context() as m:                              # one that was used before, still here: to be deleted
+        m.setattr(core, "is_downloaded", lambda name, *_a: name == "fa-whisper")
+        old = ModelsDialog(window.cfg, window.downloads, None, window).rows["fa-whisper"]
+        assert "No longer used" in " ".join(x.text() for x in old.findChildren(QLabel))
     assert dlg.rows["ja-kotoba"].use_btn.isHidden()                 # used by choosing the language
     assert "On this computer" in dlg.rows["base"].state.text()
     assert "Not downloaded" in dlg.rows["large"].state.text()

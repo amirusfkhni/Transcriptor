@@ -36,6 +36,7 @@ transcriptor-cli                                        # no arguments: a short 
 | `--translate` | Write speech in any language in English. |
 | `--prompt` | Names and terms that help recognition. |
 | `--quality` | Search width: `fast`, `balanced` (default) or `accurate`. |
+| `--two-models` | Let a Whisper model and Telegram's both listen, and follow the [better one](guide.md#two-models-together) where they differ. |
 | `--speakers` | Label who is talking. Add `--people N` if you know how many people speak. |
 | `--known-voices` | Like `--speakers`, and suggest the names of people whose voice is [remembered in the app](guide.md#remembering-voices). A suggested name ends in a question mark: `Ana?`. |
 | `--keep-all` | Keep lines that may have been made up over silence (they are left out by default). |
@@ -44,7 +45,7 @@ transcriptor-cli                                        # no arguments: a short 
 | `--models-dir` | Where models are stored. |
 | `--overwrite` | Transcribe again even when a transcript exists. |
 | `--skip-silence` | Skip silent parts: faster, but may drop very quiet speech. |
-| `--general-model` | With `-l ja`, `he`, `sv` or `fa`: use the general model instead of the one made for that language. |
+| `--general-model` | With a language that has [a better model](guide.md#the-best-model-for-a-language), such as `ja` or `fa`: use the chosen model anyway. |
 | `--denoise` | Turn down steady background noise (a hum, a fan, hiss) before transcribing. |
 | `--summary` | Also write a summary, with key points, decisions and action items and chapters, as `<name> summary.md`. Made on this computer. |
 | `--summary-model` | `better` (default, 2.4 GB) or `standard` (1.1 GB): the assistant model for `--summary`, downloaded once. |

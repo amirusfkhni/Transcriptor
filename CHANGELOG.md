@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 ### Added
 - **Telegram's speech recognition (TinyASR), inside the app.** The new *Telegram* quality is by far the quickest: an
   hour of speech in a few minutes, on any computer, with a download of about 40 MB. In our small comparison on clear
-  speech it made less than half of Turbo's mistakes in Persian and Arabic. It knows 75 languages, among them Kurdish,
+  speech it wrote 8% of the Persian words wrong, where Turbo got 25% wrong; in English, Turbo stays ahead. It knows 75 languages, among them Kurdish,
   Kyrgyz and Odia, which are new in Transcriptor. Nothing else to install, and nothing is sent to Telegram.
 - **Two models for one transcript.** *Settings → Transcription → Check with a second model* lets a Whisper model and
   Telegram's both listen. Where they differ, the app writes what the better one for that language heard and underlines
@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **F8 goes to the next word worth checking** and plays it.
 
 ### Improved
+- **Persian, Hindi, Kazakh, Azerbaijani and Tamil** use Telegram's model when you choose them as the spoken language. For
+  Persian it replaces a special Whisper model that turned out no better than Turbo, and slower; if you have that one
+  (1.5 GB), you can delete it in *Settings → Manage models*. A switch under the language turns this off.
 - **Live text and dictation** use Telegram's model when you have chosen the spoken language: quicker and more accurate
   than the small model before, and a smaller download.
 

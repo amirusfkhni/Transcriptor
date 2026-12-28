@@ -63,6 +63,7 @@ def test_words_only_one_model_heard_can_be_seen():
 
 def test_the_better_model_of_a_language_leads():
     assert pair.leader("turbo", "en") == pair.leader("large", "de") == pair.leader("small", "en") == "whisper"
+    assert pair.leader("ja-kotoba", "ja") == pair.leader("turbo", "it") == "whisper"
     assert pair.leader("turbo", "fa") == pair.leader("small", "de") == pair.leader("base", "en") == "telegram"
 
 

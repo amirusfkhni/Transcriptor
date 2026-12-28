@@ -181,9 +181,8 @@ Turbo can't translate, so when *Write the text* is set to *In English*, the Larg
 like the other models: there is nothing else to install, no Telegram account, and nothing is sent to Telegram.
 
 - It is very quick: an hour of speech takes a few minutes, even on a computer without a graphics card.
-- It is very good for its size. In our small comparison on clear speech, it got about 1 word in 10 wrong in Persian,
-  where Turbo got 1 in 4 wrong, and it was also better in Arabic. In English, German and French, Turbo was still more
-  accurate, and in Danish and Tamil Telegram's was weak.
+- It is very good for its size, and in some languages, Persian among them, much more accurate than Whisper. In English
+  and most European languages, Turbo is still better: see [the comparison](#the-best-model-for-a-language).
 - It knows 75 languages, among them Kurdish, Kyrgyz and Odia, which Whisper doesn't. Its file for your language, or
   for a few related ones, is downloaded the first time.
 - It follows one language in each recording. For recordings where people switch between languages, use another quality.
@@ -204,19 +203,42 @@ Transcription*), and both a Whisper model and Telegram's listen to the recording
 The quality you chose decides which Whisper model works with Telegram's (with *Telegram* it is Turbo). It takes only a
 little longer than the Whisper model alone. If Telegram's model doesn't know the language, one model works by itself.
 
-### Models made for one language
+### The best model for a language
 
-For Japanese, Hebrew, Swedish and Persian there are models trained further for
-that language, which are noticeably more accurate for it. Set *Spoken language* to one of them and its model is used
-(downloaded the first time); a switch right under the language turns it off. The Persian model is marked
-experimental: if results look worse, switch it off.
+For some languages another model is clearly better than the general one. Set *Spoken language* to one of these and the
+better model is used, whichever quality you chose. It is downloaded the first time, and a switch right under the
+language turns it off.
 
 | Language | Model | Download |
 | --- | --- | --- |
+| Persian, Hindi, Kazakh, Azerbaijani, Tamil | Telegram's TinyASR | about 40 MB |
 | Japanese | Kotoba Whisper | 1.4 GB |
 | Hebrew | ivrit.ai Whisper | 1.5 GB |
 | Swedish | KB Whisper | 2.9 GB |
-| Persian (experimental) | Persian Whisper | 1.5 GB |
+
+Wrong words when we let both write down the same short, clear recordings (12 to 36 for each language, so take the
+numbers as a guide):
+
+| Language | Whisper Turbo | Telegram |
+| --- | --- | --- |
+| Persian | 25% | **8%** |
+| Hindi | 27% | **9%** |
+| Kazakh | 22% | **7%** |
+| Azerbaijani | 21% | **9%** |
+| Korean | 19% | **14%** |
+| Urdu | 24% | **16%** |
+| Arabic | 11% | **7%** |
+| English | **4%** | 7% |
+| German | **4%** | 7% |
+| French | **4%** | 6% |
+| Spanish | **3%** | 7% |
+| Portuguese | **4%** | 9% |
+| Russian | **7%** | 10% |
+| Turkish | **9%** | 15% |
+| Dutch | **5%** | 9% |
+| Polish | **3%** | 5% |
+
+In Indonesian, Romanian, Ukrainian and Vietnamese there was little between them.
 
 A model is downloaded once, the first time you use it. *Settings → Manage models* shows which ones you have, lets you
 download or delete them, and lets you keep them in another folder. Models you already have from another

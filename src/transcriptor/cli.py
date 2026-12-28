@@ -177,7 +177,7 @@ def build_parser():
                    help="Like --speakers, and suggest the names of people whose voice is remembered in the app. "
                         "A suggested name ends in a question mark.")
     p.add_argument("--general-model", action="store_true",
-                   help="With -l ja, he, sv or fa: use the general model, not the one made for that language.")
+                   help="With a language that has a better model (Japanese, Persian, Hindi...): use the chosen model anyway.")
     p.add_argument("--denoise", action="store_true",
                    help="Turn down steady background noise (hum, fan, hiss) before transcribing.")
     p.add_argument("--keep-all", action="store_true",

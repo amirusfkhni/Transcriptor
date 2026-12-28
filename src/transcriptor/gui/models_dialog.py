@@ -91,8 +91,10 @@ class ModelRow(QFrame):
         top.addStretch()
         text.addLayout(top)
         lang = next((code for code, v in core.SPECIAL_MODELS.items() if v[0] == name), None)
-        self.special = lang is not None
-        if self.special:
+        self.special = lang is not None or name in core.RETIRED_MODELS
+        if name in core.RETIRED_MODELS:
+            hint = tr("No longer used: it is no better than Turbo. You can delete it.")
+        elif self.special:
             note = core.SPECIAL_MODELS[lang]
             hint = (tr("Used automatically when the spoken language is {language}  ·  {licence} licence").format(
                 language=tr(core.LANGUAGE_NAMES[lang].split(' (')[0]), licence=note[2]) + (tr("  ·  experimental") if note[3] else ""))
@@ -202,7 +204,8 @@ class ModelsDialog(QDialog):
         col.addSpacing(6)
         col.addWidget(label(tr("For one language"), "heading"))
         col.addWidget(label(tr("Models trained further for a single language: noticeably more accurate for it. Choose the language under Settings › Spoken language."), "caption", wrap=True))
-        for key, *_rest in core.SPECIAL_MODELS.values():
+        retired = [k for k in core.RETIRED_MODELS if core.is_downloaded(k, cfg.models_path)]
+        for key in [v[0] for v in core.SPECIAL_MODELS.values()] + retired:
             self.rows[key] = ModelRow(key, self)
             col.addWidget(self.rows[key])
         col.addStretch()

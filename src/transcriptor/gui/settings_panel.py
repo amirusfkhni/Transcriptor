@@ -772,7 +772,12 @@ class SettingsPanel(QFrame):
             tr("Whisper and Telegram's model both listen. Where they differ, the better one for the language is "
                "followed and the words are underlined; right-click to see the other version. Takes a little longer")
             + "  ·  " + state(telegram.NAME) + ".")
-        self.special_box.setVisible(bool(special) and c.task == "transcribe" and model != telegram.NAME)
+        best = c.language in core.TELEGRAM_BEST and not c.two_models
+        self.special_box.setVisible(bool(special or best) and c.task == "transcribe" and c.model != telegram.NAME)
+        if best:
+            self.special_title.setText(tr("Use Telegram's model for {lang}").format(lang=lang))
+            self.special_desc.setText(tr("In our comparison, Whisper made more than twice as many mistakes in {lang}  ·  "
+                                         "{state}.").format(lang=lang, state=state(telegram.NAME)))
         if special:
             key, name, _lic, experimental = special
             lang = core.LANGUAGE_NAMES[c.language].split(" (")[0]

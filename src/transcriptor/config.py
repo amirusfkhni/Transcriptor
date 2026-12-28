@@ -74,7 +74,7 @@ class AppConfig:
     learn_terms: bool = True          # add the names corrected in a transcript to that list
     guard: bool = True                # drop text Whisper makes up over silence and noise
     denoise: bool = False             # turn down steady background noise before transcribing
-    special_model: bool = True        # use a model made for the spoken language, when there is one
+    special_model: bool = True        # use the model that is best for the spoken language
     check_updates: bool = True        # now and then, ask GitHub whether a newer version is out
     ui_language: str = ""             # the app's own language ("" = the same as the system)
     last_update_check: float = 0.0

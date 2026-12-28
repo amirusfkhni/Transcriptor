@@ -12,6 +12,12 @@ def test_a_language_with_its_own_model_uses_it():
     assert cfg.run_model == cfg.model
     cfg.special_model, cfg.task = True, "translate"            # translating still uses Large
     assert cfg.run_model == "large"
+    cfg.task, cfg.language = "transcribe", "fa"               # Telegram's is much the best there
+    assert cfg.run_model == "telegram"
+    cfg.second_model = True                                    # one of the two must be Whisper's
+    assert cfg.run_model == cfg.model and cfg.two_models
+    cfg.second_model = cfg.special_model = False
+    assert cfg.run_model == cfg.model
     cfg.task, cfg.language = "transcribe", None                 # auto-detect: the general model
     assert cfg.run_model == cfg.model
     assert core.model_label("fa-whisper") == "Persian Whisper"
@@ -22,7 +28,13 @@ def test_the_settings_offer_the_language_model(window):
     panel = window.settings_panel
     window.cfg.language = "fa"
     panel.load(window.cfg)
-    assert not panel.special_box.isHidden() and "experimental" in panel.special_title.text()
+    assert not panel.special_box.isHidden() and "Telegram" in panel.special_title.text()
+    window.cfg.second_model = True                              # both listen: nothing to choose
+    panel.load(window.cfg)
+    assert panel.special_box.isHidden()
+    window.cfg.second_model, window.cfg.language = False, "ja"
+    panel.load(window.cfg)
+    assert not panel.special_box.isHidden() and "Kotoba" in panel.special_desc.text()
     window.cfg.language = "en"
     panel.load(window.cfg)
     assert panel.special_box.isHidden()

@@ -49,7 +49,9 @@ def models_for(model: str, second: bool, task: str = 'transcribe', language: str
     model, and the language one that Telegram's knows."""
     from . import telegram
     second = second and task == 'transcribe' and telegram.knows(language) and language not in telegram.ONLY_HERE
-    return model_for('turbo' if second and model == telegram.NAME else model, task, language, special), second
+    if second:
+        model, special = 'turbo' if model == telegram.NAME else model, special and language in SPECIAL_MODELS
+    return model_for(model, task, language, special), second
 
 
 def model_label(name: str) -> str:
@@ -70,9 +72,12 @@ SPECIAL_MODELS = {
     "ja": ("ja-kotoba", "Kotoba Whisper (Japanese)", "MIT", False),
     "he": ("he-ivrit", "ivrit.ai Whisper (Hebrew)", "Apache 2.0", False),
     "sv": ("sv-kb", "KB Whisper (Swedish)", "Apache 2.0", False),
-    "fa": ("fa-whisper", "Persian Whisper", "Apache 2.0", True),
 }
-SPECIAL_LABELS = {key: name for key, name, _l, _e in SPECIAL_MODELS.values()}
+# Languages where Turbo made more than twice the mistakes of Telegram's model: chosen the same way.
+TELEGRAM_BEST = {"fa", "hi", "kk", "az", "ta"}
+# No longer used (it turned out no better than Turbo), but it may still be on a computer.
+RETIRED_MODELS = {"fa-whisper": "Persian Whisper"}
+SPECIAL_LABELS = {key: name for key, name, _l, _e in SPECIAL_MODELS.values()} | RETIRED_MODELS
 
 # name -> (Hugging Face repository, approximate download size in MB)
 MODEL_FILES = {
@@ -125,7 +130,7 @@ def preset_for(model: str, quality: str) -> str:
 
 def model_for(model: str, task: str, language: str | None = None, special: bool = False) -> str:
     """The model that actually runs: Turbo was trained without translation, so Large translates;
-    with *special*, a model made for the spoken *language* when there is one. Telegram's model knows
+    with *special*, the model that is best for the spoken *language*. Telegram's model knows
     neither translation nor every language (Small helps out), but some that only it knows."""
     from . import telegram
     if task == 'transcribe' and language in telegram.ONLY_HERE:
@@ -134,6 +139,8 @@ def model_for(model: str, task: str, language: str | None = None, special: bool 
         return model if task == 'transcribe' and telegram.knows(language) else 'small'
     if special and task == 'transcribe' and language in SPECIAL_MODELS:
         return SPECIAL_MODELS[language][0]
+    if special and task == 'transcribe' and language in TELEGRAM_BEST:
+        return telegram.NAME
     return 'large' if task == 'translate' and model == 'turbo' else model
 
 # Common languages first, then every other language Whisper knows, alphabetically.

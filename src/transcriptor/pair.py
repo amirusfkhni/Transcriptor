@@ -23,8 +23,12 @@ MISSED = 4                  # words in a row that only Telegram's heard: Whisper
 AGREED, DOUBTED = 0.99, 0.3 # how sure a word is when both heard it, and when they didn't (see editing.UNSURE)
 INDIC = re.compile("[\u0900-\u0dff]")
 
-_LARGE = {"en", "de", "fr", "es"}
-WHISPER_LEADS = {"turbo": _LARGE, "large": _LARGE, "medium": _LARGE, "small": {"en"}}
+# Turbo made fewer mistakes than Telegram's, or about as many (id, ro, uk, vi), in short recordings of these.
+# Not compared, but Whisper is known to be good at them: those of the last line. In all others, Telegram's leads.
+_LARGE = {"en", "de", "fr", "es", "ru", "pt", "tr", "pl", "nl", "sv", "ja", "id", "ro", "uk", "vi",
+          "it", "cs", "sk", "el", "hu", "fi", "no", "nn", "bg", "hr", "zh"}
+WHISPER_LEADS = {"turbo": _LARGE, "large": _LARGE, "medium": _LARGE, "small": {"en"},
+                 "ja-kotoba": {"ja"}, "he-ivrit": {"he"}, "sv-kb": {"sv"}}
 
 
 def plain(word: str) -> str:
