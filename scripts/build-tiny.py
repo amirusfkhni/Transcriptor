@@ -79,7 +79,10 @@ def build() -> None:
     if sys.platform == "win32":                                              # nothing else to install beside it
         env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " -C target-feature=+crt-static").strip()
     run("cargo", "build", "--release", "--locked", cwd=HELPER, env=env)
-    shutil.copy2(BUILD / "cargo" / "release" / PROGRAM.name, PROGRAM)
+    built = BUILD / "cargo" / "release" / PROGRAM.name
+    if sys.platform == "win32" and b"vcruntime" in built.read_bytes().lower():
+        raise SystemExit(f"{built} needs the Visual C++ runtime, which not every computer has")
+    shutil.copy2(built, PROGRAM)
     if sys.platform == "darwin":
         run("codesign", "--force", "--sign", "-", PROGRAM)
 
