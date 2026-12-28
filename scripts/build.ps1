@@ -35,6 +35,10 @@ python -m pip install --quiet --upgrade pip
 python -m pip install --quiet -e ".[dev]" -c scripts\build-versions.txt   # known versions, the same every time
 Check "pip install"
 
+Step "Building the program for Telegram's TinyASR"
+python scripts\build-tiny.py
+Check "Building transcriptor-tiny"
+
 if (-not $SkipTests) {
     Step "Running the tests"
     $env:QT_QPA_PLATFORM = "offscreen"
@@ -50,12 +54,19 @@ Step "Building the app with PyInstaller"
 python -m PyInstaller scripts\transcriptor.spec --noconfirm --clean
 Check "PyInstaller"
 $exe = Join-Path $root "dist\Transcriptor\Transcriptor.exe"
+foreach ($file in "transcriptor-tiny.exe", "licenses\TinyASR-source.zip", "licenses\TinyASR-GPL-3.0.txt") {
+    if (-not (Test-Path "dist\Transcriptor\_internal\$file")) { throw "The app was built without $file" }
+}
 
 Step "Smoke test: start the app and close it again"
 $p = Start-Process $exe -ArgumentList "--smoke-test" -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Smoke test failed (exit code $($p.ExitCode)). See %APPDATA%\Transcriptor\error.log" }
 
 if ($SelfTest) {
+    Step "Does TinyASR inside the app hear what was said?"
+    python scripts\build-tiny.py --check dist\Transcriptor\_internal\transcriptor-tiny.exe
+    Check "TinyASR"
+
     Step "Self-test: download the tiny model and transcribe a generated recording"
     $report = Join-Path $root "dist\self-test.txt"
     $p = Start-Process $exe -ArgumentList "--self-test", "--report", "`"$report`"" -Wait -PassThru

@@ -20,6 +20,7 @@ them freely. The complete source of Transcriptor, with the scripts that build th
 | sherpa-onnx | Speaker labels | Apache-2.0 | <https://github.com/k2-fsa/sherpa-onnx> |
 | llama.cpp, llama-cpp-python | Run the assistant's models | MIT | <https://github.com/ggml-org/llama.cpp>, <https://github.com/abetlen/llama-cpp-python> |
 | ggml, from whisper.cpp | Runs part of Whisper on the graphics chip | MIT ([whisper.cpp-MIT.txt](whisper.cpp-MIT.txt)) | <https://github.com/ggml-org/whisper.cpp> |
+| TinyASR (Telegram), and `transcriptor-tiny`, which runs it | Telegram's speech recognition | GPL-3.0 or later ([TinyASR-GPL-3.0.txt](TinyASR-GPL-3.0.txt)) | `TinyASR-source.zip` beside this file; <https://github.com/dkaraush/tinyasr> |
 | tokenizers, huggingface_hub | Model files and word pieces | Apache-2.0 | <https://github.com/huggingface> |
 | SoundCard | Recording | BSD-3-Clause | <https://github.com/bastibe/SoundCard> |
 | Python, NumPy and the other Python packages | | Their own licences, in the `packages` folder | <https://pypi.org> |
@@ -34,6 +35,7 @@ These are not part of the download; Transcriptor fetches them from their makers 
 | Item | Licence |
 | --- | --- |
 | Whisper speech models (OpenAI, converted by Systran and others) | MIT |
+| TinyASR language files (Telegram), trained mostly on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, CC BY 3.0) | GPL-3.0 or later |
 | NLLB-200 translation model (Meta) | **CC BY-NC 4.0: for non-commercial use only** |
 | Qwen3 assistant models (Alibaba) | Apache-2.0 |
 | multilingual-e5 search model (Microsoft) | MIT |

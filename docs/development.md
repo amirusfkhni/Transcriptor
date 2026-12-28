@@ -25,6 +25,19 @@ with the [Vulkan SDK](https://vulkan.lunarg.com)) or `scripts/graphics.sh` (Appl
 source is in `installer/graphics`; `scripts/graphics-check.py` compares its answers with the processor's. The app runs
 without it from source, but the downloads can't be built without it.
 
+*Telegram TinyASR* needs `build/transcriptor-tiny`, made on every system by
+
+```bash
+python scripts/build-tiny.py --check
+```
+
+with git and [Rust](https://rustup.rs) installed (on Windows also the Visual Studio C++ Build Tools). It fetches a
+pinned version of [TinyASR](https://github.com/dkaraush/tinyasr), builds it with the small program in `installer/tiny`,
+and lets it write down a well-known recording (`--check`, 35 MB to download). Both are under the GPL, version 3 or
+later, unlike the rest of the app: that is why it is a program of its own, which the app talks to through a pipe, and
+why `build/TinyASR-source.zip`, its complete source, goes into every download. To move to a newer TinyASR, change
+`COMMIT` in the script and delete `build/tinyasr` and `build/transcriptor-tiny`.
+
 ## Tests
 
 ```bash
@@ -114,7 +127,7 @@ src/transcriptor/
 tests/            pytest suite
 scripts/          build script, PyInstaller spec, icon and screenshot generators; desktop-check.py tries the
                   shortcut and typing on a real Windows or Mac desktop
-installer/        Inno Setup script for the Windows installer, the Mac and graphics helpers
+installer/        Inno Setup script for the Windows installer, the Mac, graphics and TinyASR helpers
 licenses/         the licences of everything the download contains
 ```
 
